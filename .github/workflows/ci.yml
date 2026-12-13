@@ -193,12 +193,28 @@ jobs:
           cache-from: type=gha,scope=prod
           cache-to: type=gha,mode=max,scope=prod
 
+      - name: Prepare README for Docker Hub
+        if: ${{ github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')) }}
+        run: |
+          awk '
+            /#gh-light-mode-only/ { light = $0; sub(/#gh-light-mode-only/, "", light); next }
+            /#gh-dark-mode-only/ {
+              dark = $0; sub(/.*src="/, "", dark); sub(/#gh-dark-mode-only".*/, "", dark)
+              print "  <picture>"
+              print "    <source media=\"(prefers-color-scheme: dark)\" srcset=\"" dark "\" />"
+              print "  " light
+              print "  </picture>"
+              next
+            }
+            { print }
+          ' README.md > /tmp/README.dockerhub.md
+
       - name: Sync README to Docker Hub
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+        if: ${{ github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')) }}
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: cidarr
           password: ${{ secrets.DOCKERHUB_TOKEN }}
           repository: cidarr/cidarr
-          readme-filepath: ./README.md
+          readme-filepath: /tmp/README.dockerhub.md
           short-description: Proactive direct-play video converter for Sonarr and Radarr

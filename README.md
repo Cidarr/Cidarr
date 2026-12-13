@@ -1,11 +1,6 @@
-# Cidarr
-
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-dark.svg" />
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-light.svg" />
-    <img src="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-light.svg" alt="Cidarr" width="220" />
-  </picture>
+  <img src="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-light.svg#gh-light-mode-only" alt="Cidarr" width="220" />
+  <img src="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-dark.svg#gh-dark-mode-only" alt="Cidarr" width="220" />
 </p>
 
 Cidarr converts videos imported by Sonarr and Radarr into a format that Jellyfin, Plex, and Emby can direct-play without transcoding on the fly.
