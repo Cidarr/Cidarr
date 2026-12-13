@@ -2,7 +2,7 @@
     "name": "cidarr",
     "dockerComposeFile": "compose.yaml",
     "initializeCommand": "mkdir -p \"${localEnv:HOME}/cidarr-sandbox/media/tv\" \"${localEnv:HOME}/cidarr-sandbox/media/movies\" \"${localEnv:HOME}/cidarr-sandbox/downloads\"",
-    "service": "cidarr",
+    "service": "cidarr-dev",
     "workspaceFolder": "/app",
     "remoteUser": "abc",
     "updateRemoteUserUID": false,

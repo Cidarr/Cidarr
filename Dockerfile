@@ -84,6 +84,7 @@ FROM base AS dev
 RUN \
   apk add --no-cache \
     git \
+    github-cli \
     nodejs \
     npm \
     openssh-client \

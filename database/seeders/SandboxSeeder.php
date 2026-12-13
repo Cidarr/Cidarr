@@ -16,7 +16,7 @@ use Saloon\Exceptions\SaloonException;
 
 class SandboxSeeder extends Seeder
 {
-    private const string CIDARR_SANDBOX_URL = 'http://cidarr:5656';
+    private const string CIDARR_SANDBOX_URL = 'http://cidarr-dev:5656';
 
     private const array SANDBOX = [
         'sonarr' => [
@@ -50,6 +50,10 @@ class SandboxSeeder extends Seeder
                 ['type' => ArrType::from($type), 'name' => ArrType::from($type)->label().' (sandbox)'],
                 ['url' => $sandbox['url'], 'cidarr_url' => self::CIDARR_SANDBOX_URL, 'api_key' => $sandbox['api_key'], 'api_version' => 'v3', 'enabled' => true],
             );
+
+            if ($connection->cidarr_url === 'http://cidarr:5656') {
+                $connection->update(['cidarr_url' => self::CIDARR_SANDBOX_URL]);
+            }
 
             ArrPathMapping::query()->firstOrCreate(
                 ['arr_connection_id' => $connection->id, 'remote_path' => $sandbox['root_folder']],

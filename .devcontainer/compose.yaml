@@ -1,7 +1,7 @@
 name: cidarr-dev
 
 services:
-    cidarr:
+    cidarr-dev:
         build:
             context: ..
             target: dev
@@ -22,7 +22,7 @@ services:
             - cidarr-config:/config
             - cidarr-home:/home/abc
         ports:
-            - 127.0.0.1:5656:5656
+            - 127.0.0.1:15656:5656
             - 127.0.0.1:5173:5173
         labels:
             com.centurylinklabs.watchtower.enable: 'false'

@@ -17,6 +17,12 @@ Before proposing how to build a step, and before building it, check how the exis
 
 Put what you found in the proposal: how each one handles it (names, states, tables, flows), with file paths, and what that means for cidarr. Then the owner decides with that context. Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
 
+## Git
+
+- **Never commit or push without explicit permission.** Leave changes in the working tree so the owner can review them first.
+- **Never stage or unstage files** (`git add`, `git reset`, `git restore --staged`, etc.) without explicit permission. The owner uses staged vs. unstaged to track what they have reviewed and approved.
+- **Expect files to move between unstaged and staged while you work.** The owner reviews and stages changes in parallel — don't panic, revert, or touch the index.
+
 ## User experience first
 
 There is no clear de facto conversion tool in the *arr ecosystem yet. The way cidarr earns that spot is by giving users the **best, smoothest, and most familiar user experience** — UI and UX matter more than internal technical cleverness.
