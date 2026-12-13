@@ -56,6 +56,7 @@ test('explains what is wrong with the video', function (MediaInfo $info, array $
     ]],
     '4:2:2 chroma' => [fn () => mediaInfoWithStreams([compliantVideo(['pix_fmt' => 'yuv422p'])]), ['The chroma subsampling is 4:2:2; it needs to be 4:2:0.']],
     'wide colour gamut' => [fn () => mediaInfoWithStreams([compliantVideo(['color_primaries' => 'bt2020'])]), ['The colours are BT.2020 (wide colour gamut); they need to be BT.709.']],
+    'embedded closed captions' => [fn () => mediaInfoWithStreams([compliantVideo(['closed_captions' => 1])]), ['The video has embedded closed captions; they need to be stripped.']],
     'a missing field order counts as progressive' => [fn () => mediaInfoWithStreams([compliantVideo(['field_order' => null])]), []],
     'portrait 1080×1920' => [fn () => mediaInfoWithStreams([compliantVideo(['width' => 1080, 'height' => 1920])]), []],
     'no video' => [fn () => mediaInfoWithStreams([audioTrack('aac', 2)]), ['There is no video track.']],

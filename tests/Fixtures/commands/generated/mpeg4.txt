@@ -1,6 +1,8 @@
 # Encode video #0 to H.264 1280×720 at CRF 22, peaks at most 3,000 kb/s.
 -hide_banner
 -nostdin
+-fflags
++genpts
 -i
 in.mkv
 -map

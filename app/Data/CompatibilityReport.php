@@ -37,12 +37,15 @@ final readonly class CompatibilityReport
             ->values();
     }
 
-    public function videoOnlyFails(string $label): bool
+    /**
+     * @return Collection<int, string>
+     */
+    public function failedVideoChecks(): Collection
     {
-        $failed = $this->checks
-            ->filter(fn (CompatibilityCheck $check): bool => $check->area === ProblemArea::Video && ! $check->passed);
-
-        return $failed->count() === 1 && $failed->first()?->label === $label;
+        return $this->checks
+            ->filter(fn (CompatibilityCheck $check): bool => $check->area === ProblemArea::Video && ! $check->passed)
+            ->pluck('label')
+            ->values();
     }
 
     /**

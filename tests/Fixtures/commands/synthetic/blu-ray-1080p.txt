@@ -1,4 +1,4 @@
-# Copy video #0 (h264 1920×1080) as it is.
+# Copy video #0 (h264 1920×1080) and strip embedded closed captions.
 # Make an AAC stereo track in English from audio #1 (dts 6 ch), the default track.
 # Convert audio #1 (dts 6 ch) to AC3 6 ch.
 # Drop subtitle #2 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
@@ -14,6 +14,8 @@ in.mkv
 0:1
 -c:v:0
 copy
+-bsf:v:0
+filter_units=remove_types=6
 -c:a:0
 aac
 -ac:a:0

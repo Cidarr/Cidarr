@@ -187,6 +187,54 @@ test('re-encodes instead of rewriting the H.264 level when the stream does not f
     'another video problem (60 fps)' => [['level' => 42, 'refs' => 1, 'avg_frame_rate' => '60/1']],
 ]);
 
+test('generates missing timestamps on legacy containers only', function (string $format, bool $expectsGenpts) {
+    $command = buildCommand(mediaInfoWithStreams([compliantVideo()], format: $format));
+
+    if ($expectsGenpts) {
+        expect(option($command, '-fflags'))->toBe('+genpts')
+            ->and($command->arguments->search('-fflags'))->toBeLessThan($command->arguments->search('-i'));
+    } else {
+        expect($command->arguments->contains('-fflags'))->toBeFalse();
+    }
+})->with([
+    'AVI' => ['avi', true],
+    'MPEG-TS' => ['mpegts', true],
+    'Matroska' => ['matroska,webm', false],
+    'MP4' => ['mov,mp4,m4a,3gp,3g2,mj2', false],
+]);
+
+test('strips embedded closed captions without re-encoding and combines with H.264 level rewrite', function (array $video, string $bsf, string $step) {
+    $command = buildCommand(mediaInfoWithStreams([compliantVideo($video)]));
+
+    expect(option($command, '-c:v:0'))->toBe('copy')
+        ->and(option($command, '-bsf:v:0'))->toBe($bsf)
+        ->and($command->arguments->contains('-filter:v:0'))->toBeFalse()
+        ->and($command->steps->first())->toBe($step);
+})->with([
+    'captions only' => [
+        ['closed_captions' => 1],
+        'filter_units=remove_types=6',
+        'Copy video #0 (h264 1920×1080) and strip embedded closed captions.',
+    ],
+    'level 5.1 and captions together' => [
+        ['level' => 51, 'refs' => 4, 'closed_captions' => 1],
+        'h264_metadata=level=4.1,filter_units=remove_types=6',
+        'Copy video #0 (h264 1920×1080), rewrite H.264 level from 5.1 to 4.1 and strip embedded closed captions.',
+    ],
+]);
+
+test('drops A/53 closed captions when re-encoding a video that carries them', function (array $video, bool $expectsDisable) {
+    $command = buildCommand(mediaInfoWithStreams([compliantVideo($video)]));
+
+    expect(option($command, '-c:v:0'))->toBe('libx264')
+        ->and($command->arguments->contains('-bsf:v:0'))->toBeFalse()
+        ->and(option($command, '-a53cc:v:0'))->toBe($expectsDisable ? '0' : null);
+})->with([
+    'HEVC with captions' => [['codec_name' => 'hevc', 'closed_captions' => 1], true],
+    'H.264 level 5.1 too many refs with captions' => [['level' => 51, 'refs' => 5, 'closed_captions' => 1], true],
+    'HEVC without captions' => [['codec_name' => 'hevc'], false],
+]);
+
 test('refuses a file without video', function () {
     buildCommand(mediaInfoWithStreams([audioTrack('aac', 2)]));
 })->throws(InvalidArgumentException::class);

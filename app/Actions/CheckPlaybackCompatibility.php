@@ -20,6 +20,8 @@ final readonly class CheckPlaybackCompatibility
 {
     public const string H264_LEVEL_CHECK = 'H.264 level';
 
+    public const string CLOSED_CAPTIONS_CHECK = 'Embedded captions';
+
     private const array CODEC_NAMES = [
         'h264' => 'H.264',
         'hevc' => 'HEVC',
@@ -228,6 +230,15 @@ final readonly class CheckPlaybackCompatibility
                     : 'Square pixels',
             ),
         );
+
+        if ($video->hasClosedCaptions) {
+            $checks->push(new CompatibilityCheck(
+                ProblemArea::Video,
+                self::CLOSED_CAPTIONS_CHECK,
+                false,
+                'The video has embedded closed captions; they need to be stripped.',
+            ));
+        }
 
         return $checks;
     }

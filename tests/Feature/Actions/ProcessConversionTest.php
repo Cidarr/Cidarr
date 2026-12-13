@@ -73,6 +73,20 @@ test('rewrites an H.264 level header in place with real ffmpeg instead of re-enc
         ->and($converted->primaryVideo()?->level)->toBe(41);
 })->group('ffmpeg');
 
+test('remuxes a legacy AVI container into MP4 with generated timestamps instead of re-encoding', function () {
+    requireFfmpeg();
+    $path = generateClip('legacy.avi', '-ac', '2');
+
+    $conversion = runConversion(Conversion::factory()->create(['path' => $path]));
+
+    expect($conversion->status)->toBe(ConversionStatus::Done)
+        ->and($conversion->output_path)->toBe(Storage::path('legacy.mp4'))
+        ->and($conversion->command)->toContain('-fflags +genpts')
+        ->and($conversion->command)->not->toContain('libx264');
+    Storage::assertExists('legacy.mp4');
+    Storage::assertMissing('legacy.avi');
+})->group('ffmpeg');
+
 test('still marks the conversion done when the post-replace arr rescan fails', function () {
     requireFfmpeg();
     $radarr = ArrConnection::factory()->create(['url' => 'http://radarr:7878', 'api_version' => 'v3']);

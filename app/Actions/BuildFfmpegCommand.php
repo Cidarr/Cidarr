@@ -31,7 +31,12 @@ final readonly class BuildFfmpegCommand
         $kept = $tracks->reject(fn (PlannedTrack $track): bool => $track->dropped)->values();
 
         return new FfmpegCommand(
-            arguments: collect(['-hide_banner', '-nostdin', '-i', $input])
+            arguments: collect([
+                '-hide_banner',
+                '-nostdin',
+                ...($info->isLegacyContainer() ? ['-fflags', '+genpts'] : []), // legacy containers (AVI, MPG, TS, VOB) often lack PTS, which breaks MP4 muxing with non-monotonic DTS
+                '-i', $input,
+            ])
                 ->concat($kept->flatMap(fn (PlannedTrack $track): array => ['-map', "0:{$track->source}"]))
                 ->concat($this->optionsByOutputPosition($kept))
                 ->concat([

@@ -40,18 +40,8 @@ final class PlanVideoTrack
             );
         }
 
-        if ($report->videoOnlyFails(CheckPlaybackCompatibility::H264_LEVEL_CHECK) && $this->canRewriteLevel($video, $profile)) {
-            $targetLevel = (string) ($profile->maxLevel / 10);
-
-            return new PlannedTrack(
-                type: 'v',
-                source: $video->index,
-                options: [
-                    '-c:{track}', 'copy',
-                    '-bsf:{track}', "h264_metadata=level={$targetLevel}", // patches the SPS level header without re-encoding
-                ],
-                step: "Copy video #{$video->index} ({$video->codec} {$video->width}×{$video->height}) and rewrite H.264 level from {$video->levelNumber()} to {$targetLevel}.",
-            );
+        if (($bitstreamFix = $this->bitstreamFixTrack($video, $profile, $report)) !== null) {
+            return $bitstreamFix;
         }
 
         [$uprightWidth, $uprightHeight] = $this->uprightSize($video);
@@ -73,6 +63,7 @@ final class PlanVideoTrack
             $resize ? "resize to {$width}×{$height}" : null,
             $frameRate !== null ? 'reduce to '.Number::format($frameRate->value(), maxPrecision: 3).' fps' : null,
             $video->dynamicRange->isHdr() ? "tonemap {$video->dynamicRange->value} to SDR" : null,
+            $video->hasClosedCaptions ? 'strip embedded closed captions' : null,
         ])->filter();
 
         return new PlannedTrack(
@@ -87,6 +78,7 @@ final class PlanVideoTrack
                 '-crf:{track}', (string) $profile->videoCrf, // constant quality: x264 spends what each scene needs, so simple or already-lean content comes out small
                 '-maxrate:{track}', "{$rung['maxBitrate']}k", // the VBV cap keeps peaks within what weak clients and remote streams can sustain
                 '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
+                ...($video->hasClosedCaptions ? ['-a53cc:{track}', '0'] : []), // libx264 copies A/53 closed captions by default unless disabled
             ],
             step: "Encode video #{$video->index} to H.264 {$width}×{$height} at CRF {$profile->videoCrf}, peaks at most ".Number::format($rung['maxBitrate']).' kb/s'
                 .($changes->isEmpty() ? '' : ': '.$changes->join(', ', ' and ')).'.',
@@ -139,6 +131,55 @@ final class PlanVideoTrack
         return $rungs->first(fn (array $rung): bool => max($width, $height) > max($rung['aboveWidth'], $rung['aboveHeight'])
             || min($width, $height) > min($rung['aboveWidth'], $rung['aboveHeight']))
             ?? $rungs->last() ?? throw new InvalidArgumentException("The {$profile->name} profile has no bitrate ladder.");
+    }
+
+    private function bitstreamFixTrack(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report): ?PlannedTrack
+    {
+        $failed = $report->failedVideoChecks();
+
+        if ($video->codec !== 'h264' || $failed->isEmpty()) {
+            return null;
+        }
+
+        $filters = collect();
+        $fixes = collect();
+
+        foreach ($failed as $label) {
+            if ($label === CheckPlaybackCompatibility::H264_LEVEL_CHECK) {
+                if (! $this->canRewriteLevel($video, $profile)) {
+                    return null;
+                }
+
+                $targetLevel = (string) ($profile->maxLevel / 10);
+                $filters->push("h264_metadata=level={$targetLevel}"); // patches the SPS level header without re-encoding
+                $fixes->push("rewrite H.264 level from {$video->levelNumber()} to {$targetLevel}");
+
+                continue;
+            }
+
+            if ($label === CheckPlaybackCompatibility::CLOSED_CAPTIONS_CHECK) {
+                $filters->push('filter_units=remove_types=6'); // H.264 SEI NAL unit type 6 carries A/53 closed captions
+                $fixes->push('strip embedded closed captions');
+
+                continue;
+            }
+
+            return null;
+        }
+
+        $summary = $fixes->count() === 1
+            ? " and {$fixes->first()}"
+            : ', '.$fixes->join(', ', ' and ');
+
+        return new PlannedTrack(
+            type: 'v',
+            source: $video->index,
+            options: [
+                '-c:{track}', 'copy',
+                '-bsf:{track}', $filters->join(','),
+            ],
+            step: "Copy video #{$video->index} ({$video->codec} {$video->width}×{$video->height}){$summary}.",
+        );
     }
 
     private function canRewriteLevel(VideoStream $video, PlaybackProfile $profile): bool

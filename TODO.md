@@ -96,7 +96,7 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 - [x] Fix only the metadata when that's all that's wrong.
 - [x] Remux without re-encoding when only the container is wrong.
 - [x] Convert only the audio when the video is fine.
-- [ ] Repair broken timestamps and embedded captions without re-encoding.
+- [x] Repair broken timestamps and embedded captions without re-encoding.
 
 ### Explain before acting
 
