@@ -9,7 +9,7 @@
   <a href="https://hub.docker.com/r/cidarr/cidarr"><img src="https://img.shields.io/docker/pulls/jbreuer95/cdarr?style=flat-square&logo=docker&logoColor=white" alt="Docker Pulls" /></a>
   <a href="https://hub.docker.com/r/cidarr/cidarr"><img src="https://img.shields.io/docker/image-size/cidarr/cidarr/latest?style=flat-square&logo=docker&logoColor=white&label=image%20size" alt="Docker Image Size" /></a>
   <a href="https://github.com/Cidarr/Cidarr/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Cidarr/Cidarr?style=flat-square" alt="License" /></a>
-  <a href="https://github.com/sponsors/wake-up-jelle"><img src="https://img.shields.io/github/sponsors/wake-up-jelle?style=flat-square&logo=githubsponsors&logoColor=white&label=Sponsor" alt="GitHub Sponsors" /></a>
+  <a href="https://github.com/sponsors/wake-up-jelle"><img src="https://img.shields.io/badge/Sponsor-GitHub-ea4aaa?style=flat-square&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub" /></a>
 </p>
 
 Cidarr converts videos imported by Sonarr and Radarr into a format that Jellyfin, Plex, and Emby can direct-play without transcoding on the fly.
