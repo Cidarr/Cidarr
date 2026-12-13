@@ -8,12 +8,12 @@ const preset = createPreset({
         { type: 'fix', section: 'Fixed' },
         { type: 'perf', section: 'Changed' },
         { type: 'refactor', section: 'Changed' },
-        { type: 'sec', hidden: true },
-        { type: 'docs', hidden: true },
-        { type: 'chore', hidden: true },
-        { type: 'ci', hidden: true },
-        { type: 'build', hidden: true },
-        { type: 'test', hidden: true },
+        { type: 'sec', effect: 'hidden' },
+        { type: 'docs', effect: 'hidden' },
+        { type: 'chore', effect: 'hidden' },
+        { type: 'ci', effect: 'hidden' },
+        { type: 'build', effect: 'hidden' },
+        { type: 'test', effect: 'hidden' },
     ],
 });
 
