@@ -2,7 +2,7 @@
 
 return [
 
-    'version' => 'dev',
+    'version' => env('CIDARR_VERSION', 'dev'),
 
     'github_repository' => 'Cidarr/Cidarr',
 

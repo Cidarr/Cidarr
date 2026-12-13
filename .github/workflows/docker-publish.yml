@@ -1,0 +1,156 @@
+name: docker-publish
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+permissions:
+  contents: read
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build prod image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          load: true
+          tags: cidarr:smoke
+          build-args: |
+            CIDARR_VERSION=3.0.0-smoke
+          cache-from: type=gha,scope=prod
+          cache-to: type=gha,mode=max,scope=prod
+
+      - name: Boot container and verify services
+        run: |
+          set -euo pipefail
+
+          config_dir=$(mktemp -d)
+          docker run -d \
+            --name cidarr-smoke \
+            -p 127.0.0.1:5656:5656 \
+            -e PUID="$(id -u)" \
+            -e PGID="$(id -g)" \
+            -e TZ=Etc/UTC \
+            -v "$config_dir:/config" \
+            cidarr:smoke
+
+          ready=false
+          for _ in $(seq 1 60); do
+            if response=$(curl -fsS http://127.0.0.1:5656/ping 2>/dev/null) && [[ "$response" == *'"status":"OK"'* ]]; then
+              echo "Ping OK: $response"
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          [[ "$ready" == true ]] || { echo "Container failed to respond on /ping"; exit 1; }
+
+          for svc in svc-nginx svc-php-fpm svc-cidarr-worker svc-cidarr-encoder svc-cidarr-scheduler; do
+            status=$(docker exec cidarr-smoke s6-svstat "/run/service/$svc")
+            echo "$svc: $status"
+            echo "$status" | grep -q '^up '
+          done
+
+          docker exec cidarr-smoke s6-setuidgid abc php /app/artisan config:show cidarr.version | grep -q '3\.0\.0-smoke'
+
+      - name: Dump container logs on failure
+        if: failure()
+        run: |
+          docker logs cidarr-smoke || true
+          docker exec cidarr-smoke sh -c 'cat /config/log/*.log 2>/dev/null' || true
+
+      - name: Clean up container
+        if: always()
+        run: docker rm -f cidarr-smoke || true
+
+  publish:
+    needs: smoke-test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          username: cidarr
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: |
+            name=ghcr.io/cidarr/cidarr
+            name=docker.io/cidarr/cidarr,enable=${{ secrets.DOCKERHUB_TOKEN != '' }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/main' }}
+          flavor: |
+            latest=auto
+
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          platforms: linux/amd64,linux/arm64
+          push: ${{ steps.meta.outputs.tags != '' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            CIDARR_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.version || 'dev' }}
+          cache-from: type=gha,scope=prod
+          cache-to: type=gha,mode=max,scope=prod
+
+      - name: Sync README to Docker Hub
+        if: ${{ secrets.DOCKERHUB_TOKEN != '' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
+        with:
+          username: cidarr
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: cidarr/cidarr
+          readme-filepath: ./README.md
+          short-description: Proactive direct-play video converter for Sonarr and Radarr

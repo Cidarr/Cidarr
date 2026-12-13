@@ -6,6 +6,10 @@ on:
       - main
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -19,30 +23,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Setup PHP
-        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # v2
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Build dev image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
-          php-version: '8.5'
-          extensions: pdo_sqlite, zip
-          tools: composer:v2
-          coverage: none
+          context: .
+          target: dev
+          load: true
+          tags: cidarr:ci-dev
+          cache-from: type=gha,scope=dev
+          cache-to: type=gha,mode=max,scope=dev
 
-      - name: Install system tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg sqlite3
-
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '22'
-
-      - name: Install dependencies
+      - name: Run CI checks and FFmpeg tests
         run: |
-          composer install --no-interaction --prefer-dist
-          npm ci
-          php artisan wayfinder:generate --with-form --no-interaction
-
-      - name: Run CI Checks
-        run: composer ci:check
-
-      - name: Run FFmpeg Integration Tests
-        run: composer test:ffmpeg
+          docker run --rm \
+            --entrypoint /bin/bash \
+            -u "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "${{ github.workspace }}:/app" \
+            -w /app \
+            cidarr:ci-dev \
+            -euo pipefail -c '
+              composer install --no-interaction --prefer-dist --no-progress
+              npm ci --no-audit --no-fund
+              php artisan wayfinder:generate --with-form --no-interaction
+              composer ci:check
+              composer test:ffmpeg
+            '

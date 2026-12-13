@@ -68,6 +68,14 @@ RUN \
 
 FROM base AS prod
 
+ARG CIDARR_VERSION=dev
+ENV CIDARR_VERSION=${CIDARR_VERSION}
+
+LABEL org.opencontainers.image.title="Cidarr" \
+  org.opencontainers.image.description="Proactive direct-play video converter for Sonarr and Radarr" \
+  org.opencontainers.image.source="https://github.com/Cidarr/Cidarr" \
+  org.opencontainers.image.licenses="MIT"
+
 COPY --from=build --chown=abc:abc /app/app /app/app
 COPY --from=build --chown=abc:abc /app/bootstrap /app/bootstrap
 COPY --from=build --chown=abc:abc /app/config /app/config

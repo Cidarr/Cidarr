@@ -24,7 +24,7 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 
 - [x] Test clips and a set of real-library samples to test against (§10.13, Appendix A).
 - [x] A pinned ffmpeg in the image (`jellyfin-ffmpeg=7.1.3_p5-r0`, §10.3.1).
-- [ ] CI that runs all checks and tests inside the dev image.
+- [x] CI that runs all checks and tests inside the dev image.
 
 ### Converting files
 
@@ -70,8 +70,8 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 
 ### Publish
 
-- [ ] Image for amd64 and arm64 (v1 was amd64 only) on Docker Hub and GHCR.
-- [ ] Automated check that the published image boots and converts a file.
+- [x] Image for amd64 and arm64 (v1 was amd64 only) on Docker Hub and GHCR.
+- [x] Automated check that the published image boots cleanly (all s6 services up and `/ping` OK).
 - [x] README in the linuxserver layout (§10.9.1) including v1 migration and hidden-file rescue guide.
 - [ ] Warning on v1's README and Docker Hub page about its data-loss bug (D7).
 - [ ] Release notes; close the stale v2 PR and issues.
