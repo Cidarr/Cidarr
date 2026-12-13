@@ -1,0 +1,488 @@
+<?php
+
+namespace App\Http\Controllers\Library;
+
+use App\Actions\QueueConversion;
+use App\Enums\ArrType;
+use App\Enums\ConversionStatus;
+use App\Enums\MediaFileStatus;
+use App\Http\Controllers\Controller;
+use App\Jobs\AnalyseLibraryFileJob;
+use App\Jobs\SyncArrLibraryJob;
+use App\Models\ArrConnection;
+use App\Models\Conversion;
+use App\Models\MediaFile;
+use App\Models\Movie;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class MovieController extends Controller
+{
+    private const int DEFAULT_PAGE_SIZE = 25;
+
+    private const int MIN_PAGE_SIZE = 5;
+
+    private const int MAX_PAGE_SIZE = 250;
+
+    private const array FILTERS = [
+        'all',
+        'managed',
+        'unmanaged',
+        'needs_work',
+        'direct_play',
+        'pending',
+        'missing',
+        'error',
+        'no_file',
+    ];
+
+    private const array SORTS = ['title', 'year', 'size', 'status', 'added'];
+
+    public function index(Request $request): Response
+    {
+        $search = trim($request->string('search')->toString());
+        $filter = $request->string('filter')->toString();
+
+        if (! in_array($filter, self::FILTERS, true)) {
+            $filter = 'all';
+        }
+
+        $sort = $request->string('sort')->toString();
+
+        if (! in_array($sort, self::SORTS, true)) {
+            $sort = 'title';
+        }
+
+        $direction = $request->string('direction')->toString() === 'desc' ? 'desc' : 'asc';
+        $pageSize = $this->resolvePageSize($request);
+
+        $query = Movie::query()
+            ->select('movies.*')
+            ->leftJoin('media_files', 'media_files.id', '=', 'movies.media_file_id')
+            ->with(['mediaFile', 'arrConnection']);
+
+        if ($search !== '') {
+            $query->where('movies.title', 'like', "%{$search}%");
+        }
+
+        $this->applyFilter($query, $filter);
+        $this->applySort($query, $sort, $direction);
+
+        $paginator = $query->paginate($pageSize)->withQueryString();
+
+        $fileIds = $paginator->getCollection()
+            ->pluck('media_file_id')
+            ->filter()
+            ->values();
+
+        /** @var Collection<int, Conversion> $activeConversions */
+        $activeConversions = $fileIds->isNotEmpty()
+            ? Conversion::query()
+                ->whereIn('media_file_id', $fileIds)
+                ->whereIn('status', ConversionStatus::active())
+                ->get()
+                ->keyBy('media_file_id')
+            : collect();
+
+        $radarrCount = ArrConnection::query()
+            ->where('type', ArrType::Radarr)
+            ->count();
+
+        return Inertia::render('movies/Index', [
+            'search' => $search,
+            'filter' => $filter,
+            'sort' => $sort,
+            'direction' => $direction,
+            'pageSize' => $pageSize,
+            'hasRadarrConnection' => $radarrCount > 0,
+            'multipleConnections' => $radarrCount > 1,
+            'summary' => $this->summary(),
+            'movies' => [
+                'data' => $paginator->getCollection()
+                    ->map(fn (Movie $movie): array => $this->serializeMovieRow($movie, $movie->media_file_id !== null ? $activeConversions->get($movie->media_file_id) : null))
+                    ->values()
+                    ->all(),
+                'currentPage' => $paginator->currentPage(),
+                'lastPage' => $paginator->lastPage(),
+                'from' => $paginator->firstItem(),
+                'to' => $paginator->lastItem(),
+                'total' => $paginator->total(),
+                'prevPageUrl' => $paginator->previousPageUrl(),
+                'nextPageUrl' => $paginator->nextPageUrl(),
+            ],
+        ]);
+    }
+
+    public function show(Movie $movie): Response
+    {
+        $movie->load(['mediaFile', 'arrConnection']);
+        $file = $movie->mediaFile;
+
+        $activeConversion = $file !== null
+            ? Conversion::query()
+                ->where('media_file_id', $file->id)
+                ->whereIn('status', ConversionStatus::active())
+                ->first()
+            : null;
+
+        $history = $file !== null
+            ? $file->conversions()
+                ->limit(25)
+                ->get()
+                ->map(fn (Conversion $conversion): array => [
+                    'id' => $conversion->id,
+                    'fileName' => $conversion->fileName(),
+                    'status' => $conversion->status->value,
+                    'statusLabel' => $conversion->status->label(),
+                    'steps' => $conversion->steps ?? [],
+                    'error' => $conversion->error,
+                    'startedAt' => $conversion->started_at?->toIso8601String(),
+                    'finishedAt' => $conversion->finished_at?->toIso8601String(),
+                    'elapsedSeconds' => $conversion->started_at !== null && $conversion->finished_at !== null
+                        ? (int) max(0, $conversion->started_at->diffInSeconds($conversion->finished_at))
+                        : null,
+                ])
+                ->all()
+            : [];
+
+        return Inertia::render('movies/Show', [
+            'movie' => [
+                'id' => $movie->id,
+                'title' => $movie->title,
+                'year' => $movie->year,
+                'studio' => $movie->studio,
+                'status' => $movie->status,
+                'overview' => $movie->overview,
+                'tmdbId' => $movie->tmdb_id,
+                'imdbId' => $movie->imdb_id,
+                'posterUrl' => $movie->poster_url,
+                'path' => $movie->path,
+                'managed' => $movie->managed,
+                'arrMonitored' => $movie->arr_monitored,
+                'addedAt' => $movie->added_at?->toIso8601String(),
+                'connectionName' => $movie->arrConnection?->name,
+                'file' => $file !== null ? $this->serializeFileDetail($file, $activeConversion) : null,
+            ],
+            'history' => $history,
+        ]);
+    }
+
+    public function toggleManaged(Movie $movie): RedirectResponse
+    {
+        $movie->update(['managed' => ! $movie->managed]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $movie->managed
+                ? __(':title is now managed by Cidarr.', ['title' => $movie->title])
+                : __(':title is now unmanaged; Cidarr will leave it alone.', ['title' => $movie->title]),
+        ]);
+
+        return back();
+    }
+
+    public function convert(Movie $movie, QueueConversion $queueConversion): RedirectResponse
+    {
+        $movie->loadMissing(['mediaFile', 'arrConnection']);
+        $file = $movie->mediaFile;
+
+        if ($file === null) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __(':title has no file to convert.', ['title' => $movie->title])]);
+
+            return back();
+        }
+
+        if (! File::isFile($file->path)) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __("Can't convert :title: file not found at :path.", ['title' => $movie->title, 'path' => $file->path])]);
+
+            return back();
+        }
+
+        $queued = $queueConversion->handle($file->path, $movie->arrConnection, $movie->arr_id, $file->arr_path, $file);
+
+        Inertia::flash('toast', $queued->wasRecentlyCreated
+            ? ['type' => 'success', 'message' => __('Queued :title for conversion.', ['title' => $movie->title])]
+            : ['type' => 'info', 'message' => __(':title is already in the queue.', ['title' => $movie->title])]);
+
+        return back();
+    }
+
+    public function analyse(Movie $movie): RedirectResponse
+    {
+        $file = $movie->mediaFile;
+
+        if ($file === null) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(':title has no file to analyse.', ['title' => $movie->title])]);
+
+            return back();
+        }
+
+        $file->update(['status' => MediaFileStatus::Pending, 'error' => null]);
+        AnalyseLibraryFileJob::dispatch($file->id, force: true);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Queued :title for re-analysis.', ['title' => $movie->title])]);
+
+        return back();
+    }
+
+    public function sync(): RedirectResponse
+    {
+        $connections = ArrConnection::query()
+            ->where('type', ArrType::Radarr)
+            ->where('enabled', true)
+            ->get();
+
+        if ($connections->isEmpty()) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __('No enabled Radarr connections to sync.')]);
+
+            return back();
+        }
+
+        foreach ($connections as $connection) {
+            SyncArrLibraryJob::dispatchFor($connection);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Started syncing Radarr library.')]);
+
+        return back();
+    }
+
+    public function bulk(Request $request, QueueConversion $queueConversion): RedirectResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer'],
+            'action' => ['required', 'string', 'in:manage,unmanage,convert,analyse'],
+        ]);
+
+        $ids = $request->collect('ids')->map(fn (mixed $id): int => (int) $id)->unique()->values();
+        $action = (string) $validated['action'];
+
+        if ($action === 'manage' || $action === 'unmanage') {
+            $managed = $action === 'manage';
+            $updated = Movie::query()->whereIn('id', $ids->all())->update(['managed' => $managed]);
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => $managed
+                    ? __('Marked :count :movies as managed.', ['count' => $updated, 'movies' => Str::plural('movie', $updated)])
+                    : __('Marked :count :movies as unmanaged.', ['count' => $updated, 'movies' => Str::plural('movie', $updated)]),
+            ]);
+
+            return back();
+        }
+
+        $movies = Movie::query()
+            ->whereIn('id', $ids->all())
+            ->whereNotNull('media_file_id')
+            ->with(['mediaFile', 'arrConnection'])
+            ->get();
+
+        if ($action === 'analyse') {
+            $fileIds = $movies->pluck('media_file_id')->filter()->unique()->values();
+
+            if ($fileIds->isEmpty()) {
+                Inertia::flash('toast', ['type' => 'info', 'message' => __('Selected movies have no files to analyse.')]);
+
+                return back();
+            }
+
+            MediaFile::query()
+                ->whereIn('id', $fileIds->all())
+                ->update(['status' => MediaFileStatus::Pending->value, 'error' => null]);
+
+            foreach ($fileIds as $fileId) {
+                AnalyseLibraryFileJob::dispatch((int) $fileId, force: true);
+            }
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Queued :count :files for re-analysis.', [
+                    'count' => $fileIds->count(),
+                    'files' => Str::plural('file', $fileIds->count()),
+                ]),
+            ]);
+
+            return back();
+        }
+
+        $queuedCount = 0;
+        $missingCount = 0;
+
+        foreach ($movies as $movie) {
+            $file = $movie->mediaFile;
+
+            if ($file === null || $file->status !== MediaFileStatus::NeedsWork) {
+                continue;
+            }
+
+            if (! File::isFile($file->path)) {
+                $missingCount++;
+
+                continue;
+            }
+
+            $conversion = $queueConversion->handle($file->path, $movie->arrConnection, $movie->arr_id, $file->arr_path, $file);
+
+            if ($conversion->wasRecentlyCreated) {
+                $queuedCount++;
+            }
+        }
+
+        if ($queuedCount > 0) {
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('Queued :count :files for conversion.', [
+                    'count' => $queuedCount,
+                    'files' => Str::plural('file', $queuedCount),
+                ]),
+            ]);
+        } elseif ($missingCount > 0) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __("Couldn't queue files: not found on disk.")]);
+        } else {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __('No selected movies need work.')]);
+        }
+
+        return back();
+    }
+
+    /**
+     * @param  Builder<Movie>  $query
+     */
+    private function applyFilter(Builder $query, string $filter): void
+    {
+        match ($filter) {
+            'managed' => $query->where('movies.managed', true),
+            'unmanaged' => $query->where('movies.managed', false),
+            'needs_work' => $query->where('movies.managed', true)->where('media_files.status', MediaFileStatus::NeedsWork->value),
+            'direct_play' => $query->where('media_files.status', MediaFileStatus::DirectPlay->value),
+            'pending' => $query->where('media_files.status', MediaFileStatus::Pending->value),
+            'missing' => $query->where('media_files.status', MediaFileStatus::Missing->value),
+            'error' => $query->where('media_files.status', MediaFileStatus::Error->value),
+            'no_file' => $query->whereNull('movies.media_file_id'),
+            default => null,
+        };
+    }
+
+    /**
+     * @param  Builder<Movie>  $query
+     * @param  'asc'|'desc'  $direction
+     */
+    private function applySort(Builder $query, string $sort, string $direction): void
+    {
+        match ($sort) {
+            'year' => $query->orderBy('movies.year', $direction)->orderBy('movies.sort_title'),
+            'size' => $query->orderBy('media_files.size', $direction)->orderBy('movies.sort_title'),
+            'status' => $query->orderBy('media_files.status', $direction)->orderBy('movies.sort_title'),
+            'added' => $query->orderBy('movies.added_at', $direction)->orderBy('movies.sort_title'),
+            default => $query->orderBy('movies.sort_title', $direction)->orderBy('movies.id', $direction),
+        };
+    }
+
+    /**
+     * @return array{total: int, directPlay: int, needsWork: int, unmanaged: int, pending: int, managed: int, totalSize: int}
+     */
+    private function summary(): array
+    {
+        $row = Movie::query()
+            ->leftJoin('media_files', 'media_files.id', '=', 'movies.media_file_id')
+            ->selectRaw('COUNT(movies.id) as total')
+            ->selectRaw('SUM(CASE WHEN movies.managed = 1 THEN 1 ELSE 0 END) as managed_count')
+            ->selectRaw('SUM(CASE WHEN movies.managed = 0 THEN 1 ELSE 0 END) as unmanaged_count')
+            ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status = ? THEN 1 ELSE 0 END) as direct_play', [MediaFileStatus::DirectPlay->value])
+            ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status = ? THEN 1 ELSE 0 END) as needs_work', [MediaFileStatus::NeedsWork->value])
+            ->selectRaw('SUM(CASE WHEN media_files.status = ? THEN 1 ELSE 0 END) as pending_count', [MediaFileStatus::Pending->value])
+            ->selectRaw('COALESCE(SUM(media_files.size), 0) as total_size')
+            ->first();
+
+        return [
+            'total' => (int) ($row?->getAttribute('total') ?? 0),
+            'directPlay' => (int) ($row?->getAttribute('direct_play') ?? 0),
+            'needsWork' => (int) ($row?->getAttribute('needs_work') ?? 0),
+            'unmanaged' => (int) ($row?->getAttribute('unmanaged_count') ?? 0),
+            'pending' => (int) ($row?->getAttribute('pending_count') ?? 0),
+            'managed' => (int) ($row?->getAttribute('managed_count') ?? 0),
+            'totalSize' => (int) ($row?->getAttribute('total_size') ?? 0),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeMovieRow(Movie $movie, ?Conversion $activeConversion): array
+    {
+        $file = $movie->mediaFile;
+        $video = $file !== null && is_array($file->media_info['video'] ?? null) ? ($file->media_info['video'][0] ?? null) : null;
+        $audio = $file !== null && is_array($file->media_info['audio'] ?? null) ? ($file->media_info['audio'][0] ?? null) : null;
+        $failedChecks = $file !== null
+            ? collect($file->checks ?? [])->where('passed', false)->values()
+            : collect();
+
+        return [
+            'id' => $movie->id,
+            'title' => $movie->title,
+            'year' => $movie->year,
+            'studio' => $movie->studio,
+            'posterUrl' => $movie->poster_url,
+            'managed' => $movie->managed,
+            'addedAt' => $movie->added_at?->toIso8601String(),
+            'connectionName' => $movie->arrConnection?->name,
+            'hasFile' => $file !== null,
+            'quality' => $file?->quality,
+            'size' => $file?->size,
+            'status' => $file !== null ? $file->status->value : 'no_file',
+            'statusLabel' => $file !== null ? $file->status->label() : 'No file',
+            'activeConversionStatus' => $activeConversion?->status->value,
+            'failedCheckCount' => $failedChecks->count(),
+            'failedReasons' => $failedChecks->pluck('detail')->filter()->values()->all(),
+            'videoSummary' => is_array($video)
+                ? trim(Str::upper((string) ($video['codec'] ?? '')).' '.($video['height'] ?? '').'p')
+                : null,
+            'audioSummary' => is_array($audio)
+                ? trim(Str::upper((string) ($audio['codec'] ?? '')).' '.($audio['channels'] ?? '').'ch')
+                : null,
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeFileDetail(MediaFile $file, ?Conversion $activeConversion): array
+    {
+        return [
+            'id' => $file->id,
+            'fileName' => $file->fileName(),
+            'path' => $file->path,
+            'arrPath' => $file->arr_path,
+            'quality' => $file->quality,
+            'size' => $file->size,
+            'status' => $file->status->value,
+            'statusLabel' => $file->status->label(),
+            'mediaInfo' => $file->media_info,
+            'checks' => $file->checks ?? [],
+            'plannedSteps' => $file->planned_steps ?? [],
+            'error' => $file->error,
+            'analysedAt' => $file->analysed_at?->toIso8601String(),
+            'activeConversion' => $activeConversion !== null
+                ? [
+                    'id' => $activeConversion->id,
+                    'status' => $activeConversion->status->value,
+                    'statusLabel' => $activeConversion->status->label(),
+                ]
+                : null,
+        ];
+    }
+
+    private function resolvePageSize(Request $request): int
+    {
+        $requested = $request->integer('perPage', self::DEFAULT_PAGE_SIZE);
+
+        return max(self::MIN_PAGE_SIZE, min(self::MAX_PAGE_SIZE, $requested));
+    }
+}

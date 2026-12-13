@@ -1,10 +1,21 @@
 <script setup lang="ts">
-import { faClock, faGears, faLaptop } from '@fortawesome/free-solid-svg-icons';
+import {
+    faClock,
+    faFilm,
+    faGears,
+    faLaptop,
+    faTriangleExclamation,
+    faTv,
+} from '@fortawesome/free-solid-svg-icons';
 import { usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import AppSidebarItem from '@/components/AppSidebarItem.vue';
+import AppSidebarMessages from '@/components/AppSidebarMessages.vue';
 import { activity, settings, system } from '@/routes';
 import { history, queue } from '@/routes/activity';
+import { index as moviesIndex } from '@/routes/movies';
+import { index as seriesIndex } from '@/routes/series';
+import { index as wantedIndex } from '@/routes/wanted';
 import { index as arrIndex } from '@/routes/settings/arr';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
@@ -19,10 +30,13 @@ defineProps<{
 
 const page = usePage<{
     queueCount?: number;
+    needsWorkCount?: number;
     systemHealth?: { count: number; type: 'warning' | 'error' | null } | null;
 }>();
 
 const queueCount = computed(() => page.props.queueCount ?? 0);
+
+const needsWorkCount = computed(() => page.props.needsWorkCount ?? 0);
 
 const healthCount = computed(() => page.props.systemHealth?.count ?? 0);
 
@@ -31,6 +45,23 @@ const healthBadgeKind = computed(() =>
 );
 
 const items = computed<NavItem[]>(() => [
+    {
+        title: 'Movies',
+        href: moviesIndex(),
+        icon: faFilm,
+    },
+    {
+        title: 'Series',
+        href: seriesIndex(),
+        icon: faTv,
+    },
+    {
+        title: 'Needs Work',
+        href: wantedIndex(),
+        icon: faTriangleExclamation,
+        badge: needsWorkCount.value,
+        badgeKind: 'warning',
+    },
     {
         title: 'Activity',
         href: activity(),
@@ -93,10 +124,17 @@ const items = computed<NavItem[]>(() => [
 
 <template>
     <nav
-        class="fixed top-15 bottom-0 left-0 z-20 w-[210px] shrink-0 overflow-y-auto bg-sidebar transition-transform duration-300 ease-in-out md:static md:translate-x-0"
+        class="fixed top-15 bottom-0 left-0 z-20 flex w-[210px] shrink-0 flex-col overflow-y-auto bg-sidebar transition-transform duration-300 ease-in-out md:static md:translate-x-0"
         :class="isVisible ? 'translate-x-0' : '-translate-x-full'"
         aria-label="Main"
     >
-        <AppSidebarItem v-for="item in items" :key="item.title" :item="item" />
+        <div>
+            <AppSidebarItem
+                v-for="item in items"
+                :key="item.title"
+                :item="item"
+            />
+        </div>
+        <AppSidebarMessages />
     </nav>
 </template>

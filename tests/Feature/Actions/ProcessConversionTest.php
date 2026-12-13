@@ -3,9 +3,11 @@
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ProcessConversion;
 use App\Enums\ConversionStatus;
+use App\Enums\MediaFileStatus;
 use App\Http\Integrations\Arr\Requests\TriggerCommand;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
+use App\Models\MediaFile;
 use App\Models\Setting;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
@@ -323,4 +325,50 @@ test('refuses to replace the original if the source file changed while convertin
         ->and(Storage::get('movie.mkv'))->toBe('upgraded-1080p-file');
     Storage::assertMissing('movie.mp4');
     Storage::assertMissing('.movie.mp4.partial');
+});
+
+test('updates the linked library media file to direct play after a successful conversion', function () {
+    Storage::put('movie.mkv', 'source');
+    $sourcePath = Storage::path('movie.mkv');
+    $outputPath = Storage::path('movie.mp4');
+
+    $file = MediaFile::factory()->needsWork()->create([
+        'arr_path' => $sourcePath,
+        'path' => $sourcePath,
+        'planned_steps' => ['Remux to MP4.'],
+    ]);
+
+    $sourceProbe = probeFixture('library/h264-aac-mkv');
+    $convertedProbe = $sourceProbe;
+    data_set($convertedProbe, 'format.format_name', 'mov,mp4,m4a,3gp,3g2,mj2');
+    data_set($convertedProbe, 'streams.1.profile', 'LC');
+    data_set($convertedProbe, 'streams.2.codec_name', 'mov_text');
+
+    Process::fake([
+        "'".config()->string('cidarr.ffprobe')."'*" => Process::sequence([
+            Process::result(output: collect($sourceProbe)->toJson()),
+            Process::result(output: collect($convertedProbe)->toJson()),
+            Process::result(output: collect($convertedProbe)->toJson()),
+        ]),
+        "'".config()->string('cidarr.ffmpeg')."'*" => function (PendingProcess $process) {
+            File::put(collect($process->command)->last(), pack('N', 8).'moov'.pack('N', 8).'mdat');
+
+            return Process::result(output: "progress=end\n");
+        },
+        "'findmnt'*" => Process::result(output: Storage::path('')."\n"),
+    ]);
+
+    $conversion = runConversion(Conversion::factory()->create([
+        'media_file_id' => $file->id,
+        'path' => $sourcePath,
+    ]));
+
+    $file->refresh();
+
+    expect($conversion->status)->toBe(ConversionStatus::Done)
+        ->and($file->status)->toBe(MediaFileStatus::DirectPlay)
+        ->and($file->path)->toBe($outputPath)
+        ->and($file->planned_steps)->toBe([])
+        ->and($file->media_info)->toBeArray()->not->toBeEmpty()
+        ->and($file->analysed_at)->not->toBeNull();
 });

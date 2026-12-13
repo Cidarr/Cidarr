@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\File;
  * @property int $id
  * @property int|null $arr_connection_id
  * @property int|null $arr_entity_id
+ * @property int|null $media_file_id
  * @property string $path
  * @property string|null $arr_path
  * @property ConversionStatus $status
@@ -35,7 +36,7 @@ use Illuminate\Support\Facades\File;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['arr_connection_id', 'arr_entity_id', 'path', 'arr_path', 'status', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'cancel_requested', 'output_path', 'recycled_path', 'error', 'started_at', 'finished_at'])]
+#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'cancel_requested', 'output_path', 'recycled_path', 'error', 'started_at', 'finished_at'])]
 class Conversion extends Model
 {
     /** @use HasFactory<ConversionFactory> */
@@ -47,6 +48,14 @@ class Conversion extends Model
     public function arrConnection(): BelongsTo
     {
         return $this->belongsTo(ArrConnection::class);
+    }
+
+    /**
+     * @return BelongsTo<MediaFile, $this>
+     */
+    public function mediaFile(): BelongsTo
+    {
+        return $this->belongsTo(MediaFile::class);
     }
 
     public function secondsLeft(): ?float

@@ -24,7 +24,7 @@ type ScheduledTaskItem = {
     lastExecution: string | null;
     lastDurationMs: number | null;
     lastStatus: string | null;
-    nextExecution: string;
+    nextExecution: string | null;
 };
 
 type RecentTaskRun = {

@@ -15,6 +15,7 @@ import { useAdvancedSettings } from '@/composables/useAdvancedSettings';
 import { usePendingChanges } from '@/composables/usePendingChanges';
 
 const props = defineProps<{
+    requireApproval: boolean;
     recycleBin: boolean;
     recycleBinCleanupDays: number;
     skipFreeSpaceCheck: boolean;
@@ -26,6 +27,7 @@ const props = defineProps<{
 }>();
 
 const form = useForm({
+    require_approval: props.requireApproval,
     recycle_bin: props.recycleBin,
     recycle_bin_cleanup_days: props.recycleBinCleanupDays,
     skip_free_space_check: props.skipFreeSpaceCheck,
@@ -70,6 +72,23 @@ function submit(): void {
         </PageToolbar>
 
         <PageContentBody>
+            <FieldSet legend="New Imports">
+                <FormGroup
+                    label="Approve Before Converting"
+                    for="require_approval"
+                    help-text="Existing library files are only analysed until you convert them. When enabled, new files imported by Sonarr or Radarr also wait in Needs Work with their conversion plan instead of converting automatically."
+                    :error="form.errors.require_approval"
+                >
+                    <div class="pt-1.5">
+                        <Checkbox
+                            id="require_approval"
+                            v-model="form.require_approval"
+                            data-test="require-approval-checkbox"
+                        />
+                    </div>
+                </FormGroup>
+            </FieldSet>
+
             <FieldSet legend="File Management">
                 <FormGroup
                     label="Recycling Bin"

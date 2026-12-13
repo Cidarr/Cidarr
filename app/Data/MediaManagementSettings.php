@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 
 final readonly class MediaManagementSettings
 {
+    public const string REQUIRE_APPROVAL = 'require_approval';
+
     public const string RECYCLE_BIN = ProcessConversion::RECYCLE_BIN_SETTING;
 
     public const string RECYCLE_BIN_CLEANUP_DAYS = 'recycle_bin_cleanup_days';
@@ -39,12 +41,14 @@ final readonly class MediaManagementSettings
         public bool $setPermissions = false,
         public string $chmodFile = self::DEFAULT_CHMOD_FILE,
         public ?string $chownGroup = null,
+        public bool $requireApproval = false,
     ) {}
 
     public static function current(): self
     {
         $values = Setting::query()
             ->whereIn('key', [
+                self::REQUIRE_APPROVAL,
                 self::RECYCLE_BIN,
                 self::RECYCLE_BIN_CLEANUP_DAYS,
                 self::SKIP_FREE_SPACE_CHECK,
@@ -74,6 +78,7 @@ final readonly class MediaManagementSettings
             setPermissions: $values->get(self::SET_PERMISSIONS) === '1',
             chmodFile: $chmodFile !== '' ? $chmodFile : self::DEFAULT_CHMOD_FILE,
             chownGroup: $chownGroup !== '' ? $chownGroup : null,
+            requireApproval: $values->get(self::REQUIRE_APPROVAL) === '1',
         );
     }
 
@@ -83,6 +88,7 @@ final readonly class MediaManagementSettings
         $chownGroup = $this->chownGroup !== null ? trim($this->chownGroup) : '';
 
         DB::transaction(function () use ($chmodFile, $chownGroup): void {
+            Setting::write(self::REQUIRE_APPROVAL, $this->requireApproval ? '1' : '0');
             Setting::write(self::RECYCLE_BIN, $this->recycleBin ? 'enabled' : 'disabled');
             Setting::write(self::RECYCLE_BIN_CLEANUP_DAYS, (string) $this->recycleBinCleanupDays);
             Setting::write(self::SKIP_FREE_SPACE_CHECK, $this->skipFreeSpaceCheck ? '1' : '0');
@@ -106,6 +112,7 @@ final readonly class MediaManagementSettings
 
     /**
      * @return array{
+     *     requireApproval: bool,
      *     recycleBin: bool,
      *     recycleBinCleanupDays: int,
      *     skipFreeSpaceCheck: bool,
@@ -119,6 +126,7 @@ final readonly class MediaManagementSettings
     public function toArray(): array
     {
         return [
+            'requireApproval' => $this->requireApproval,
             'recycleBin' => $this->recycleBin,
             'recycleBinCleanupDays' => $this->recycleBinCleanupDays,
             'skipFreeSpaceCheck' => $this->skipFreeSpaceCheck,

@@ -1,14 +1,18 @@
 <?php
 
 use App\Actions\MapArrPath;
+use App\Enums\MediaFileStatus;
 use App\Http\Integrations\Arr\Requests\GetApiInfo;
 use App\Http\Integrations\Arr\Requests\GetNotifications;
 use App\Http\Integrations\Arr\Requests\GetRootFolders;
 use App\Http\Integrations\Arr\Requests\GetSystemStatus;
+use App\Jobs\AnalyseLibraryFileJob;
 use App\Models\ArrConnection;
 use App\Models\ArrPathMapping;
+use App\Models\MediaFile;
 use App\Models\User;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Saloon\Http\Faking\MockResponse;
@@ -238,4 +242,40 @@ test('loading the settings page re-checks its connections so the sidebar badge c
 
     $this->get(route('activity.queue'))
         ->assertInertia(fn (Assert $page) => $page->where('systemHealth.type', 'warning'));
+});
+
+test('remaps library media files and re-queues missing ones when a path mapping is added or updated', function () {
+    Queue::fake();
+    Storage::fake();
+    Storage::makeDirectory('data/movies');
+    $localMovies = Storage::path('data/movies');
+
+    $radarr = ArrConnection::factory()->create();
+    $missing = MediaFile::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_path' => '/movies/Dune/Dune.mkv',
+        'path' => '/movies/Dune/Dune.mkv',
+        'status' => MediaFileStatus::Missing,
+        'error' => 'Path does not exist.',
+        'analysed_at' => now(),
+    ]);
+    $unaffected = MediaFile::factory()->directPlay()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_path' => '/other/Film.mp4',
+        'path' => '/other/Film.mp4',
+    ]);
+
+    $this->post(route('settings.arr.path-mappings.store', 'radarr'), [
+        'arr_connection_id' => $radarr->id,
+        'remote_path' => '/movies',
+        'local_path' => $localMovies,
+    ])->assertSessionHasNoErrors();
+
+    expect($missing->fresh()?->path)->toBe("{$localMovies}/Dune/Dune.mkv")
+        ->and($missing->fresh()?->status)->toBe(MediaFileStatus::Pending)
+        ->and($missing->fresh()?->error)->toBeNull()
+        ->and($unaffected->fresh()?->status)->toBe(MediaFileStatus::DirectPlay);
+
+    Queue::assertPushed(AnalyseLibraryFileJob::class, 1);
+    Queue::assertPushed(AnalyseLibraryFileJob::class, fn (AnalyseLibraryFileJob $job): bool => $job->mediaFileId === $missing->id);
 });

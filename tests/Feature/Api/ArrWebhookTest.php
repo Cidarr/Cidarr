@@ -1,10 +1,17 @@
 <?php
 
 use App\Actions\EnsureApiKey;
+use App\Data\MediaManagementSettings;
 use App\Enums\ConversionStatus;
+use App\Jobs\SyncArrLibraryJob;
 use App\Models\ArrConnection;
 use App\Models\ArrPathMapping;
 use App\Models\Conversion;
+use App\Models\Episode;
+use App\Models\MediaFile;
+use App\Models\Movie;
+use App\Models\Series;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
@@ -296,4 +303,190 @@ test('applies remote path mappings on download, rename and delete webhooks', fun
         ->assertJson(['cancelled' => 1]);
 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Cancelled);
+});
+
+test('keeps library media files in sync on download, rename, and delete webhooks', function () {
+    Storage::put('movies/Dune/Dune.mkv', 'video');
+    $connection = ArrConnection::factory()->create();
+    $file = MediaFile::factory()->needsWork()->create([
+        'arr_connection_id' => $connection->id,
+        'arr_path' => Storage::path('movies/Dune/Dune.mkv'),
+        'path' => Storage::path('movies/Dune/Dune.mkv'),
+    ]);
+    $movie = Movie::factory()->create([
+        'arr_connection_id' => $connection->id,
+        'arr_id' => 42,
+        'media_file_id' => $file->id,
+    ]);
+
+    $this->postJson(route('api.v1.webhook', $connection), [
+        'eventType' => 'Download',
+        'movie' => ['id' => 42, 'folderPath' => Storage::path('movies/Dune')],
+        'movieFile' => ['path' => Storage::path('movies/Dune/Dune.mkv')],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    expect(Conversion::query()->sole()->media_file_id)->toBe($file->id);
+
+    $this->postJson(route('api.v1.webhook', $connection), [
+        'eventType' => 'Rename',
+        'movie' => ['id' => 42, 'folderPath' => Storage::path('movies/Dune')],
+        'renamedMovieFiles' => [
+            [
+                'previousPath' => Storage::path('movies/Dune/Dune.mkv'),
+                'path' => Storage::path('movies/Dune/Dune (2021).mkv'),
+            ],
+        ],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    expect($file->fresh()?->path)->toBe(Storage::path('movies/Dune/Dune (2021).mkv'))
+        ->and($file->fresh()?->arr_path)->toBe(Storage::path('movies/Dune/Dune (2021).mkv'));
+
+    $this->postJson(route('api.v1.webhook', $connection), [
+        'eventType' => 'MovieFileDelete',
+        'movie' => ['id' => 42, 'folderPath' => Storage::path('movies/Dune')],
+        'movieFile' => ['path' => Storage::path('movies/Dune/Dune (2021).mkv')],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    expect(MediaFile::query()->find($file->id))->toBeNull()
+        ->and($movie->fresh()?->media_file_id)->toBeNull();
+});
+
+test('ignores download webhooks for unmanaged movies, series, and episodes', function () {
+    Storage::put('movies/Dune/Dune.mkv', 'video');
+    Storage::put('tv/Show/S01E01.mkv', 'video');
+    Storage::put('tv/ManagedShow/S01E02.mkv', 'video');
+
+    $radarr = ArrConnection::factory()->create();
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_id' => 42,
+        'managed' => false,
+    ]);
+
+    $sonarr = ArrConnection::factory()->sonarr()->create();
+    Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'arr_id' => 77,
+        'managed' => false,
+    ]);
+    $managedSeries = Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'arr_id' => 88,
+        'managed' => true,
+    ]);
+    Episode::factory()->create([
+        'series_id' => $managedSeries->id,
+        'arr_id' => 502,
+        'managed' => false,
+    ]);
+
+    $this->postJson(route('api.v1.webhook', $radarr), [
+        'eventType' => 'Download',
+        'movie' => ['id' => 42, 'folderPath' => Storage::path('movies/Dune')],
+        'movieFile' => ['path' => Storage::path('movies/Dune/Dune.mkv')],
+    ], ['X-Api-Key' => $this->apiKey])
+        ->assertOk()
+        ->assertJson(['event' => 'Download', 'status' => 'ignored', 'reason' => 'unmanaged']);
+
+    $this->postJson(route('api.v1.webhook', $sonarr), [
+        'eventType' => 'Download',
+        'series' => ['id' => 77, 'path' => Storage::path('tv/Show')],
+        'episodeFile' => ['path' => Storage::path('tv/Show/S01E01.mkv')],
+    ], ['X-Api-Key' => $this->apiKey])
+        ->assertOk()
+        ->assertJson(['event' => 'Download', 'status' => 'ignored', 'reason' => 'unmanaged']);
+
+    $this->postJson(route('api.v1.webhook', $sonarr), [
+        'eventType' => 'Download',
+        'series' => ['id' => 88, 'path' => Storage::path('tv/ManagedShow')],
+        'episodes' => [['id' => 502]],
+        'episodeFile' => ['path' => Storage::path('tv/ManagedShow/S01E02.mkv')],
+    ], ['X-Api-Key' => $this->apiKey])
+        ->assertOk()
+        ->assertJson(['event' => 'Download', 'status' => 'ignored', 'reason' => 'unmanaged']);
+
+    expect(Conversion::query()->count())->toBe(0);
+});
+
+test('syncs without auto-converting on download webhooks when require approval mode is enabled', function () {
+    Queue::fake();
+    Storage::put('movies/Arrival/Arrival.mkv', 'video');
+
+    (new MediaManagementSettings(
+        recycleBin: false,
+        recycleBinCleanupDays: 7,
+        skipFreeSpaceCheck: false,
+        minimumFreeSpaceMb: 100,
+        requireApproval: true,
+    ))->save();
+
+    $radarr = ArrConnection::factory()->create();
+
+    $this->postJson(route('api.v1.webhook', $radarr), [
+        'eventType' => 'Download',
+        'movie' => ['id' => 99, 'folderPath' => Storage::path('movies/Arrival')],
+        'movieFile' => ['path' => Storage::path('movies/Arrival/Arrival.mkv')],
+    ], ['X-Api-Key' => $this->apiKey])
+        ->assertOk()
+        ->assertJson([
+            'event' => 'Download',
+            'status' => 'ok',
+            'queued' => 0,
+            'approval_required' => true,
+        ]);
+
+    expect(Conversion::query()->count())->toBe(0);
+    Queue::assertPushed(SyncArrLibraryJob::class, fn (SyncArrLibraryJob $job): bool => $job->arrConnectionId === $radarr->id);
+});
+
+test('handles MovieAdded, MovieDelete, SeriesAdd, and SeriesDelete lifecycle webhooks', function () {
+    Queue::fake();
+
+    $radarr = ArrConnection::factory()->create();
+    $sonarr = ArrConnection::factory()->sonarr()->create();
+
+    $movieFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id]);
+    $movie = Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_id' => 50,
+        'media_file_id' => $movieFile->id,
+    ]);
+
+    $series = Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'arr_id' => 60,
+    ]);
+    $episodeFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $sonarr->id]);
+    Episode::factory()->create([
+        'series_id' => $series->id,
+        'media_file_id' => $episodeFile->id,
+    ]);
+
+    $this->postJson(route('api.v1.webhook', $radarr), [
+        'eventType' => 'MovieAdded',
+        'movie' => ['id' => 51],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    $this->postJson(route('api.v1.webhook', $sonarr), [
+        'eventType' => 'SeriesAdd',
+        'series' => ['id' => 61],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    Queue::assertPushed(SyncArrLibraryJob::class, 2);
+
+    $this->postJson(route('api.v1.webhook', $radarr), [
+        'eventType' => 'MovieDelete',
+        'movie' => ['id' => 50],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    expect(Movie::query()->whereKey($movie->id)->exists())->toBeFalse()
+        ->and(MediaFile::query()->whereKey($movieFile->id)->exists())->toBeFalse();
+
+    $this->postJson(route('api.v1.webhook', $sonarr), [
+        'eventType' => 'SeriesDelete',
+        'series' => ['id' => 60],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    expect(Series::query()->whereKey($series->id)->exists())->toBeFalse()
+        ->and(MediaFile::query()->whereKey($episodeFile->id)->exists())->toBeFalse();
 });

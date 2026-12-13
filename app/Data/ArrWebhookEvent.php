@@ -10,6 +10,7 @@ final readonly class ArrWebhookEvent
      * @param  Collection<int, string>  $paths
      * @param  Collection<int, string>  $deletedPaths
      * @param  Collection<int, RenamedMediaFile>  $renamedFiles
+     * @param  Collection<int, int>  $episodeIds
      */
     public function __construct(
         public string $type,
@@ -18,5 +19,6 @@ final readonly class ArrWebhookEvent
         public Collection $paths,
         public Collection $deletedPaths,
         public Collection $renamedFiles,
+        public Collection $episodeIds = new Collection,
     ) {}
 }

@@ -82,14 +82,14 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 
 ### Library
 
-- [ ] Sync the full library from Sonarr and Radarr on a schedule, following upgrades and deletes.
-- [ ] Import an existing library on first connect, with progress.
-- [ ] Series and Movies pages like the arrs': table and poster views, sort, filter, search, column chooser.
-- [ ] Detail pages showing each file's status, what cidarr will do and why.
-- [ ] File details: video, audio and subtitle tracks, and cidarr's history for that file.
-- [ ] A "managed" toggle per series or movie, like the arrs' monitored.
-- [ ] A "Needs work" page (cidarr's Wanted) with "Convert now" and "Ignore".
-- [ ] Mass editor.
+- [x] Sync the full library from Sonarr and Radarr on a schedule, following upgrades and deletes.
+- [x] Import an existing library on first connect, with progress.
+- [x] Series and Movies pages like the arrs': table and poster views, sort, filter, search, column chooser.
+- [x] Detail pages showing each file's status, what cidarr will do and why.
+- [x] File details: video, audio and subtitle tracks, and cidarr's history for that file.
+- [x] A "managed" toggle per series or movie, like the arrs' monitored.
+- [x] A "Needs work" page (cidarr's Wanted) with "Convert now" and "Ignore".
+- [x] Mass editor.
 
 ### Smallest change that works
 
@@ -100,8 +100,8 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 
 ### Explain before acting
 
-- [ ] Dry-run report: what cidarr would do to the whole library and how long it would take, without changing anything.
-- [ ] Optional "approve first" mode, where planned changes wait for approval.
+- [x] Dry-run report: what cidarr would do to the whole library and how long it would take, without changing anything.
+- [x] Optional "approve first" mode, where planned changes wait for approval.
 
 ### System (like Sonarr/Radarr)
 
@@ -168,7 +168,7 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 - [ ] Settings → Tags.
 - [ ] Header user menu: Keyboard Shortcuts modal (Restart/Shutdown skipped for Docker).
 - [ ] Public API (`/api/v1/system/status`, `/health`, `/queue`, `/history`) with docs, for Homepage, Homarr, Organizr, Uptime Kuma and scripts.
-- [ ] Live updates without polling.
+- [ ] Live updates over WebSockets with automatic polling fallback (for reverse proxies that don't forward WebSocket upgrades).
 - [ ] Translations.
 
 ## Release 6: beyond parity

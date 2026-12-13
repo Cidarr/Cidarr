@@ -22,10 +22,12 @@ use Illuminate\Support\Carbon;
  * @property string $api_key
  * @property string|null $api_version
  * @property bool $enabled
+ * @property Carbon|null $syncing_at
+ * @property Carbon|null $last_synced_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['type', 'name', 'url', 'cidarr_url', 'api_key', 'api_version', 'enabled'])]
+#[Fillable(['type', 'name', 'url', 'cidarr_url', 'api_key', 'api_version', 'enabled', 'syncing_at', 'last_synced_at'])]
 #[Hidden(['api_key'])]
 class ArrConnection extends Model
 {
@@ -51,6 +53,30 @@ class ArrConnection extends Model
     }
 
     /**
+     * @return HasMany<MediaFile, $this>
+     */
+    public function mediaFiles(): HasMany
+    {
+        return $this->hasMany(MediaFile::class);
+    }
+
+    /**
+     * @return HasMany<Movie, $this>
+     */
+    public function movies(): HasMany
+    {
+        return $this->hasMany(Movie::class);
+    }
+
+    /**
+     * @return HasMany<Series, $this>
+     */
+    public function series(): HasMany
+    {
+        return $this->hasMany(Series::class);
+    }
+
+    /**
      * Get the attributes that should be cast.
      *
      * @return array<string, string>
@@ -61,6 +87,8 @@ class ArrConnection extends Model
             'type' => ArrType::class,
             'api_key' => 'encrypted',
             'enabled' => 'boolean',
+            'syncing_at' => 'datetime',
+            'last_synced_at' => 'datetime',
         ];
     }
 }

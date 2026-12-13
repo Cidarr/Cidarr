@@ -1,0 +1,236 @@
+<script setup lang="ts">
+import {
+    faArrowLeft,
+    faArrowsRotate,
+    faFilm,
+    faPlay,
+} from '@fortawesome/free-solid-svg-icons';
+import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
+import { Head, router } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
+import MovieController from '@/actions/App/Http/Controllers/Library/MovieController';
+import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
+import MediaFileDetails, {
+    type FileDetail,
+    type FileHistoryItem,
+} from '@/components/library/MediaFileDetails.vue';
+import MediaStatusBadge from '@/components/library/MediaStatusBadge.vue';
+import PageContentBody from '@/components/PageContentBody.vue';
+import PageToolbar from '@/components/PageToolbar.vue';
+import PageToolbarButton from '@/components/PageToolbarButton.vue';
+import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
+import { Badge } from '@/components/ui/badge';
+import { formatBytes } from '@/lib/formatBytes';
+import { index as moviesIndex } from '@/routes/movies';
+
+type MovieDetail = {
+    id: number;
+    title: string;
+    year: number | null;
+    studio: string | null;
+    status: string | null;
+    overview: string | null;
+    tmdbId: number | null;
+    imdbId: string | null;
+    posterUrl: string | null;
+    path: string | null;
+    managed: boolean;
+    arrMonitored: boolean;
+    addedAt: string | null;
+    connectionName: string | null;
+    file: FileDetail | null;
+};
+
+const props = defineProps<{
+    movie: MovieDetail;
+    history: FileHistoryItem[];
+}>();
+
+const isTogglingManaged = ref(false);
+const isConverting = ref(false);
+const isAnalysing = ref(false);
+
+const canConvert = computed(
+    () =>
+        props.movie.file !== null &&
+        props.movie.file.activeConversion === null &&
+        props.movie.file.status !== 'direct_play' &&
+        props.movie.file.status !== 'missing',
+);
+
+function goBack(): void {
+    router.visit(moviesIndex.url());
+}
+
+function toggleManaged(): void {
+    isTogglingManaged.value = true;
+
+    router.patch(
+        MovieController.toggleManaged.url(props.movie.id),
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isTogglingManaged.value = false;
+            },
+        },
+    );
+}
+
+function convertNow(): void {
+    isConverting.value = true;
+
+    router.post(
+        MovieController.convert.url(props.movie.id),
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isConverting.value = false;
+            },
+        },
+    );
+}
+
+function reAnalyse(): void {
+    isAnalysing.value = true;
+
+    router.post(
+        MovieController.analyse.url(props.movie.id),
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isAnalysing.value = false;
+            },
+        },
+    );
+}
+</script>
+
+<template>
+    <div class="flex min-h-0 flex-1 flex-col">
+        <Head :title="movie.title" />
+
+        <PageToolbar>
+            <PageToolbarButton
+                label="Movies"
+                :icon="faArrowLeft"
+                @click="goBack"
+            />
+
+            <PageToolbarSeparator />
+
+            <PageToolbarButton
+                label="Convert Now"
+                :icon="faPlay"
+                :is-spinning="isConverting"
+                :is-disabled="!canConvert"
+                data-test="movie-convert"
+                @click="convertNow"
+            />
+
+            <template #right>
+                <PageToolbarButton
+                    label="Re-analyse"
+                    :icon="faArrowsRotate"
+                    :is-spinning="isAnalysing"
+                    :is-disabled="!movie.file"
+                    data-test="movie-reanalyse"
+                    @click="reAnalyse"
+                />
+            </template>
+        </PageToolbar>
+
+        <PageContentBody>
+            <div
+                class="mb-6 flex flex-col gap-5 rounded-[4px] bg-card p-5 shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] sm:flex-row"
+            >
+                <div
+                    class="h-52 w-36 shrink-0 overflow-hidden rounded bg-muted"
+                >
+                    <img
+                        v-if="movie.posterUrl"
+                        :src="movie.posterUrl"
+                        :alt="movie.title"
+                        class="h-full w-full object-cover"
+                    />
+                    <div
+                        v-else
+                        class="flex h-full w-full items-center justify-center text-muted-foreground/40"
+                    >
+                        <FontAwesomeIcon :icon="faFilm" class="text-4xl" />
+                    </div>
+                </div>
+
+                <div class="flex min-w-0 flex-1 flex-col gap-3">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <ManagedToggleButton
+                            :managed="movie.managed"
+                            :loading="isTogglingManaged"
+                            size="md"
+                            @toggle="toggleManaged"
+                        />
+                        <h1 class="text-2xl font-light text-foreground">
+                            {{ movie.title }}
+                            <span
+                                v-if="movie.year"
+                                class="text-muted-foreground"
+                            >
+                                ({{ movie.year }})
+                            </span>
+                        </h1>
+                    </div>
+
+                    <div class="flex flex-wrap items-center gap-2">
+                        <MediaStatusBadge
+                            :status="movie.file?.status ?? 'no_file'"
+                            :active-conversion-status="
+                                movie.file?.activeConversion?.status ?? null
+                            "
+                        />
+                        <Badge
+                            v-if="!movie.managed"
+                            variant="outline"
+                            class="border-border text-muted-foreground"
+                        >
+                            Unmanaged
+                        </Badge>
+                        <Badge v-if="movie.file?.quality" variant="outline">
+                            {{ movie.file.quality }}
+                        </Badge>
+                        <Badge v-if="movie.file?.size" variant="outline">
+                            {{ formatBytes(movie.file.size) }}
+                        </Badge>
+                        <Badge v-if="movie.studio" variant="outline">
+                            {{ movie.studio }}
+                        </Badge>
+                        <Badge v-if="movie.connectionName" variant="outline">
+                            {{ movie.connectionName }}
+                        </Badge>
+                    </div>
+
+                    <p
+                        v-if="movie.overview"
+                        class="max-w-3xl text-sm leading-relaxed text-muted-foreground"
+                    >
+                        {{ movie.overview }}
+                    </p>
+                </div>
+            </div>
+
+            <MediaFileDetails
+                v-if="movie.file"
+                :file="movie.file"
+                :history="history"
+            />
+
+            <div
+                v-else
+                class="rounded-[4px] bg-card p-6 text-sm text-muted-foreground shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+            >
+                Radarr does not have a video file for this movie yet.
+            </div>
+        </PageContentBody>
+    </div>
+</template>

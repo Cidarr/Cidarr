@@ -9,7 +9,7 @@ import {
     faWrench,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, router, useForm, useHttp } from '@inertiajs/vue3';
+import { Head, Link, router, useForm, useHttp, usePage } from '@inertiajs/vue3';
 import { useClipboard } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import ArrConnectionController from '@/actions/App/Http/Controllers/Settings/ArrConnectionController';
@@ -41,6 +41,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { edit as editMediaManagement } from '@/routes/settings/media-management';
 
 type ArrConnection = {
     id: number;
@@ -102,6 +103,9 @@ const props = defineProps<{
     webhookStatuses?: Record<number, WebhookStatus>;
     pathMappingStatuses?: Record<number, PathMappingStatus>;
 }>();
+
+const page = usePage<{ requireApproval?: boolean }>();
+const requireApproval = computed(() => Boolean(page.props.requireApproval));
 
 const mappingStatusBadges: Record<
     PathMappingStatus['state'],
@@ -880,10 +884,31 @@ function destroy(): void {
                 </FormGroup>
 
                 <div class="mt-6 mb-4 border-b border-border/60 pb-2">
-                    <h3 class="text-base font-normal">Automatic conversions</h3>
+                    <h3 class="text-base font-normal">
+                        Webhook &amp; New Imports
+                    </h3>
                     <p class="text-xs text-muted-foreground">
-                        Required so {{ label }} notifies Cidarr when files are
-                        imported, upgraded, renamed or deleted.
+                        Existing library files are only analysed until you
+                        convert them.
+                        <template v-if="requireApproval">
+                            Approval-first mode is enabled in
+                            <Link
+                                :href="editMediaManagement()"
+                                class="text-link hover:underline"
+                                >Media Management</Link
+                            >, so new {{ label }} imports wait in Needs Work for
+                            your click.
+                        </template>
+                        <template v-else>
+                            New {{ label }} imports for managed titles are
+                            queued for conversion automatically — you can switch
+                            to approval-first mode in
+                            <Link
+                                :href="editMediaManagement()"
+                                class="text-link hover:underline"
+                                >Media Management</Link
+                            >.
+                        </template>
                     </p>
                 </div>
 

@@ -10,6 +10,12 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 foreach (ScheduledTask::cases() as $task) {
+    $cron = $task->cronExpression();
+
+    if ($cron === null) {
+        continue;
+    }
+
     Schedule::command("cidarr:run-task {$task->value} --scheduled")
-        ->cron($task->cronExpression());
+        ->cron($cron);
 }

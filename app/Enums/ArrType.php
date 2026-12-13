@@ -34,10 +34,14 @@ enum ArrType: string
             'onRename' => 'On Rename',
             ...match ($this) {
                 self::Radarr => [
+                    'onMovieAdded' => 'On Movie Added',
+                    'onMovieDelete' => 'On Movie Delete',
                     'onMovieFileDelete' => 'On Movie File Delete',
                     'onMovieFileDeleteForUpgrade' => 'On Movie File Delete For Upgrade',
                 ],
                 self::Sonarr => [
+                    'onSeriesAdd' => 'On Series Add',
+                    'onSeriesDelete' => 'On Series Delete',
                     'onEpisodeFileDelete' => 'On Episode File Delete',
                     'onEpisodeFileDeleteForUpgrade' => 'On Episode File Delete For Upgrade',
                 ],

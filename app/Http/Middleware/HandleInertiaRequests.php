@@ -4,11 +4,16 @@ namespace App\Http\Middleware;
 
 use App\Actions\CheckSystemHealth;
 use App\Data\HostSettings;
+use App\Data\MediaManagementSettings;
 use App\Data\UiSettings;
 use App\Enums\ConversionStatus;
+use App\Enums\MediaFileStatus;
+use App\Models\ArrConnection;
 use App\Models\Conversion;
+use App\Models\MediaFile;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\File;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -46,9 +51,54 @@ class HandleInertiaRequests extends Middleware
             'queueCount' => fn (): int => $request->user() !== null
                 ? Conversion::query()->whereIn('status', ConversionStatus::active())->count()
                 : 0,
+            'needsWorkCount' => fn (): int => $request->user() !== null
+                ? MediaFile::managedNeedsWorkQuery()->count()
+                : 0,
+            'requireApproval' => fn (): bool => $request->user() !== null && MediaManagementSettings::current()->requireApproval,
             'systemHealth' => fn (): ?array => $request->user() !== null
                 ? $this->healthSummary()
                 : null,
+            'librarySync' => fn (): ?array => $request->user() !== null
+                ? $this->librarySyncSummary()
+                : null,
+        ];
+    }
+
+    /**
+     * @return array{active: bool, syncing: array<int, string>, pendingFiles: int, totalFiles: int, currentFile: string|null}
+     */
+    private function librarySyncSummary(): array
+    {
+        $syncing = ArrConnection::query()
+            ->whereNotNull('syncing_at')
+            ->orderBy('name')
+            ->pluck('name')
+            ->values()
+            ->all();
+
+        $pendingFiles = MediaFile::query()
+            ->where('status', MediaFileStatus::Pending)
+            ->count();
+
+        $active = $syncing !== [] || $pendingFiles > 0;
+        $currentFile = null;
+
+        if ($pendingFiles === 1) {
+            $path = MediaFile::query()
+                ->where('status', MediaFileStatus::Pending)
+                ->value('path');
+
+            if (is_string($path) && $path !== '') {
+                $currentFile = File::basename($path);
+            }
+        }
+
+        return [
+            'active' => $active,
+            'syncing' => $syncing,
+            'pendingFiles' => $pendingFiles,
+            'totalFiles' => $active ? MediaFile::query()->count() : 0,
+            'currentFile' => $currentFile,
         ];
     }
 

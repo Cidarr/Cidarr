@@ -14,6 +14,7 @@ use App\Enums\ArrType;
 use App\Exceptions\ArrConnectionFailed;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ArrConnectionRequest;
+use App\Jobs\SyncArrLibraryJob;
 use App\Models\ArrConnection;
 use App\Models\ArrPathMapping;
 use Illuminate\Http\RedirectResponse;
@@ -119,6 +120,10 @@ class ArrConnectionController extends Controller
             'api_version' => $this->apiVersion($request, $type, $apiKey, $testArrConnection),
         ]);
 
+        if ($connection->enabled) {
+            SyncArrLibraryJob::dispatchFor($connection);
+        }
+
         if ($connection->enabled && $request->boolean('setup_webhook')) {
             $cidarrUrl = $connection->cidarr_url ?? $this->defaultCidarrUrl($request, $connection);
             $webhookUrl = $cidarrUrl.route('api.v1.webhook', ['arrConnection' => $connection->id, 'apikey' => $ensureApiKey->handle()], absolute: false);
@@ -161,6 +166,10 @@ class ArrConnectionController extends Controller
             'api_key' => $apiKey,
             'api_version' => $this->apiVersion($request, $type, $apiKey, $testArrConnection) ?? $arrConnection->api_version,
         ]);
+
+        if ($arrConnection->enabled && $arrConnection->last_synced_at === null && $arrConnection->syncing_at === null) {
+            SyncArrLibraryJob::dispatchFor($arrConnection);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __(':type connection saved.', ['type' => $type->label()])]);
 

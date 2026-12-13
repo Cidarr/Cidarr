@@ -68,6 +68,7 @@ final class ParseArrWebhook
 
         $deletedPaths = $this->parseFileList($data->collect('deletedFiles'), $folder);
         $renamedFiles = $this->parseRenamedFiles($data->collect('renamedEpisodeFiles'), $folder);
+        $episodeIds = $this->parseEpisodeIds($data->collect('episodes'));
 
         return new ArrWebhookEvent(
             type: $eventType,
@@ -76,6 +77,7 @@ final class ParseArrWebhook
             paths: $paths,
             deletedPaths: $deletedPaths,
             renamedFiles: $renamedFiles,
+            episodeIds: $episodeIds,
         );
     }
 
@@ -88,6 +90,30 @@ final class ParseArrWebhook
         return $items
             ->map(fn (mixed $item): ?string => is_array($item) ? $this->resolvePath(new Fluent($item), $folder) : null)
             ->filter(fn (?string $path): bool => $path !== null)
+            ->unique()
+            ->values();
+    }
+
+    /**
+     * @param  Collection<int|string, mixed>  $items
+     * @return Collection<int, int>
+     */
+    private function parseEpisodeIds(Collection $items): Collection
+    {
+        return $items
+            ->reduce(function (Collection $ids, mixed $item): Collection {
+                if (! is_array($item)) {
+                    return $ids;
+                }
+
+                $id = (new Fluent($item))->integer('id');
+
+                if ($id > 0) {
+                    $ids->push($id);
+                }
+
+                return $ids;
+            }, collect())
             ->unique()
             ->values();
     }

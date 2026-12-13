@@ -28,6 +28,7 @@ Route::middleware(RequireAuthentication::class)->group(function () {
     Route::redirect('/', '/activity/queue')->name('home');
 });
 
+require __DIR__.'/library.php';
 require __DIR__.'/activity.php';
 require __DIR__.'/settings.php';
 require __DIR__.'/system.php';

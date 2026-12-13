@@ -27,7 +27,7 @@ const forwarded = useForwardPropsEmits(delegatedProps, emits)
       class="grid place-content-center text-current transition-none"
     >
       <slot v-bind="slotProps">
-        <FontAwesomeIcon :icon="faCheck" class="text-xs" />
+        <FontAwesomeIcon :icon="faCheck" class="text-[10px]" />
       </slot>
     </CheckboxIndicator>
   </CheckboxRoot>

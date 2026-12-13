@@ -7,9 +7,11 @@ use App\Http\Integrations\Arr\Requests\GetApiInfo;
 use App\Http\Integrations\Arr\Requests\GetNotifications;
 use App\Http\Integrations\Arr\Requests\GetRootFolders;
 use App\Http\Integrations\Arr\Requests\GetSystemStatus;
+use App\Jobs\SyncArrLibraryJob;
 use App\Models\ArrConnection;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use Saloon\Http\Faking\MockResponse;
 use Saloon\Http\PendingRequest;
@@ -17,6 +19,7 @@ use Saloon\Laravel\Facades\Saloon;
 
 beforeEach(function () {
     $this->actingAs(User::factory()->create());
+    Queue::fake([SyncArrLibraryJob::class]);
 });
 
 function fakeWorkingRadarr(string $apiVersion = 'v3', ?string $expectedApiKey = null): void
@@ -70,6 +73,8 @@ test('checks live webhook status for enabled connections via deferred props', fu
         'onDownload' => true,
         'onUpgrade' => true,
         'onRename' => $onRename,
+        'onMovieAdded' => true,
+        'onMovieDelete' => true,
         'onMovieFileDelete' => true,
         'onMovieFileDeleteForUpgrade' => true,
         'fields' => [
@@ -274,6 +279,8 @@ test('creates the cidarr webhook in Radarr via its notification API', function (
             $valid = ($body['onDownload'] ?? false) === true
                 && ($body['onUpgrade'] ?? false) === true
                 && ($body['onRename'] ?? false) === true
+                && ($body['onMovieAdded'] ?? false) === true
+                && ($body['onMovieDelete'] ?? false) === true
                 && ($body['onMovieFileDelete'] ?? false) === true
                 && ($body['onMovieFileDeleteForUpgrade'] ?? false) === true
                 && ($body['fields'] ?? null) === [
@@ -317,6 +324,8 @@ test('updates an existing cidarr webhook in Sonarr and preserves its tags', func
             $body = $request->body()?->all() ?? [];
             $valid = ($body['id'] ?? null) === 12
                 && ($body['tags'] ?? null) === [5]
+                && ($body['onSeriesAdd'] ?? false) === true
+                && ($body['onSeriesDelete'] ?? false) === true
                 && ($body['onEpisodeFileDelete'] ?? false) === true
                 && ($body['onEpisodeFileDeleteForUpgrade'] ?? false) === true;
 
@@ -352,4 +361,43 @@ test('explains a failed webhook setup and hints about localhost in Docker', func
         ->assertJson(['successful' => false])
         ->assertJsonPath('message', fn (string $message): bool => str_contains($message, 'Unable to send test message')
             && str_contains($message, 'http://cidarr:5656'));
+});
+
+test('queues an initial library import when an enabled connection is added or first enabled', function () {
+    Queue::fake();
+    fakeWorkingRadarr();
+
+    $this->post(route('settings.arr.store', 'radarr'), [
+        'name' => 'Radarr 4K',
+        'url' => 'http://radarr:7878',
+        'api_key' => 'radarr-secret',
+        'enabled' => true,
+        'setup_webhook' => false,
+    ])->assertSessionHasNoErrors();
+
+    $enabled = ArrConnection::query()->sole();
+    Queue::assertPushed(SyncArrLibraryJob::class, fn (SyncArrLibraryJob $job): bool => $job->arrConnectionId === $enabled->id);
+
+    Queue::fake();
+
+    $this->post(route('settings.arr.store', 'radarr'), [
+        'name' => 'Radarr Disabled',
+        'url' => 'http://radarr2:7878',
+        'api_key' => 'radarr-secret',
+        'enabled' => false,
+    ])->assertSessionHasNoErrors();
+
+    Queue::assertNothingPushed();
+
+    $disabled = ArrConnection::query()->where('name', 'Radarr Disabled')->sole();
+    fakeWorkingRadarr();
+
+    $this->put(route('settings.arr.update', ['radarr', $disabled]), [
+        'name' => 'Radarr Disabled',
+        'url' => 'http://radarr2:7878',
+        'api_key' => '',
+        'enabled' => true,
+    ])->assertSessionHasNoErrors();
+
+    Queue::assertPushed(SyncArrLibraryJob::class, fn (SyncArrLibraryJob $job): bool => $job->arrConnectionId === $disabled->id);
 });

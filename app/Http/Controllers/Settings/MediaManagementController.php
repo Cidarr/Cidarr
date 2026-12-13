@@ -37,6 +37,9 @@ class MediaManagementController extends Controller
             chownGroup: $request->has('chown_group')
                 ? ($request->filled('chown_group') ? $request->string('chown_group')->toString() : null)
                 : $current->chownGroup,
+            requireApproval: $request->has('require_approval')
+                ? $request->boolean('require_approval')
+                : $current->requireApproval,
         )->save();
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);

@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Data\CompatibilityReport;
 use App\Data\ConversionProgress;
 use App\Data\FfmpegCommand;
+use App\Data\MediaInfo;
 use App\Data\MediaManagementSettings;
 use App\Data\PlaybackProfile;
 use App\Enums\ConversionStatus;
@@ -14,8 +15,10 @@ use App\Exceptions\ConversionInterrupted;
 use App\Exceptions\ProbeFailed;
 use App\Exceptions\ReplaceFailed;
 use App\Models\Conversion;
+use App\Models\MediaFile;
 use Closure;
 use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -32,6 +35,7 @@ final readonly class ProcessConversion
         private ConvertMediaFile $convertMediaFile,
         private ReplaceOriginal $replaceOriginal,
         private RescanArrItem $rescanArrItem,
+        private AnalyseLibraryFile $analyseLibraryFile,
     ) {}
 
     /**
@@ -59,6 +63,7 @@ final readonly class ProcessConversion
 
             if ($report->playsEverywhere()) {
                 $this->finishIfQueued($conversion, ConversionStatus::Skipped, checks: $report);
+                $this->syncSkippedMediaFile($conversion, $info, $profile, $path);
                 Log::info("Skipped {$conversion->fileName()}: already plays everywhere.", ['path' => $path]);
 
                 return;
@@ -117,6 +122,8 @@ final readonly class ProcessConversion
                 'recycled_path' => $recycled,
                 'ffmpeg_output' => $ffmpegOutput,
             ]);
+
+            $this->syncConvertedMediaFile($conversion, $path, $replacement);
 
             Log::info("Converted {$conversion->fileName()}.", [
                 'output_path' => $replacement,
@@ -188,6 +195,49 @@ final readonly class ProcessConversion
         $conversion->refresh();
 
         return true;
+    }
+
+    private function syncConvertedMediaFile(Conversion $conversion, string $originalPath, string $replacementPath): void
+    {
+        $mediaFile = $this->resolveMediaFile($conversion, $originalPath);
+
+        if ($mediaFile === null) {
+            return;
+        }
+
+        $mediaFile->update([
+            'path' => $replacementPath,
+            'arr_path' => ReplaceOriginal::replacementPathFor($mediaFile->arr_path),
+        ]);
+
+        $this->analyseLibraryFile->handle($mediaFile, force: true);
+    }
+
+    private function syncSkippedMediaFile(Conversion $conversion, MediaInfo $info, PlaybackProfile $profile, string $path): void
+    {
+        $mediaFile = $this->resolveMediaFile($conversion, $path);
+
+        if ($mediaFile === null) {
+            return;
+        }
+
+        clearstatcache(true, $path);
+        $fileSize = File::isFile($path) ? File::size($path) : null;
+        $fileMtime = File::isFile($path) ? File::lastModified($path) : null;
+
+        $this->analyseLibraryFile->recordAnalysis($mediaFile, $info, $profile, $fileSize, $fileMtime);
+    }
+
+    private function resolveMediaFile(Conversion $conversion, string $path): ?MediaFile
+    {
+        if ($conversion->media_file_id !== null) {
+            return MediaFile::query()->find($conversion->media_file_id);
+        }
+
+        return MediaFile::query()
+            ->where('path', $path)
+            ->when($conversion->arr_connection_id !== null, fn ($query) => $query->where('arr_connection_id', $conversion->arr_connection_id))
+            ->first();
     }
 
     private function finishIfQueued(Conversion $conversion, ConversionStatus $status, ?string $error = null, ?CompatibilityReport $checks = null): void

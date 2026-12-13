@@ -86,15 +86,15 @@ final class SetupArrWebhook
             ],
             ...match ($type) {
                 ArrType::Radarr => [
-                    'onMovieAdded' => false,
-                    'onMovieDelete' => false,
+                    'onMovieAdded' => true,
+                    'onMovieDelete' => true,
                     'onMovieFileDelete' => true,
                     'onMovieFileDeleteForUpgrade' => true,
                 ],
                 ArrType::Sonarr => [
                     'onImportComplete' => false,
-                    'onSeriesAdd' => false,
-                    'onSeriesDelete' => false,
+                    'onSeriesAdd' => true,
+                    'onSeriesDelete' => true,
                     'onEpisodeFileDelete' => true,
                     'onEpisodeFileDeleteForUpgrade' => true,
                 ],

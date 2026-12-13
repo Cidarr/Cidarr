@@ -3,10 +3,17 @@
 namespace App\Actions;
 
 use App\Data\ArrWebhookEvent;
+use App\Data\MediaManagementSettings;
 use App\Data\RenamedMediaFile;
+use App\Enums\ArrType;
 use App\Enums\ConversionStatus;
+use App\Jobs\SyncArrLibraryJob;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
+use App\Models\Episode;
+use App\Models\MediaFile;
+use App\Models\Movie;
+use App\Models\Series;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -35,6 +42,9 @@ final readonly class HandleArrWebhook
             'Download' => $this->handleDownload($connection, $event),
             'Rename' => $this->handleRename($connection, $event),
             'MovieFileDelete', 'EpisodeFileDelete' => $this->handleDelete($connection, $event),
+            'MovieAdded', 'SeriesAdd' => $this->handleEntityAdded($connection, $event),
+            'MovieDelete' => $this->handleMovieDelete($connection, $event),
+            'SeriesDelete' => $this->handleSeriesDelete($connection, $event),
             default => ['event' => $event->type, 'status' => 'ignored'],
         };
     }
@@ -44,7 +54,25 @@ final readonly class HandleArrWebhook
      */
     private function handleDownload(ArrConnection $connection, ArrWebhookEvent $event): array
     {
-        $this->cancelPaths($event->deletedPaths->map(fn (string $path): string => $this->mapArrPath->toLocal($connection, $path)));
+        $deletedLocalPaths = $event->deletedPaths->map(fn (string $path): string => $this->mapArrPath->toLocal($connection, $path));
+        $this->cancelPaths($deletedLocalPaths);
+        $this->deleteMediaFiles($connection, $deletedLocalPaths);
+
+        if ($this->isUnmanaged($connection, $event)) {
+            return ['event' => 'Download', 'status' => 'ignored', 'reason' => 'unmanaged'];
+        }
+
+        if (MediaManagementSettings::current()->requireApproval) {
+            SyncArrLibraryJob::dispatchFor($connection);
+
+            return [
+                'event' => 'Download',
+                'status' => 'ok',
+                'queued' => 0,
+                'failed' => 0,
+                'approval_required' => true,
+            ];
+        }
 
         $queued = 0;
         $failed = 0;
@@ -102,15 +130,26 @@ final readonly class HandleArrWebhook
      */
     private function handleRename(ArrConnection $connection, ArrWebhookEvent $event): array
     {
-        $updated = $event->renamedFiles->sum(
-            fn (RenamedMediaFile $file): int => Conversion::query()
-                ->where('path', $this->mapArrPath->toLocal($connection, $file->previousPath))
+        $updated = $event->renamedFiles->sum(function (RenamedMediaFile $file) use ($connection): int {
+            $previousLocalPath = $this->mapArrPath->toLocal($connection, $file->previousPath);
+            $newLocalPath = $this->mapArrPath->toLocal($connection, $file->path);
+
+            MediaFile::query()
+                ->where('arr_connection_id', $connection->id)
+                ->where('path', $previousLocalPath)
+                ->update([
+                    'path' => $newLocalPath,
+                    'arr_path' => $file->path,
+                ]);
+
+            return Conversion::query()
+                ->where('path', $previousLocalPath)
                 ->where('status', ConversionStatus::Queued->value)
                 ->update([
-                    'path' => $this->mapArrPath->toLocal($connection, $file->path),
+                    'path' => $newLocalPath,
                     'arr_path' => $file->path,
-                ]),
-        );
+                ]);
+        });
 
         return ['event' => 'Rename', 'status' => 'ok', 'updated' => $updated];
     }
@@ -120,11 +159,140 @@ final readonly class HandleArrWebhook
      */
     private function handleDelete(ArrConnection $connection, ArrWebhookEvent $event): array
     {
+        $localPaths = $event->paths->map(fn (string $path): string => $this->mapArrPath->toLocal($connection, $path));
+        $this->deleteMediaFiles($connection, $localPaths);
+
         return [
             'event' => $event->type,
             'status' => 'ok',
-            'cancelled' => $this->cancelPaths($event->paths->map(fn (string $path): string => $this->mapArrPath->toLocal($connection, $path))),
+            'cancelled' => $this->cancelPaths($localPaths),
         ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function handleEntityAdded(ArrConnection $connection, ArrWebhookEvent $event): array
+    {
+        SyncArrLibraryJob::dispatchFor($connection);
+
+        return ['event' => $event->type, 'status' => 'ok', 'synced' => true];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function handleMovieDelete(ArrConnection $connection, ArrWebhookEvent $event): array
+    {
+        if ($event->entityId === null) {
+            return ['event' => 'MovieDelete', 'status' => 'ok'];
+        }
+
+        $movie = Movie::query()
+            ->where('arr_connection_id', $connection->id)
+            ->where('arr_id', $event->entityId)
+            ->first();
+
+        if ($movie !== null) {
+            $fileId = $movie->media_file_id;
+            $movie->delete();
+
+            if ($fileId !== null) {
+                MediaFile::query()->whereKey($fileId)->delete();
+            }
+        }
+
+        return ['event' => 'MovieDelete', 'status' => 'ok'];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function handleSeriesDelete(ArrConnection $connection, ArrWebhookEvent $event): array
+    {
+        if ($event->entityId === null) {
+            return ['event' => 'SeriesDelete', 'status' => 'ok'];
+        }
+
+        $series = Series::query()
+            ->where('arr_connection_id', $connection->id)
+            ->where('arr_id', $event->entityId)
+            ->first();
+
+        if ($series !== null) {
+            $fileIds = $series->episodes()
+                ->whereNotNull('media_file_id')
+                ->pluck('media_file_id')
+                ->unique()
+                ->values();
+
+            $series->delete();
+
+            if ($fileIds->isNotEmpty()) {
+                MediaFile::query()->whereIn('id', $fileIds->all())->delete();
+            }
+        }
+
+        return ['event' => 'SeriesDelete', 'status' => 'ok'];
+    }
+
+    private function isUnmanaged(ArrConnection $connection, ArrWebhookEvent $event): bool
+    {
+        if ($event->entityId === null) {
+            return false;
+        }
+
+        if ($connection->type === ArrType::Radarr) {
+            $managed = Movie::query()
+                ->where('arr_connection_id', $connection->id)
+                ->where('arr_id', $event->entityId)
+                ->value('managed');
+
+            return $managed === false || $managed === 0;
+        }
+
+        $series = Series::query()
+            ->where('arr_connection_id', $connection->id)
+            ->where('arr_id', $event->entityId)
+            ->first();
+
+        if ($series === null) {
+            return false;
+        }
+
+        if (! $series->managed) {
+            return true;
+        }
+
+        if ($event->episodeIds->isEmpty()) {
+            return false;
+        }
+
+        $matchedEpisodes = Episode::query()
+            ->where('series_id', $series->id)
+            ->whereIn('arr_id', $event->episodeIds->all())
+            ->get(['arr_id', 'managed']);
+
+        if ($matchedEpisodes->count() < $event->episodeIds->count()) {
+            return false;
+        }
+
+        return $matchedEpisodes->every(fn (Episode $episode): bool => ! $episode->managed);
+    }
+
+    /**
+     * @param  Collection<int, string>  $paths
+     */
+    private function deleteMediaFiles(ArrConnection $connection, Collection $paths): void
+    {
+        if ($paths->isEmpty()) {
+            return;
+        }
+
+        MediaFile::query()
+            ->where('arr_connection_id', $connection->id)
+            ->whereIn('path', $paths->all())
+            ->delete();
     }
 
     /**

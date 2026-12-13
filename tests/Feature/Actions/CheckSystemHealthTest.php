@@ -54,6 +54,8 @@ function cidarrWebhookFor(ArrConnection $connection): array
         'onDownload' => true,
         'onUpgrade' => true,
         'onRename' => true,
+        'onMovieAdded' => true,
+        'onMovieDelete' => true,
         'onMovieFileDelete' => true,
         'onMovieFileDeleteForUpgrade' => true,
         'fields' => [

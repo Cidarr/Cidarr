@@ -12,8 +12,12 @@ final readonly class ArrNotification
         'onDownload',
         'onUpgrade',
         'onRename',
+        'onMovieAdded',
+        'onMovieDelete',
         'onMovieFileDelete',
         'onMovieFileDeleteForUpgrade',
+        'onSeriesAdd',
+        'onSeriesDelete',
         'onEpisodeFileDelete',
         'onEpisodeFileDeleteForUpgrade',
     ];

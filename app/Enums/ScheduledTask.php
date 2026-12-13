@@ -7,6 +7,8 @@ use Cron\CronExpression;
 
 enum ScheduledTask: string
 {
+    case SyncLibrary = 'sync_library';
+    case ReanalyseLibrary = 'reanalyse_library';
     case CheckHealth = 'check_health';
     case CheckUpdates = 'check_updates';
     case Backup = 'backup';
@@ -16,6 +18,8 @@ enum ScheduledTask: string
     public function label(): string
     {
         return match ($this) {
+            self::SyncLibrary => 'Sync Library',
+            self::ReanalyseLibrary => 'Re-analyse Library',
             self::CheckHealth => 'Check Health',
             self::CheckUpdates => 'Application Update Check',
             self::Backup => 'Backup',
@@ -27,6 +31,8 @@ enum ScheduledTask: string
     public function command(): string
     {
         return match ($this) {
+            self::SyncLibrary => 'cidarr:sync-library',
+            self::ReanalyseLibrary => 'cidarr:reanalyse-library',
             self::CheckHealth => 'cidarr:check-health',
             self::CheckUpdates => 'cidarr:check-updates',
             self::Backup => 'cidarr:backup --scheduled',
@@ -35,9 +41,11 @@ enum ScheduledTask: string
         };
     }
 
-    public function cronExpression(): string
+    public function cronExpression(): ?string
     {
         return match ($this) {
+            self::SyncLibrary => '0 * * * *',
+            self::ReanalyseLibrary => null,
             self::CheckHealth => '0 */6 * * *',
             self::CheckUpdates => '0 */6 * * *',
             self::Backup => '0 2 * * *',
@@ -49,6 +57,8 @@ enum ScheduledTask: string
     public function intervalLabel(): string
     {
         return match ($this) {
+            self::SyncLibrary => '1 hour',
+            self::ReanalyseLibrary => 'Manual',
             self::CheckHealth => '6 hours',
             self::CheckUpdates => '6 hours',
             self::Backup => '1 day',
@@ -57,9 +67,15 @@ enum ScheduledTask: string
         };
     }
 
-    public function nextExecution(?CarbonImmutable $from = null): CarbonImmutable
+    public function nextExecution(?CarbonImmutable $from = null): ?CarbonImmutable
     {
-        $expression = new CronExpression($this->cronExpression());
+        $cron = $this->cronExpression();
+
+        if ($cron === null) {
+            return null;
+        }
+
+        $expression = new CronExpression($cron);
         $next = $expression->getNextRunDate(($from ?? CarbonImmutable::now())->toDateTimeImmutable());
 
         return CarbonImmutable::instance($next);
