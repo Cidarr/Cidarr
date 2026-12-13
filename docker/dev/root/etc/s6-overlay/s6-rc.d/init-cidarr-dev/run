@@ -3,3 +3,7 @@
 
 # Docker creates named volumes owned by root; init-adduser has applied PUID/PGID to abc by now
 lsiown abc:abc /app/vendor /app/node_modules /home/abc
+
+if [[ -d /app/.git ]]; then
+    s6-setuidgid abc git -C /app config core.hooksPath .githooks
+fi

@@ -4,14 +4,15 @@ on:
   push:
     branches:
       - main
-    tags:
-      - 'v*.*.*'
+  release:
+    types:
+      - published
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 permissions:
   contents: read
@@ -24,7 +25,24 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
           persist-credentials: false
+
+      - name: Validate PR commit messages
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          commits=$(git rev-list "${{ github.event.pull_request.base.sha }}..${{ github.event.pull_request.head.sha }}")
+          for sha in $commits; do
+            tmp=$(mktemp)
+            git log -1 --format=%B "$sha" > "$tmp"
+            if ! sh .githooks/commit-msg "$tmp"; then
+              echo "::error::Invalid commit message in $sha: $(head -n 1 "$tmp")"
+              rm -f "$tmp"
+              exit 1
+            fi
+            rm -f "$tmp"
+          done
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -189,12 +207,12 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            CIDARR_VERSION=${{ startsWith(github.ref, 'refs/tags/v') && steps.meta.outputs.version || 'dev' }}
+            CIDARR_VERSION=${{ github.event_name == 'release' && steps.meta.outputs.version || 'dev' }}
           cache-from: type=gha,scope=prod
           cache-to: type=gha,mode=max,scope=prod
 
       - name: Prepare README for Docker Hub
-        if: ${{ github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')) }}
+        if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease) }}
         run: |
           awk '
             /#gh-light-mode-only/ { light = $0; sub(/#gh-light-mode-only/, "", light); next }
@@ -210,7 +228,7 @@ jobs:
           ' README.md > /tmp/README.dockerhub.md
 
       - name: Sync README to Docker Hub
-        if: ${{ github.ref == 'refs/heads/main' || (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-')) }}
+        if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease) }}
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: cidarr

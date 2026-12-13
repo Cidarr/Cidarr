@@ -1,0 +1,27 @@
+#!/bin/sh
+# shellcheck shell=sh
+set -eu
+
+msg_file="$1"
+
+cleaned=$(sed '/^#/d; s/[[:space:]]*$//' "$msg_file" | awk 'NF { lines[++n] = $0 } END { for (i = 1; i <= n; i++) print lines[i] }')
+line_count=$(printf '%s\n' "$cleaned" | awk 'NF { c++ } END { print c + 0 }')
+subject=$(printf '%s\n' "$cleaned" | head -n 1)
+
+case "$subject" in
+    "Merge "*|"Revert "*)
+        exit 0
+        ;;
+esac
+
+if [ "$line_count" -ne 1 ]; then
+    echo "Commit rejected: use a single-line commit message with no body." >&2
+    exit 1
+fi
+
+if ! printf '%s\n' "$subject" | grep -Eq '^(feat|fix|perf|refactor|sec|docs|chore|ci|build|test)(\([a-z0-9-]+\))?!?: .+'; then
+    echo "Commit rejected: subject must start with a valid prefix." >&2
+    echo "Allowed: feat, fix, perf, refactor, sec, docs, chore, ci, build, test" >&2
+    echo "Example: feat: add recycle bin retention setting" >&2
+    exit 1
+fi

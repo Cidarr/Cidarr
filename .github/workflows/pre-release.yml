@@ -1,0 +1,82 @@
+name: Pre Release
+
+on:
+  push:
+    branches:
+      - main
+
+permissions: {}
+
+concurrency:
+  group: pre-release
+  cancel-in-progress: true
+
+jobs:
+  changelog:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.changelog.outputs.tag }}
+      previous_tag: ${{ steps.changelog.outputs.previous_tag }}
+      changelog: ${{ steps.changelog.outputs.clean_changelog }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+
+      - name: Install changelog dependencies
+        working-directory: .github/changelog
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Generate changelog
+        id: changelog
+        run: node .github/changelog/changelog.mjs --ci
+
+  draft-release:
+    needs: changelog
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create or update draft release
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RELEASE_TAG: ${{ needs.changelog.outputs.tag }}
+          PREVIOUS_TAG: ${{ needs.changelog.outputs.previous_tag }}
+          RELEASE_CHANGELOG: ${{ needs.changelog.outputs.changelog }}
+        with:
+          script: |
+            const { owner, repo } = context.repo
+            const { RELEASE_TAG, PREVIOUS_TAG, RELEASE_CHANGELOG } = process.env
+
+            const changelog = RELEASE_CHANGELOG || '_No user-facing changes since the last release._'
+            const compareLink = PREVIOUS_TAG
+              ? `\n\n**Full changelog:** https://github.com/${owner}/${repo}/compare/${PREVIOUS_TAG}...${RELEASE_TAG}`
+              : ''
+
+            const release = {
+              owner,
+              repo,
+              tag_name: RELEASE_TAG,
+              name: RELEASE_TAG,
+              body: changelog + compareLink,
+              target_commitish: context.sha,
+              draft: true,
+            }
+
+            const { data: releases } = await github.rest.repos.listReleases({ owner, repo, per_page: 100 })
+            const draft = releases.find((existing) => existing.draft)
+
+            if (draft) {
+              await github.rest.repos.updateRelease({ ...release, release_id: draft.id })
+            } else {
+              await github.rest.repos.createRelease(release)
+            }
+
+            core.info(`Draft release ${RELEASE_TAG} targets ${context.sha}`)

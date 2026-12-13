@@ -23,6 +23,18 @@ Put what you found in the proposal: how each one handles it (names, states, tabl
 - **Never stage or unstage files** (`git add`, `git reset`, `git restore --staged`, etc.) without explicit permission. The owner uses staged vs. unstaged to track what they have reviewed and approved.
 - **Expect files to move between unstaged and staged while you work.** The owner reviews and stages changes in parallel — don't panic, revert, or touch the index.
 
+### Commit messages
+
+Every commit is enforced by `.githooks/commit-msg` and PR CI and drives the automatic draft release notes shown in GitHub Releases and Cidarr's **System → Updates** page:
+
+- **Single line only, never include a commit body.** Format: `<type>: <subject>` (optional scope `<type>(<scope>): <subject>`, add `!` before `:` for breaking changes).
+- **User-facing prefixes** (appear in release notes under **New**, **Fixed**, **Changed**):
+  - `feat:` → **New** (minor bump)
+  - `fix:` → **Fixed** (patch bump)
+  - `perf:`, `refactor:` → **Changed** (patch bump — only use when the change matters to end users; purely internal refactors belong under `chore:`)
+  - Be very thoughtful with `feat:`, `fix:`, `perf:`, and `refactor:`: write a short, plain, human-readable line that makes sense to an **end user** reading **System → Updates**, not to the maintainer (e.g. `fix: keep Radarr webhooks working after regenerating the API key`, not `fix: pass EnsureApiKey to CheckArrWebhook`).
+- **Internal prefixes** (hidden from release notes): `sec:`, `docs:`, `chore:`, `ci:`, `build:`, `test:`. These may be more technical, but keep them clear for another developer.
+
 ## User experience first
 
 There is no clear de facto conversion tool in the *arr ecosystem yet. The way cidarr earns that spot is by giving users the **best, smoothest, and most familiar user experience** — UI and UX matter more than internal technical cleverness.
