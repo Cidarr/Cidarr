@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\AnalyseMediaFile;
 use App\Actions\ProcessConversion;
 use App\Enums\ConversionStatus;
 use App\Http\Integrations\Arr\Requests\TriggerCommand;
@@ -56,6 +57,20 @@ test('converts a real file, replaces the original and records what it did', func
     Storage::assertExists('my movie.mp4');
     Storage::assertMissing('my movie.mkv');
     Storage::assertMissing('.my movie.mp4.partial');
+})->group('ffmpeg');
+
+test('rewrites an H.264 level header in place with real ffmpeg instead of re-encoding', function () {
+    requireFfmpeg();
+    $path = generateClip('level51.mp4', '-level', '5.1', '-ac', '2', '-movflags', '+faststart');
+
+    $conversion = runConversion(Conversion::factory()->create(['path' => $path]));
+    $converted = app(AnalyseMediaFile::class)->handle(Storage::path('level51.mp4'));
+
+    expect($conversion->status)->toBe(ConversionStatus::Done)
+        ->and(collect($conversion->checks)->where('passed', false)->pluck('label')->all())->toBe(['H.264 level'])
+        ->and($conversion->command)->toContain('h264_metadata=level=4.1')
+        ->and($conversion->command)->not->toContain('libx264')
+        ->and($converted->primaryVideo()?->level)->toBe(41);
 })->group('ffmpeg');
 
 test('still marks the conversion done when the post-replace arr rescan fails', function () {

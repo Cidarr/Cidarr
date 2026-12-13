@@ -2,23 +2,55 @@
 
 namespace App\Actions;
 
+use App\Data\CompatibilityReport;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
 use App\Data\Ratio;
 use App\Data\VideoStream;
+use App\Enums\ProblemArea;
 use Illuminate\Support\Number;
 use InvalidArgumentException;
 
 final class PlanVideoTrack
 {
-    public function handle(VideoStream $video, PlaybackProfile $profile, bool $needsEncode): PlannedTrack
+    /**
+     * ITU-T H.264 Table A-1 limits (Main/Baseline MaxBR floor; High allows 1.25x).
+     *
+     * @var array<int, array{maxFs: int, maxMbPerSec: int, maxDpbMbs: int, maxBitRate: int}>
+     */
+    private const array H264_LEVEL_LIMITS = [
+        30 => ['maxFs' => 1_620, 'maxMbPerSec' => 40_500, 'maxDpbMbs' => 8_100, 'maxBitRate' => 10_000_000],
+        31 => ['maxFs' => 3_600, 'maxMbPerSec' => 108_000, 'maxDpbMbs' => 18_000, 'maxBitRate' => 14_000_000],
+        32 => ['maxFs' => 5_120, 'maxMbPerSec' => 216_000, 'maxDpbMbs' => 20_480, 'maxBitRate' => 20_000_000],
+        40 => ['maxFs' => 8_192, 'maxMbPerSec' => 245_760, 'maxDpbMbs' => 32_768, 'maxBitRate' => 20_000_000],
+        41 => ['maxFs' => 8_192, 'maxMbPerSec' => 245_760, 'maxDpbMbs' => 32_768, 'maxBitRate' => 50_000_000],
+        42 => ['maxFs' => 8_704, 'maxMbPerSec' => 522_240, 'maxDpbMbs' => 34_816, 'maxBitRate' => 50_000_000],
+        50 => ['maxFs' => 22_080, 'maxMbPerSec' => 589_824, 'maxDpbMbs' => 110_400, 'maxBitRate' => 135_000_000],
+        51 => ['maxFs' => 36_864, 'maxMbPerSec' => 983_040, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
+    ];
+
+    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report): PlannedTrack
     {
-        if (! $needsEncode) {
+        if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
             return new PlannedTrack(
                 type: 'v',
                 source: $video->index,
                 options: ['-c:{track}', 'copy'],
                 step: "Copy video #{$video->index} ({$video->codec} {$video->width}×{$video->height}) as it is.",
+            );
+        }
+
+        if ($report->videoOnlyFails(CheckPlaybackCompatibility::H264_LEVEL_CHECK) && $this->canRewriteLevel($video, $profile)) {
+            $targetLevel = (string) ($profile->maxLevel / 10);
+
+            return new PlannedTrack(
+                type: 'v',
+                source: $video->index,
+                options: [
+                    '-c:{track}', 'copy',
+                    '-bsf:{track}', "h264_metadata=level={$targetLevel}", // patches the SPS level header without re-encoding
+                ],
+                step: "Copy video #{$video->index} ({$video->codec} {$video->width}×{$video->height}) and rewrite H.264 level from {$video->levelNumber()} to {$targetLevel}.",
             );
         }
 
@@ -107,6 +139,35 @@ final class PlanVideoTrack
         return $rungs->first(fn (array $rung): bool => max($width, $height) > max($rung['aboveWidth'], $rung['aboveHeight'])
             || min($width, $height) > min($rung['aboveWidth'], $rung['aboveHeight']))
             ?? $rungs->last() ?? throw new InvalidArgumentException("The {$profile->name} profile has no bitrate ladder.");
+    }
+
+    private function canRewriteLevel(VideoStream $video, PlaybackProfile $profile): bool
+    {
+        $limits = self::H264_LEVEL_LIMITS[$profile->maxLevel] ?? null;
+
+        if ($limits === null || $video->level === null || $video->width <= 0 || $video->height <= 0) {
+            return false;
+        }
+
+        $frameRate = $video->frameRate?->value();
+
+        if ($frameRate === null || $frameRate <= 0.0) {
+            return false;
+        }
+
+        $macroblocks = intdiv($video->width + 15, 16) * intdiv($video->height + 15, 16);
+
+        if ($macroblocks > $limits['maxFs'] || $macroblocks * $frameRate > $limits['maxMbPerSec']) {
+            return false;
+        }
+
+        $maxReferenceFrames = min(16, intdiv($limits['maxDpbMbs'], $macroblocks));
+
+        if ($video->referenceFrames === null || $video->referenceFrames < 1 || $video->referenceFrames > $maxReferenceFrames) {
+            return false;
+        }
+
+        return $video->bitRate === null || $video->bitRate <= $limits['maxBitRate'];
     }
 
     private static function even(float $value): int

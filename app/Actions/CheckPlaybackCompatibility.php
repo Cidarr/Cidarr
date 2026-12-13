@@ -18,6 +18,8 @@ use Illuminate\Support\Str;
 
 final readonly class CheckPlaybackCompatibility
 {
+    public const string H264_LEVEL_CHECK = 'H.264 level';
+
     private const array CODEC_NAMES = [
         'h264' => 'H.264',
         'hevc' => 'HEVC',
@@ -153,7 +155,7 @@ final readonly class CheckPlaybackCompatibility
                 $levelPassed = $video->level <= $profile->maxLevel;
                 $checks->push(new CompatibilityCheck(
                     ProblemArea::Video,
-                    'H.264 level',
+                    self::H264_LEVEL_CHECK,
                     $levelPassed,
                     $levelPassed
                         ? "Level {$video->levelNumber()}"

@@ -150,6 +150,43 @@ test('halves frame rates above 30 fps', function (string $frameRate, string $fil
     '120 fps' => ['120/1', 'fps=30/1,format=yuv420p'],
 ]);
 
+test('rewrites the H.264 level in place when level is the only video problem and the stream fits', function (array $video, string $step) {
+    $command = buildCommand(mediaInfoWithStreams([
+        compliantVideo($video),
+        audioTrack('dts', 6, disposition: ['default' => 1]),
+    ], format: 'matroska,webm'));
+
+    expect(option($command, '-c:v:0'))->toBe('copy')
+        ->and(option($command, '-bsf:v:0'))->toBe('h264_metadata=level=4.1')
+        ->and($command->arguments->contains('-filter:v:0'))->toBeFalse()
+        ->and($command->steps->first())->toBe($step);
+})->with([
+    '1080p level 5.1 with 4 refs' => [
+        ['level' => 51, 'refs' => 4],
+        'Copy video #0 (h264 1920×1080) and rewrite H.264 level from 5.1 to 4.1.',
+    ],
+    '720p level 5.0 with 9 refs' => [
+        ['width' => 1280, 'height' => 720, 'level' => 50, 'refs' => 9],
+        'Copy video #0 (h264 1280×720) and rewrite H.264 level from 5 to 4.1.',
+    ],
+]);
+
+test('re-encodes instead of rewriting the H.264 level when the stream does not fit or has another video problem', function (array $video) {
+    $command = buildCommand(mediaInfoWithStreams([compliantVideo($video)]));
+
+    expect(option($command, '-c:v:0'))->toBe('libx264')
+        ->and($command->arguments->contains('-bsf:v:0'))->toBeFalse();
+})->with([
+    '1080p with 5 refs' => [['level' => 51, 'refs' => 5]],
+    '720p with 10 refs' => [['width' => 1280, 'height' => 720, 'level' => 51, 'refs' => 10]],
+    'unknown refs' => [['level' => 51]],
+    'zero refs' => [['level' => 51, 'refs' => 0]],
+    'unknown frame rate' => [['level' => 51, 'refs' => 4, 'avg_frame_rate' => '0/0']],
+    'bitrate above Level 4.1 limit' => [['level' => 51, 'refs' => 4, 'bit_rate' => '55000000']],
+    'another video problem (High 10)' => [['profile' => 'High 10', 'pix_fmt' => 'yuv420p10le', 'level' => 51, 'refs' => 4]],
+    'another video problem (60 fps)' => [['level' => 42, 'refs' => 1, 'avg_frame_rate' => '60/1']],
+]);
+
 test('refuses a file without video', function () {
     buildCommand(mediaInfoWithStreams([audioTrack('aac', 2)]));
 })->throws(InvalidArgumentException::class);
