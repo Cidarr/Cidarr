@@ -1,47 +1,51 @@
 # Cidarr
 
 <p align="center">
-  <img src="public/logo-on-dark.svg" alt="Cidarr" width="220" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-light.svg" />
+    <img src="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-light.svg" alt="Cidarr" width="220" />
+  </picture>
 </p>
 
-**Cidarr** is a companion container for **Sonarr** and **Radarr** that proactively converts imported videos into a "plays everywhere" format so **Jellyfin**, **Plex**, and **Emby** can direct-play them without transcoding on the fly.
+Cidarr converts videos imported by Sonarr and Radarr into a format that Jellyfin, Plex, and Emby can direct-play without transcoding on the fly.
 
-Built in the style of the linuxserver.io \*arr stack — same container interface, same familiar UI, zero-config defaults, and safe atomic file replacement.
+The container follows the linuxserver.io layout on port 5656, with configuration in `/config` and `PUID`/`PGID` file ownership.
 
-## Features
+## What it does
 
-- **Only converts what needs work:** analyses each imported file with `ffprobe` and skips files that already direct-play everywhere.
-- **"Plays everywhere" baseline:**
-  - **Container:** MP4 with `+faststart` (`moov` atom at the front for instant playback).
-  - **Video:** 8-bit H.264 (`yuv420p`, `bt709`), capped at 1080p and 30 fps, with automatic deinterlacing, anamorphic scaling, and HDR/Dolby Vision → SDR tonemapping (`tonemapx`). Video is stream-copied when it already complies.
-  - **Quality:** constant quality (`CRF 22`) with per-resolution peak bitrate caps (`1500`–`6000 kb/s`) so clean files stay small without wasting bitrate.
-  - **Audio:** ensures every language has an AAC stereo default track (built from the main track, never commentary), preserves compatible AAC/AC3/EAC3 surround and commentary tracks, and converts incompatible codecs (DTS, TrueHD, FLAC, PCM).
-  - **Subtitles:** converts text subtitles to `mov_text` inside the MP4 and drops image subtitles (PGS, VobSub) that MP4 cannot hold.
-- **Safe by default:** encodes to a hidden `.partial` file, probes and verifies duration, track count, and compliance, checks that the source file wasn't modified mid-encode, and replaces atomically — with an optional **Recycle Bin** (and one-click **Restore Original** in History).
-- **Native Sonarr & Radarr integration:** supports multiple instances (e.g. 1080p + 4K), automatic one-click webhook setup, Remote Path Mappings, and automatic post-conversion rescanning.
-- **Full \*arr System & Settings UI:** Queue with live progress/ETA, History with compliance checks & ffmpeg logs, Health Checks, Disk Space, Scheduled Tasks, Backup & Restore, Updates, Events, and Log Files.
+- Cidarr probes each imported file with `ffprobe` and skips files that already match the target profile.
+- Cidarr writes MP4 files with `+faststart` so playback starts before the file finishes loading.
+- Cidarr encodes non-compliant video to 8-bit H.264 with `yuv420p` and `bt709`, capped at 1080p and 30 fps. It handles deinterlacing, anamorphic scaling, and HDR or Dolby Vision tonemapping with `tonemapx`. Compliant video streams copy without re-encoding.
+- Video encoding uses constant quality at CRF 22 with a per-resolution peak bitrate cap from 1500 kb/s to 6000 kb/s.
+- Each language gets an AAC stereo default audio track built from the main track rather than commentary. Compatible AAC, AC3, and EAC3 tracks stay untouched. DTS, TrueHD, FLAC, and PCM tracks convert to compatible codecs.
+- Text subtitles convert to `mov_text` inside the MP4. Image subtitles such as PGS and VobSub are dropped because MP4 cannot store them.
+- Each conversion writes to a hidden `.partial` file next to the source. Cidarr probes the output to check duration, tracks, and compliance, verifies that the source file did not change during the encode, and replaces the original atomically.
+- Originals move to `.cidarr-recycle/YYYY-MM-DD/` on the same volume when the Recycling Bin is enabled, and can be restored from History.
+- Cidarr connects to multiple Sonarr and Radarr instances, registers webhooks from the connection settings page, supports Remote Path Mappings, and triggers a rescan after replacement.
+- The web UI includes Queue with progress and ETA, History with compliance checks and ffmpeg logs, Health Checks, Disk Space, Scheduled Tasks, Backup and Restore, Updates, Events, and Log Files.
 
-## Supported Architectures
+## Supported architectures
 
-The Docker image is built on `ghcr.io/linuxserver/baseimage-alpine` and published to GitHub Container Registry (`ghcr.io/cidarr/cidarr`) and Docker Hub (`cidarr/cidarr`) for multi-arch deployments:
+The image uses `ghcr.io/linuxserver/baseimage-alpine` and publishes to GitHub Container Registry at `ghcr.io/cidarr/cidarr` and Docker Hub at `cidarr/cidarr`.
 
 | Architecture | Tag |
 |---|---|
 | `x86-64` | `amd64` |
 | `arm64` | `arm64v8` |
 
-## Application Setup
+## Application setup
 
-Access the web UI at `http://<your-ip>:5656`.
+Open the web UI at `http://<your-ip>:5656`.
 
-1. **First-run setup:** create your username and password (or choose *Disabled for Local Addresses* / *External* for reverse-proxy auth).
-2. **Connect Sonarr / Radarr:** go to **Settings → Sonarr** or **Settings → Radarr**, enter the URL and API key, click **Test**, and leave **Set up webhook automatically** enabled — Cidarr registers and monitors the webhook for you.
-3. **Paths:** mount your media folders at the **same container paths** that Sonarr and Radarr use (for example `/tv` and `/movies`, or a unified `/data` mount). If your paths differ, add a mapping under **Remote Path Mappings** on the connection's settings page.
-4. **Optional safety net:** enable the **Recycling Bin** under **Settings → Media Management** if you want originals moved into `.cidarr-recycle/<date>/` on the same volume instead of deleted immediately.
+1. Create a username and password on the first-run screen, or select Disabled for Local Addresses or External if a reverse proxy handles login.
+2. Open Settings, then Sonarr or Radarr. Enter the URL and API key, click Test, and leave Set up webhook automatically checked so Cidarr registers the webhook for you.
+3. Mount your media folders at the same container paths that Sonarr and Radarr use, such as `/tv` and `/movies`, or a single `/data` mount. If the container paths differ, add a mapping under Remote Path Mappings on the connection settings page.
+4. Enable the Recycling Bin under Settings, then Media Management if you want originals moved to `.cidarr-recycle/<date>/` instead of deleted after replacement.
 
 ## Usage
 
-### docker compose (recommended)
+### Docker Compose
 
 ```yaml
 services:
@@ -61,9 +65,9 @@ services:
     restart: unless-stopped
 ```
 
-> Using a [TRaSH-Guides](https://trash-guides.info/Hardlinks/How-to-setup-for/Docker/) layout? Replace `/tv` and `/movies` with a single `- /path/to/data:/data` mount so Cidarr sees the exact same paths as Sonarr and Radarr. Also mirrored on Docker Hub as `cidarr/cidarr:latest`.
+If you follow the [TRaSH-Guides](https://trash-guides.info/Hardlinks/How-to-setup-for/Docker/) layout, replace `/tv` and `/movies` with a single `- /path/to/data:/data` mount so Cidarr sees the same paths as Sonarr and Radarr. The same image is mirrored on Docker Hub as `cidarr/cidarr:latest`.
 
-### docker cli
+### Docker CLI
 
 ```bash
 docker run -d \
@@ -83,17 +87,17 @@ docker run -d \
 
 | Parameter | Function |
 |---|---|
-| `-p 5656` | Web UI and webhook port |
-| `-e PUID=1000` | User ID for file ownership (see [User / Group Identifiers](#user--group-identifiers)) |
-| `-e PGID=1000` | Group ID for file ownership |
-| `-e TZ=Etc/UTC` | Timezone for logs, schedules, and UI dates |
-| `-e UMASK=002` | Optional file creation umask (standard linuxserver.io base image support) |
-| `-v /config` | Persistent Cidarr data (`database.sqlite`, `app.key`, `log/`, `backups/`) |
-| `-v /tv`, `-v /movies` (or `/data`) | Media volumes — use the same container paths as Sonarr/Radarr to avoid needing path mappings |
+| `-p 5656` | Web UI and webhook port. |
+| `-e PUID=1000` | User ID for file ownership. See [User and group identifiers](#user-and-group-identifiers). |
+| `-e PGID=1000` | Group ID for file ownership. |
+| `-e TZ=Etc/UTC` | Timezone for logs, schedules, and UI dates. |
+| `-e UMASK=002` | Optional file creation umask supported by the linuxserver.io base image. |
+| `-v /config` | Stores `database.sqlite`, `app.key`, `log/`, and `backups/`. |
+| `-v /tv`, `-v /movies` | Media volumes. Use the same container paths as Sonarr and Radarr, or mount `/data` if your stack uses a single root. |
 
 ### Healthcheck
 
-Cidarr exposes `GET /ping` returning `{"status":"OK"}` (matching Sonarr and Radarr):
+`GET /ping` returns `{"status":"OK"}`, the same contract as Sonarr and Radarr.
 
 ```yaml
 healthcheck:
@@ -103,46 +107,46 @@ healthcheck:
   retries: 3
 ```
 
-## User / Group Identifiers
+## User and group identifiers
 
-When using bind mounts (`-v`), permission mismatches can occur between the host OS and the container. Avoid this by setting `PUID` and `PGID` to match the owner of your media folders:
+Bind mounts can hit permission errors between the host OS and the container. Set `PUID` and `PGID` to match the owner of your media folders:
 
 ```bash
 id your_user
 ```
 
-## Reverse Proxy
+## Reverse proxy
 
-If you run Cidarr behind Traefik, Caddy, Nginx Proxy Manager, or SWAG:
+If Cidarr runs behind Traefik, Caddy, Nginx Proxy Manager, or SWAG:
 
-1. Open **Settings → General**, enable **Show Advanced**, and set:
-   - **Application URL:** your external URL (e.g. `https://cidarr.example.com`), used as the default when setting up webhooks.
-   - **Trusted Networks:** your reverse proxy's IP or Docker bridge CIDR (e.g. `172.17.0.1, 10.0.0.0/8`) so `X-Forwarded-*` headers are trusted.
-2. If your reverse proxy handles authentication (Authelia, Authentik, etc.), you can set **Authentication Required** to **External**.
+1. Open Settings, then General, and click Show Advanced.
+2. Set Application URL to your external URL, such as `https://cidarr.example.com`. Cidarr uses this as the default URL when registering webhooks.
+3. Set Trusted Networks to your reverse proxy IP or Docker bridge CIDR, such as `172.17.0.1, 10.0.0.0/8`, so Laravel trusts `X-Forwarded-*` headers.
+4. Set Authentication Required to External if your reverse proxy handles login with Authelia or Authentik.
 
-## Locked Out / Resetting Authentication
+## Resetting authentication
 
-If you forget your password or misconfigure authentication, reset it from the host without losing your settings or history:
+If you forget your password or misconfigure authentication, reset it from the host without losing settings or conversion history:
 
 ```bash
-docker exec -it cidarr php artisan cidarr:reset-auth
+docker exec -it cidarr reset-auth
 ```
 
-Reloading the web UI will take you back to the first-run setup screen.
+Reload the web UI to open the first-run setup screen again.
 
 ## Migrating from Cdarr v1
 
-Cidarr v3 (formerly **Cdarr**, `jbreuer95/cdarr`) is a full rewrite with a new image name, database schema, and webhook format:
+Cidarr v3 replaces Cdarr v1, previously published as `jbreuer95/cdarr`. It uses a new image name, database schema, and webhook format.
 
-1. **Back up or start with a fresh `/config` directory** (v1's SQLite database is not migrated).
-2. **Rescue any hidden files left behind by v1:** v1 hid files while encoding by renaming `Movie.mkv` → `.Movie.mkv`. If a v1 container crashed mid-encode, those files may still be sitting hidden in your media library. Preview them first before renaming:
+1. Start with a fresh `/config` directory. Cidarr v3 does not migrate the v1 SQLite database.
+2. Check for hidden files left behind by v1. Cdarr v1 hid files during transcoding by renaming `Movie.mkv` to `.Movie.mkv`, and a crashed encode left those files hidden on disk. Preview them before renaming:
    ```bash
-   # List hidden media files left by v1 (skips Cidarr v3's .cidarr-recycle folder)
+   # List hidden media files left by v1, skipping Cidarr v3's .cidarr-recycle folder
    find /path/to/media -path '*/.cidarr-recycle' -prune -o \
      -type f \( -name '.*.mkv' -o -name '.*.mp4' -o -name '.*.avi' -o -name '.*.mov' \) \
      ! -name '*.partial' -print
    ```
-3. **Remove the old v1 webhooks** (`/api/sonarr`, `/api/radarr`) in Sonarr and Radarr under **Settings → Connect**, then let Cidarr v3 register its new authenticated webhooks automatically from **Settings → Sonarr / Radarr**.
+3. Remove the old v1 webhooks at `/api/sonarr` and `/api/radarr` in Sonarr and Radarr under Settings, then Connect. Let Cidarr v3 register its new authenticated webhooks from Settings, then Sonarr or Radarr.
 
 ## Updating
 
@@ -151,7 +155,7 @@ docker compose pull cidarr
 docker compose up -d cidarr
 ```
 
-Database migrations run automatically on container startup.
+Database migrations run automatically when the container starts.
 
 ## License
 

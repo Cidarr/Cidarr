@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+set -euo pipefail
+
+if [[ "$(id -u)" -eq 0 ]]; then
+    exec s6-setuidgid abc php /app/artisan cidarr:reset-auth "$@"
+fi
+
+exec php /app/artisan cidarr:reset-auth "$@"
