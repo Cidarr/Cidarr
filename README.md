@@ -3,6 +3,15 @@
   <img src="https://raw.githubusercontent.com/Cidarr/Cidarr/main/public/logo-on-dark.svg#gh-dark-mode-only" alt="Cidarr" width="220" />
 </p>
 
+<p align="center">
+  <a href="https://github.com/Cidarr/Cidarr/releases"><img src="https://img.shields.io/github/v/release/Cidarr/Cidarr?style=flat-square&logo=github" alt="GitHub Release" /></a>
+  <a href="https://github.com/Cidarr/Cidarr/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Cidarr/Cidarr/ci.yml?branch=main&style=flat-square&label=CI" alt="CI" /></a>
+  <a href="https://hub.docker.com/r/cidarr/cidarr"><img src="https://img.shields.io/docker/pulls/jbreuer95/cdarr?style=flat-square&logo=docker&logoColor=white" alt="Docker Pulls" /></a>
+  <a href="https://hub.docker.com/r/cidarr/cidarr"><img src="https://img.shields.io/docker/image-size/cidarr/cidarr/latest?style=flat-square&logo=docker&logoColor=white&label=image%20size" alt="Docker Image Size" /></a>
+  <a href="https://github.com/Cidarr/Cidarr/blob/main/LICENSE"><img src="https://img.shields.io/github/license/Cidarr/Cidarr?style=flat-square" alt="License" /></a>
+  <a href="https://github.com/sponsors/wake-up-jelle"><img src="https://img.shields.io/github/sponsors/wake-up-jelle?style=flat-square&logo=githubsponsors&logoColor=white&label=Sponsor" alt="GitHub Sponsors" /></a>
+</p>
+
 Cidarr converts videos imported by Sonarr and Radarr into a format that Jellyfin, Plex, and Emby can direct-play without transcoding on the fly.
 
 The container follows the linuxserver.io layout on port 5656, with configuration in `/config` and `PUID`/`PGID` file ownership.
