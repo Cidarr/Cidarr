@@ -2,7 +2,7 @@
 
 What cidarr still needs to reach feature parity with v1, v2, Sonarr/Radarr and the other transcoding tools. It is ordered so that each **release** is a point where cidarr can be published and used on its own.
 
-This list only describes features. How they are built lives in [FINDINGS_AND_V3_PLAN.md](FINDINGS_AND_V3_PLAN.md) (§ points there). Like the plan, it is a proposal: each step is confirmed with the owner before it is built (see [AGENTS.md](AGENTS.md)).
+This list describes the planned roadmap ordered so that each **release** is a point where cidarr can be published and used on its own. Each step is confirmed with the owner before it is built (see [AGENTS.md](AGENTS.md)).
 
 Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, place and behaviour.
 
@@ -22,36 +22,36 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 
 ### Groundwork
 
-- [x] Test clips and a set of real-library samples to test against (§10.13, Appendix A).
-- [x] A pinned ffmpeg in the image (`jellyfin-ffmpeg=7.1.3_p5-r0`, §10.3.1).
+- [x] Test clips and a set of real-library samples to test against.
+- [x] A pinned ffmpeg in the image (`jellyfin-ffmpeg=7.1.3_p5-r0`).
 - [x] CI that runs all checks and tests inside the dev image.
 
 ### Converting files
 
-- [x] Analyse each file and check it against the "plays everywhere" profile, with a plain-language reason for every check it fails (§10.4).
+- [x] Analyse each file and check it against the "plays everywhere" profile, with a plain-language reason for every check it fails.
 - [x] Leave files alone that already play everywhere (v1 re-encoded everything).
-- [x] Convert files that don't: H.264, MP4, with deinterlacing, anamorphic correction, downscaling to 1080p and 30 fps and HDR to SDR (§10.4).
+- [x] Convert files that don't: H.264, MP4, with deinterlacing, anamorphic correction, downscaling to 1080p and 30 fps and HDR to SDR.
 - [x] Audio: an AAC stereo default track per language (made from the main track, never the commentary), other AAC/AC3/EAC3 tracks kept, DTS/TrueHD/FLAC/PCM converted.
 - [x] Subtitles: text subtitles kept inside the MP4, image subtitles dropped.
-- [x] Quality that follows the content: constant quality (CRF 22) with v1's per-resolution bitrate cap for peaks (§10.4).
+- [x] Quality that follows the content: constant quality (CRF 22) with v1's per-resolution bitrate cap for peaks.
 - [x] Single-file CLI tools (`cidarr:probe`, `cidarr:check`, `cidarr:plan`, `cidarr:convert`) kept for debugging.
 
-### Never lose a file (§10.5)
+### Never lose a file
 
 - [x] Check there's enough disk space before starting, and verify the source file is unchanged before replacing.
 - [x] Verify the result before it replaces anything; on failure the original stays untouched.
 - [x] Replace in one atomic step, optionally keeping the original in a recycle bin (opt-in).
 - [x] Recover cleanly after a crash or container restart (`cidarr:recover-conversions`).
-- [x] Decide D3 (replace by default, recycle bin opt-in) and D9 (always MP4).
+- [x] Default replacement behaviour settled: replace in place (recycle bin opt-in) and always output MP4.
 
-### Running in the background (§10.3.1)
+### Running in the background
 
 - [x] An encoder that works through the queue one file at a time, with cancel (`cidarr:queue` adds a file).
 - [x] Background jobs and scheduled tasks running in the image (`svc-cidarr-worker`, `svc-cidarr-encoder`, `svc-cidarr-scheduler`).
 - [x] A log per job: what was planned, the command, and its ffmpeg output (capped to 64 KB tail, shown in History details).
-- [x] Decide whether encodes run through Laravel's queue or a dedicated encoder: dedicated `cidarr:encoder` supervisor built on Laravel's `Process` facade, reading directly from `conversions` (light jobs stay on Laravel's queue).
+- [x] Dedicated `cidarr:encoder` supervisor built on Laravel's `Process` facade, reading directly from `conversions` (light jobs stay on Laravel's queue).
 
-### Sonarr and Radarr (§10.6)
+### Sonarr and Radarr
 
 - [x] Settings → Sonarr and Settings → Radarr with a Test button, API keys never shown to the browser; any number of instances of each (`cidarr:arr-test` checks them from the CLI).
 - [x] Works with every current arr version: the API version is read from the arr (Sonarr v4 on API v3, Sonarr v5 on API v5, Radarr v7 on API v3).
@@ -72,9 +72,9 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 
 - [x] Image for amd64 and arm64 (v1 was amd64 only) on Docker Hub and GHCR.
 - [x] Automated check that the published image boots cleanly (all s6 services up and `/ping` OK).
-- [x] README in the linuxserver layout (§10.9.1) including v1 migration and hidden-file rescue guide.
-- [ ] Warning on v1's README and Docker Hub page about its data-loss bug (D7).
-- [ ] Release notes; close the stale v2 PR and issues.
+- [x] README in the linuxserver layout including v1 migration and hidden-file rescue guide.
+- [x] Retire `jbreuer95/cdarr:latest` with a sunset image and updated Docker Hub README.
+- [x] Release notes; close the stale v2 PR and old issues.
 
 ## Release 2: v2 parity, know your library
 
@@ -91,7 +91,7 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 - [ ] A "Needs work" page (cidarr's Wanted) with "Convert now" and "Ignore".
 - [ ] Mass editor.
 
-### Smallest change that works (§10.4)
+### Smallest change that works
 
 - [ ] Fix only the metadata when that's all that's wrong.
 - [ ] Remux without re-encoding when only the container is wrong.
@@ -115,24 +115,24 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 
 ## Release 3: speed and control
 
-**Goal:** catch up with Tdarr, Unmanic, FileFlows and the newer arr tools on running encodes well.
+**Goal:** fast, controllable background encoding with hardware acceleration, scheduling, and media-server integration.
 
 - [ ] Hardware encoding on Intel, AMD and NVIDIA, with software fallback; ARM boards as a stretch.
 - [ ] Several encodes at once.
 - [ ] Encode only during set hours.
 - [ ] Pause and resume the queue.
 - [ ] Priorities: newest imports first, manual "move to top".
-- [ ] Refresh Jellyfin, Emby and Plex after a file is replaced (§10.7, D6).
+- [ ] Refresh Jellyfin, Emby and Plex after a file is replaced.
 - [ ] Don't replace a file someone is watching right now.
 - [ ] Scan for corrupt files and report them.
 - [ ] Stats: space saved, files per status, encodes over time.
-- [ ] Dev: sandbox Sonarr, Radarr and Jellyfin, and GPU access in the dev container (§10.10.1).
+- [ ] Dev: sandbox Sonarr, Radarr and Jellyfin, and GPU access in the dev container.
 
 ## Release 4: profiles and tracks
 
 **Goal:** let people choose what "plays everywhere" means for them, and keep more of each file.
 
-- [ ] Settings → Profiles: edit profiles, with built-in "universal" and "modern TV" (D4).
+- [ ] Settings → Profiles: edit profiles, with built-in "universal" and "modern TV".
 - [ ] Profiles per series or movie, or through arr tags.
 - [ ] Re-check the library when a profile changes.
 - [ ] Settings → Quality: the quality (CRF) value, the encoding speed (x264 preset, e.g. `slow` for about 10% smaller files) and the bitrate cap per resolution, editable; the cap can be switched off.
@@ -183,5 +183,5 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 ## Out of scope
 
 - Downloading subtitles: Bazarr does this.
-- Flow or plugin editors like Tdarr's: a different product.
-- Deciding from playback history: cidarr is proactive (§9.8).
+- Node-based flow or plugin editors: a different product.
+- Deciding from playback history: cidarr is proactive.

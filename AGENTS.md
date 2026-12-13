@@ -2,20 +2,9 @@
 
 Guidelines for anyone (human or AI) writing code in this repository.
 
-## The plan
+## Working on changes
 
-[FINDINGS_AND_V3_PLAN.md](FINDINGS_AND_V3_PLAN.md) holds the findings on v1 and v2 and a plan for v3. Most of it was written by an AI and is a proposal, not a decision. Only the items in its "Status" section are confirmed by the owner.
-
-Confirm every step with the owner before building it. Propose the next step, name the plan section it comes from, and wait for a yes. That a section exists in the plan is not approval. When the owner confirms something, add it to the plan's "Confirmed by the owner" list.
-
-### Look at prior art first
-
-Before proposing how to build a step, and before building it, check how the existing code solves the same problem:
-
-- **cdarr v1** (tag `v1-legacy`) and **cdarr v2** (tag `v2-legacy`): read them with `git show <tag>:<path>` or `git grep <pattern> <tag>`.
-- **The reference projects** in `reference/` (gitignored; clone missing ones there): Sonarr, Radarr, Jellyfin and jellyfin-web, codarr, converterr, transcodarr, PlexCleaner and video_transcoding.
-
-Put what you found in the proposal: how each one handles it (names, states, tables, flows), with file paths, and what that means for cidarr. Then the owner decides with that context. Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
+Confirm every step with the owner before building it. Propose the next step and wait for a yes before writing code. Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
 
 ## Git
 
