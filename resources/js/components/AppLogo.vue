@@ -12,7 +12,7 @@ const id = useId();
 <template>
     <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox="5 -15 432 130"
+        viewBox="5 -15 428 130"
         v-bind="$attrs"
     >
         <defs>
@@ -71,7 +71,7 @@ const id = useId();
         <AppLogoIcon x="0" y="-20" width="140" height="140" />
         <g fill="var(--brand)">
             <path d="M168 0 H190 L148 100 H126 Z" />
-            <g transform="translate(32 0)">
+            <g transform="translate(27.6 0)">
                 <path
                     d="M170 0 L208 0 C227.8 0 237.2 16.2 228.88 36 L217.12 64 C208.8 83.8 185.8 100 166 100 L128 100 Z M183.6 20 L158.4 80 L172.4 80 C181.2 80 191.42 72.8 195.12 64 L206.88 36 C210.58 27.2 206.4 20 197.6 20 Z"
                     fill-rule="evenodd"
