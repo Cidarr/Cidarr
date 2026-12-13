@@ -56,7 +56,7 @@ jobs:
             -euo pipefail -c '
               composer install --no-interaction --prefer-dist --no-progress
               npm ci --no-audit --no-fund
-              php artisan wayfinder:generate --with-form --no-interaction
+              npm run build
               composer ci:check
               composer test:ffmpeg
             '
