@@ -111,7 +111,7 @@ Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, plac
 - [x] Health checks (sidebar badge and System → Status): arr unreachable, path mapping broken, missing webhook, low disk space, encoder down.
 - [x] Log level setting.
 - [x] Settings → Media Management: recycle bin on or off (off by default), its location and retention, file permissions.
-- [ ] Dependabot config (`.github/dependabot.yml`) for Composer, npm, GitHub Actions, and Docker.
+- [x] Dependabot config (`.github/dependabot.yml`) for Composer, npm, GitHub Actions, and Docker.
 
 ## Release 3: speed and control
 
