@@ -42,6 +42,9 @@ jobs:
       - name: Run CI checks and FFmpeg tests
         run: |
           config_dir=$(mktemp -d)
+          mkdir -p "$config_dir/log"
+          printf 'base64:%s' "$(head -c 32 /dev/urandom | base64)" > "$config_dir/app.key"
+          touch "$config_dir/database.sqlite"
           docker run --rm \
             --entrypoint /bin/bash \
             -u "$(id -u):$(id -g)" \
