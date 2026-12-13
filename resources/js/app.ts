@@ -7,7 +7,7 @@ import { initializeFlashToast } from '@/lib/flashToast';
 
 fontAwesomeConfig.autoAddCss = false;
 
-let instanceName = 'Cdarr';
+let instanceName = 'Cidarr';
 let lastPageTitle = '';
 
 function formatDocumentTitle(title: string): string {

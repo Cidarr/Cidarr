@@ -8,7 +8,7 @@ pest()->group('ffmpeg');
 beforeEach(function () {
     Storage::fake();
 
-    if (! is_executable(config()->string('cdarr.ffmpeg')) || ! is_executable(config()->string('cdarr.ffprobe'))) {
+    if (! is_executable(config()->string('cidarr.ffmpeg')) || ! is_executable(config()->string('cidarr.ffprobe'))) {
         $this->markTestSkipped('ffmpeg is not installed');
     }
 });

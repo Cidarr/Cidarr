@@ -15,7 +15,7 @@ beforeEach(function () {
 });
 
 test('fails a conversion before starting ffmpeg when disk space is insufficient', function () {
-    if (! is_executable(config()->string('cdarr.ffmpeg')) || ! is_executable(config()->string('cdarr.ffprobe'))) {
+    if (! is_executable(config()->string('cidarr.ffmpeg')) || ! is_executable(config()->string('cidarr.ffprobe'))) {
         test()->markTestSkipped('ffmpeg is not installed');
     }
 
@@ -35,7 +35,7 @@ test('fails a conversion before starting ffmpeg when disk space is insufficient'
 });
 
 test('proceeds with conversion when free space check is skipped', function () {
-    if (! is_executable(config()->string('cdarr.ffmpeg')) || ! is_executable(config()->string('cdarr.ffprobe'))) {
+    if (! is_executable(config()->string('cidarr.ffmpeg')) || ! is_executable(config()->string('cidarr.ffprobe'))) {
         test()->markTestSkipped('ffmpeg is not installed');
     }
 

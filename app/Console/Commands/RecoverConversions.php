@@ -12,7 +12,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
-#[Signature('cdarr:recover-conversions')]
+#[Signature('cidarr:recover-conversions')]
 #[Description('Before the encoder starts: requeue conversions a crash or restart interrupted')]
 class RecoverConversions extends Command
 {
@@ -71,11 +71,11 @@ class RecoverConversions extends Command
         $partial = ConvertMediaFile::partialPathFor($replacement);
 
         return collect([
-            'cdarr stopped while it replaced the original, so it did not guess what to keep. Check these files:',
+            'cidarr stopped while it replaced the original, so it did not guess what to keep. Check these files:',
             $this->state('original', $conversion->path),
             $replacement === $conversion->path ? null : $this->state('converted', $replacement),
             $this->state('verified conversion waiting to be moved', $partial),
-            'If the recycle bin is on, the original may also be in .cdarr-recycle on the same mount.',
+            'If the recycle bin is on, the original may also be in .cidarr-recycle on the same mount.',
         ])->filter()->join(' ');
     }
 

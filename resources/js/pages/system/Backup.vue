@@ -306,7 +306,7 @@ function submitUpload(): void {
             <DialogHeader>
                 <DialogTitle>Restore Backup</DialogTitle>
                 <DialogDescription>
-                    Upload a Cdarr backup <code>.zip</code> archive containing
+                    Upload a Cidarr backup <code>.zip</code> archive containing
                     <code>database.sqlite</code> and <code>app.key</code>. This
                     replaces your current database and encryption key.
                 </DialogDescription>

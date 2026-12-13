@@ -68,7 +68,7 @@ class UpdatesController extends Controller
 
             $message = match ($status) {
                 'update_available' => __('Update available: :version.', ['version' => $latest !== null ? $latest->version : '']),
-                'up_to_date' => __('Cdarr is up to date.'),
+                'up_to_date' => __('Cidarr is up to date.'),
                 'dev' => __('Checked for updates.'),
                 default => __('No releases found.'),
             };

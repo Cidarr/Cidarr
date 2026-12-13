@@ -30,7 +30,7 @@ class GitHubConnector extends Connector
     {
         return [
             'Accept' => 'application/vnd.github+json',
-            'User-Agent' => 'Cdarr',
+            'User-Agent' => 'Cidarr',
             'X-GitHub-Api-Version' => '2022-11-28',
         ];
     }

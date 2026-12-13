@@ -9,7 +9,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('cdarr:process-conversion {conversion : The conversion ID to process}')]
+#[Signature('cidarr:process-conversion {conversion : The conversion ID to process}')]
 #[Description('Process a single queued conversion')]
 class ProcessConversionCommand extends Command
 {

@@ -18,14 +18,14 @@ final class GetSystemAbout
         $uptimeSeconds = $this->uptimeSeconds();
 
         return [
-            'version' => (string) config('cdarr.version'),
+            'version' => (string) config('cidarr.version'),
             'phpVersion' => PHP_VERSION,
             'laravelVersion' => app()->version(),
             'ffmpegVersion' => $this->ffmpegVersion(),
             'isDocker' => File::exists('/.dockerenv'),
             'database' => 'SQLite '.DB::scalar('select sqlite_version()'),
             'migration' => DB::table('migrations')->count(),
-            'appDataDirectory' => (string) config('cdarr.config_folder'),
+            'appDataDirectory' => (string) config('cidarr.config_folder'),
             'startupDirectory' => base_path(),
             'startTime' => $uptimeSeconds !== null ? now()->subSeconds($uptimeSeconds)->toIso8601String() : null,
             'uptime' => $uptimeSeconds !== null ? CarbonInterval::seconds($uptimeSeconds)->cascade()->forHumans(['parts' => 2]) : null,
@@ -34,7 +34,7 @@ final class GetSystemAbout
 
     private function ffmpegVersion(): ?string
     {
-        $result = Process::run([(string) config('cdarr.ffmpeg'), '-version']);
+        $result = Process::run([(string) config('cidarr.ffmpeg'), '-version']);
 
         if (! $result->successful()) {
             return null;

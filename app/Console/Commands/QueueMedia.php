@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
-#[Signature('cdarr:queue {path : The media file to convert in the background}')]
+#[Signature('cidarr:queue {path : The media file to convert in the background}')]
 #[Description('Queue a media file for conversion; the encoder replaces the original once the result is verified')]
 class QueueMedia extends Command
 {

@@ -67,6 +67,6 @@ test('explains why a connection fails', function (Closure $fake, string $message
     'wrong address' => [fn () => Saloon::fake([GetApiInfo::class => MockResponse::make(status: 404)]), 'No Sonarr answered at http://sonarr:8989.'],
     'server error' => [fn () => Saloon::fake([GetApiInfo::class => MockResponse::make(status: 500)]), 'http://sonarr:8989 answered with HTTP 500.'],
     'a web page instead of the API' => [fn () => Saloon::fake([GetApiInfo::class => MockResponse::make('<html>login</html>')]), 'answered, but not like Sonarr does.'],
-    'too old' => [fn () => fakeArr(apiVersion: 'v2'), 'Sonarr offers API version "v2", but Cdarr needs v3 or newer.'],
+    'too old' => [fn () => fakeArr(apiVersion: 'v2'), 'Sonarr offers API version "v2", but Cidarr needs v3 or newer.'],
     'a Radarr set up as Sonarr' => [fn () => fakeArr(status: ['appName' => 'Radarr', 'version' => '7.0.3']), 'That address belongs to Radarr, not Sonarr.'],
 ]);

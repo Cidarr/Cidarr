@@ -1,6 +1,6 @@
 import { onMounted, ref } from 'vue';
 
-const storageKey = 'cdarr.showAdvancedSettings';
+const storageKey = 'cidarr.showAdvancedSettings';
 const showAdvancedSettings = ref(false);
 let initialized = false;
 

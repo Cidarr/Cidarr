@@ -17,7 +17,7 @@ final class RunFfprobe
     public function handle(string $path): array
     {
         $result = Process::timeout(self::TIMEOUT_SECONDS)->run([
-            config()->string('cdarr.ffprobe'),
+            config()->string('cidarr.ffprobe'),
             '-v', 'error',
             '-print_format', 'json',
             '-show_format',

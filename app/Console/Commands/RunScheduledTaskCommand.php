@@ -8,7 +8,7 @@ use Illuminate\Console\Command;
 
 class RunScheduledTaskCommand extends Command
 {
-    protected $signature = 'cdarr:run-task {task : The scheduled task key} {--scheduled : Mark the run as triggered by the scheduler}';
+    protected $signature = 'cidarr:run-task {task : The scheduled task key} {--scheduled : Mark the run as triggered by the scheduler}';
 
     protected $description = 'Run a named scheduled task and record its execution history';
 

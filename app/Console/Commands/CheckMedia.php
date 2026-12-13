@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
-#[Signature('cdarr:check {path : The media file to check}')]
+#[Signature('cidarr:check {path : The media file to check}')]
 #[Description('Check whether a media file plays everywhere, and explain what would need to change')]
 class CheckMedia extends Command
 {

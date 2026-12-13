@@ -46,7 +46,7 @@ class TestArrConnectionController extends Controller
                     'path' => $folder->path,
                     'localPath' => $localPath,
                     'accessible' => $folder->accessible,
-                    'existsInCdarr' => File::isDirectory($localPath),
+                    'existsInCidarr' => File::isDirectory($localPath),
                 ];
             })->values(),
         ]);

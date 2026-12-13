@@ -11,7 +11,7 @@ export function useTablePageSize(
     buildUrl: (query: Record<string, string | number>) => string,
     extraQuery: () => Record<string, string | null> = () => ({}),
 ) {
-    const key = `cdarr.tableOptions.${storageKey}`;
+    const key = `cidarr.tableOptions.${storageKey}`;
 
     function readStoredSize(): number | null {
         try {

@@ -24,13 +24,13 @@ class SetupArrWebhookController extends Controller
         abort_unless($arrConnection->type === $type, 404);
 
         $request->validate(
-            ['cdarr_url' => ['required', 'url:http,https']],
+            ['cidarr_url' => ['required', 'url:http,https']],
             [],
-            ['cdarr_url' => 'Cdarr URL'],
+            ['cidarr_url' => 'Cidarr URL'],
         );
 
-        $cdarrUrl = Str::rtrim($request->string('cdarr_url')->toString(), '/');
-        $webhookUrl = $cdarrUrl.route('api.v1.webhook', ['arrConnection' => $arrConnection->id, 'apikey' => $ensureApiKey->handle()], absolute: false);
+        $cidarrUrl = Str::rtrim($request->string('cidarr_url')->toString(), '/');
+        $webhookUrl = $cidarrUrl.route('api.v1.webhook', ['arrConnection' => $arrConnection->id, 'apikey' => $ensureApiKey->handle()], absolute: false);
 
         try {
             $result = $setupArrWebhook->handle($arrConnection, $webhookUrl);
@@ -38,7 +38,7 @@ class SetupArrWebhookController extends Controller
             return response()->json(['successful' => false, 'message' => $exception->getMessage()]);
         }
 
-        $arrConnection->update(['cdarr_url' => $cdarrUrl]);
+        $arrConnection->update(['cidarr_url' => $cidarrUrl]);
 
         $verb = $result->action === 'created' ? 'Created' : 'Updated';
 

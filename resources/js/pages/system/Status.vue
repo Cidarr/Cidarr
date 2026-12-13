@@ -108,13 +108,13 @@ const moreInfoItems = [
     },
     {
         title: 'Source',
-        label: 'github.com/wake-up-jelle/cdarr',
-        href: 'https://github.com/wake-up-jelle/cdarr',
+        label: 'github.com/Cidarr/Cidarr',
+        href: 'https://github.com/Cidarr/Cidarr',
     },
     {
         title: 'Feature Requests',
-        label: 'github.com/wake-up-jelle/cdarr/issues',
-        href: 'https://github.com/wake-up-jelle/cdarr/issues',
+        label: 'github.com/Cidarr/Cidarr/issues',
+        href: 'https://github.com/Cidarr/Cidarr/issues',
     },
 ];
 

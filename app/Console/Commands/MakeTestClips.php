@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
-#[Signature('cdarr:make-test-clips')]
+#[Signature('cidarr:make-test-clips')]
 #[Description('Generate the short test clips and save their ffprobe output as test fixtures')]
 class MakeTestClips extends Command
 {
@@ -129,7 +129,7 @@ class MakeTestClips extends Command
     {
         Process::path($directory)
             ->timeout(300)
-            ->run([config()->string('cdarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y', ...$arguments])
+            ->run([config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y', ...$arguments])
             ->throw();
     }
 

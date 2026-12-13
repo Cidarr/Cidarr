@@ -1,10 +1,10 @@
-# Cdarr
+# Cidarr
 
 <p align="center">
-  <img src="public/logo-on-dark.svg" alt="Cdarr" width="220" />
+  <img src="public/logo-on-dark.svg" alt="Cidarr" width="220" />
 </p>
 
-**Cdarr** is a companion container for **Sonarr** and **Radarr** that proactively converts imported videos into a "plays everywhere" format so **Jellyfin**, **Plex**, and **Emby** can direct-play them without transcoding on the fly.
+**Cidarr** is a companion container for **Sonarr** and **Radarr** that proactively converts imported videos into a "plays everywhere" format so **Jellyfin**, **Plex**, and **Emby** can direct-play them without transcoding on the fly.
 
 Built in the style of the linuxserver.io \*arr stack — same container interface, same familiar UI, zero-config defaults, and safe atomic file replacement.
 
@@ -23,7 +23,7 @@ Built in the style of the linuxserver.io \*arr stack — same container interfac
 
 ## Supported Architectures
 
-The Docker image is built on `ghcr.io/linuxserver/baseimage-alpine` and targets multi-arch deployments:
+The Docker image is built on `ghcr.io/linuxserver/baseimage-alpine` and published to GitHub Container Registry (`ghcr.io/cidarr/cidarr`) and Docker Hub (`cidarr/cidarr`) for multi-arch deployments:
 
 | Architecture | Tag |
 |---|---|
@@ -35,9 +35,9 @@ The Docker image is built on `ghcr.io/linuxserver/baseimage-alpine` and targets 
 Access the web UI at `http://<your-ip>:5656`.
 
 1. **First-run setup:** create your username and password (or choose *Disabled for Local Addresses* / *External* for reverse-proxy auth).
-2. **Connect Sonarr / Radarr:** go to **Settings → Sonarr** or **Settings → Radarr**, enter the URL and API key, click **Test**, and leave **Set up webhook automatically** enabled — Cdarr registers and monitors the webhook for you.
+2. **Connect Sonarr / Radarr:** go to **Settings → Sonarr** or **Settings → Radarr**, enter the URL and API key, click **Test**, and leave **Set up webhook automatically** enabled — Cidarr registers and monitors the webhook for you.
 3. **Paths:** mount your media folders at the **same container paths** that Sonarr and Radarr use (for example `/tv` and `/movies`, or a unified `/data` mount). If your paths differ, add a mapping under **Remote Path Mappings** on the connection's settings page.
-4. **Optional safety net:** enable the **Recycling Bin** under **Settings → Media Management** if you want originals moved into `.cdarr-recycle/<date>/` on the same volume instead of deleted immediately.
+4. **Optional safety net:** enable the **Recycling Bin** under **Settings → Media Management** if you want originals moved into `.cidarr-recycle/<date>/` on the same volume instead of deleted immediately.
 
 ## Usage
 
@@ -45,15 +45,15 @@ Access the web UI at `http://<your-ip>:5656`.
 
 ```yaml
 services:
-  cdarr:
-    image: jbreuer95/cdarr:latest
-    container_name: cdarr
+  cidarr:
+    image: ghcr.io/cidarr/cidarr:latest
+    container_name: cidarr
     environment:
       - PUID=1000
       - PGID=1000
       - TZ=Etc/UTC
     volumes:
-      - /path/to/cdarr/config:/config
+      - /path/to/cidarr/config:/config
       - /path/to/tv:/tv          # same container path as in Sonarr
       - /path/to/movies:/movies  # same container path as in Radarr
     ports:
@@ -61,22 +61,22 @@ services:
     restart: unless-stopped
 ```
 
-> Using a [TRaSH-Guides](https://trash-guides.info/Hardlinks/How-to-setup-for/Docker/) layout? Replace `/tv` and `/movies` with a single `- /path/to/data:/data` mount so Cdarr sees the exact same paths as Sonarr and Radarr.
+> Using a [TRaSH-Guides](https://trash-guides.info/Hardlinks/How-to-setup-for/Docker/) layout? Replace `/tv` and `/movies` with a single `- /path/to/data:/data` mount so Cidarr sees the exact same paths as Sonarr and Radarr. Also mirrored on Docker Hub as `cidarr/cidarr:latest`.
 
 ### docker cli
 
 ```bash
 docker run -d \
-  --name=cdarr \
+  --name=cidarr \
   -e PUID=1000 \
   -e PGID=1000 \
   -e TZ=Etc/UTC \
   -p 5656:5656 \
-  -v /path/to/cdarr/config:/config \
+  -v /path/to/cidarr/config:/config \
   -v /path/to/tv:/tv \
   -v /path/to/movies:/movies \
   --restart unless-stopped \
-  jbreuer95/cdarr:latest
+  ghcr.io/cidarr/cidarr:latest
 ```
 
 ## Parameters
@@ -88,12 +88,12 @@ docker run -d \
 | `-e PGID=1000` | Group ID for file ownership |
 | `-e TZ=Etc/UTC` | Timezone for logs, schedules, and UI dates |
 | `-e UMASK=002` | Optional file creation umask (standard linuxserver.io base image support) |
-| `-v /config` | Persistent Cdarr data (`database.sqlite`, `app.key`, `log/`, `backups/`) |
+| `-v /config` | Persistent Cidarr data (`database.sqlite`, `app.key`, `log/`, `backups/`) |
 | `-v /tv`, `-v /movies` (or `/data`) | Media volumes — use the same container paths as Sonarr/Radarr to avoid needing path mappings |
 
 ### Healthcheck
 
-Cdarr exposes `GET /ping` returning `{"status":"OK"}` (matching Sonarr and Radarr):
+Cidarr exposes `GET /ping` returning `{"status":"OK"}` (matching Sonarr and Radarr):
 
 ```yaml
 healthcheck:
@@ -113,10 +113,10 @@ id your_user
 
 ## Reverse Proxy
 
-If you run Cdarr behind Traefik, Caddy, Nginx Proxy Manager, or SWAG:
+If you run Cidarr behind Traefik, Caddy, Nginx Proxy Manager, or SWAG:
 
 1. Open **Settings → General**, enable **Show Advanced**, and set:
-   - **Application URL:** your external URL (e.g. `https://cdarr.example.com`), used as the default when setting up webhooks.
+   - **Application URL:** your external URL (e.g. `https://cidarr.example.com`), used as the default when setting up webhooks.
    - **Trusted Networks:** your reverse proxy's IP or Docker bridge CIDR (e.g. `172.17.0.1, 10.0.0.0/8`) so `X-Forwarded-*` headers are trusted.
 2. If your reverse proxy handles authentication (Authelia, Authentik, etc.), you can set **Authentication Required** to **External**.
 
@@ -125,34 +125,34 @@ If you run Cdarr behind Traefik, Caddy, Nginx Proxy Manager, or SWAG:
 If you forget your password or misconfigure authentication, reset it from the host without losing your settings or history:
 
 ```bash
-docker exec -it cdarr php artisan cdarr:reset-auth
+docker exec -it cidarr php artisan cidarr:reset-auth
 ```
 
 Reloading the web UI will take you back to the first-run setup screen.
 
 ## Migrating from Cdarr v1
 
-Cdarr v3 is a full rewrite with a new database schema and webhook format:
+Cidarr v3 (formerly **Cdarr**, `jbreuer95/cdarr`) is a full rewrite with a new image name, database schema, and webhook format:
 
 1. **Back up or start with a fresh `/config` directory** (v1's SQLite database is not migrated).
 2. **Rescue any hidden files left behind by v1:** v1 hid files while encoding by renaming `Movie.mkv` → `.Movie.mkv`. If a v1 container crashed mid-encode, those files may still be sitting hidden in your media library. Preview them first before renaming:
    ```bash
-   # List hidden media files left by v1 (skips Cdarr v3's .cdarr-recycle folder)
-   find /path/to/media -path '*/.cdarr-recycle' -prune -o \
+   # List hidden media files left by v1 (skips Cidarr v3's .cidarr-recycle folder)
+   find /path/to/media -path '*/.cidarr-recycle' -prune -o \
      -type f \( -name '.*.mkv' -o -name '.*.mp4' -o -name '.*.avi' -o -name '.*.mov' \) \
      ! -name '*.partial' -print
    ```
-3. **Remove the old v1 webhooks** (`/api/sonarr`, `/api/radarr`) in Sonarr and Radarr under **Settings → Connect**, then let Cdarr v3 register its new authenticated webhooks automatically from **Settings → Sonarr / Radarr**.
+3. **Remove the old v1 webhooks** (`/api/sonarr`, `/api/radarr`) in Sonarr and Radarr under **Settings → Connect**, then let Cidarr v3 register its new authenticated webhooks automatically from **Settings → Sonarr / Radarr**.
 
 ## Updating
 
 ```bash
-docker compose pull cdarr
-docker compose up -d cdarr
+docker compose pull cidarr
+docker compose up -d cidarr
 ```
 
 Database migrations run automatically on container startup.
 
 ## License
 
-Cdarr is open-source software licensed under the [MIT license](LICENSE).
+Cidarr is open-source software licensed under the [MIT license](LICENSE).

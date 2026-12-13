@@ -61,14 +61,14 @@ class ArrConnectionController extends Controller
             'type' => $type->value,
             'label' => $type->label(),
             'defaultUrl' => $type->defaultUrl(),
-            'defaultCdarrUrl' => $this->defaultCdarrUrl($request),
+            'defaultCidarrUrl' => $this->defaultCidarrUrl($request),
             'connections' => $connections->map(fn (ArrConnection $connection): array => [
                 'id' => $connection->id,
                 'name' => $connection->name,
                 'url' => $connection->url,
                 'enabled' => $connection->enabled,
                 'apiVersion' => $connection->api_version,
-                'cdarrUrl' => $connection->cdarr_url ?? $this->defaultCdarrUrl($request, $connection),
+                'cidarrUrl' => $connection->cidarr_url ?? $this->defaultCidarrUrl($request, $connection),
                 'webhookPath' => route('api.v1.webhook', ['arrConnection' => $connection->id, 'apikey' => $apiKey], absolute: false),
             ]),
             'pathMappings' => $connections
@@ -113,20 +113,20 @@ class ArrConnectionController extends Controller
 
         $connection = ArrConnection::query()->create([
             ...$request->safe()->only(['name', 'url', 'enabled']),
-            'cdarr_url' => $this->normalizedCdarrUrl($request),
+            'cidarr_url' => $this->normalizedCidarrUrl($request),
             'type' => $type,
             'api_key' => $apiKey,
             'api_version' => $this->apiVersion($request, $type, $apiKey, $testArrConnection),
         ]);
 
         if ($connection->enabled && $request->boolean('setup_webhook')) {
-            $cdarrUrl = $connection->cdarr_url ?? $this->defaultCdarrUrl($request, $connection);
-            $webhookUrl = $cdarrUrl.route('api.v1.webhook', ['arrConnection' => $connection->id, 'apikey' => $ensureApiKey->handle()], absolute: false);
+            $cidarrUrl = $connection->cidarr_url ?? $this->defaultCidarrUrl($request, $connection);
+            $webhookUrl = $cidarrUrl.route('api.v1.webhook', ['arrConnection' => $connection->id, 'apikey' => $ensureApiKey->handle()], absolute: false);
 
             try {
                 $setupArrWebhook->handle($connection, $webhookUrl);
 
-                $connection->update(['cdarr_url' => $cdarrUrl]);
+                $connection->update(['cidarr_url' => $cidarrUrl]);
 
                 Inertia::flash('toast', ['type' => 'success', 'message' => __(':type connection added and webhook set up.', ['type' => $type->label()])]);
 
@@ -157,7 +157,7 @@ class ArrConnectionController extends Controller
 
         $arrConnection->update([
             ...$request->safe()->only(['name', 'url', 'enabled']),
-            'cdarr_url' => $this->normalizedCdarrUrl($request),
+            'cidarr_url' => $this->normalizedCidarrUrl($request),
             'api_key' => $apiKey,
             'api_version' => $this->apiVersion($request, $type, $apiKey, $testArrConnection) ?? $arrConnection->api_version,
         ]);
@@ -191,14 +191,14 @@ class ArrConnectionController extends Controller
         }
     }
 
-    private function normalizedCdarrUrl(ArrConnectionRequest $request): ?string
+    private function normalizedCidarrUrl(ArrConnectionRequest $request): ?string
     {
-        return $request->filled('cdarr_url')
-            ? Str::rtrim($request->string('cdarr_url')->toString(), '/')
+        return $request->filled('cidarr_url')
+            ? Str::rtrim($request->string('cidarr_url')->toString(), '/')
             : null;
     }
 
-    private function defaultCdarrUrl(Request $request, ?ArrConnection $connection = null): string
+    private function defaultCidarrUrl(Request $request, ?ArrConnection $connection = null): string
     {
         $configuredUrl = HostSettings::current()->applicationUrl;
 
@@ -209,7 +209,7 @@ class ArrConnectionController extends Controller
         $isLocalBrowser = in_array($request->getHost(), ['localhost', '127.0.0.1'], true);
 
         if ($isLocalBrowser && $connection === null) {
-            return 'http://cdarr:5656';
+            return 'http://cidarr:5656';
         }
 
         $arrHost = $connection !== null ? parse_url($connection->url, PHP_URL_HOST) : null;
@@ -217,7 +217,7 @@ class ArrConnectionController extends Controller
         if ($isLocalBrowser
             && is_string($arrHost)
             && ! in_array($arrHost, ['localhost', '127.0.0.1'], true)) {
-            return 'http://cdarr:5656';
+            return 'http://cidarr:5656';
         }
 
         return $request->getSchemeAndHttpHost();

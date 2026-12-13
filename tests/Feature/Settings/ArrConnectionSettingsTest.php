@@ -36,17 +36,17 @@ test('lists the connections of one arr type without their API keys, with their w
     Saloon::fake([]);
     $radarr = ArrConnection::factory()->create(['name' => 'Radarr 4K', 'url' => 'http://radarr:7878', 'api_key' => 'radarr-secret']);
     ArrConnection::factory()->sonarr()->create(['name' => 'Sonarr']);
-    $cdarrApiKey = app(EnsureApiKey::class)->handle();
+    $cidarrApiKey = app(EnsureApiKey::class)->handle();
 
     $this->get(route('settings.arr.index', 'radarr'))
         ->assertInertia(fn (Assert $page) => $page
             ->component('settings/ArrConnections')
             ->where('type', 'radarr')
-            ->where('defaultCdarrUrl', 'http://cdarr:5656')
+            ->where('defaultCidarrUrl', 'http://cidarr:5656')
             ->has('connections', 1)
             ->where('connections.0.name', 'Radarr 4K')
-            ->where('connections.0.cdarrUrl', 'http://cdarr:5656')
-            ->where('connections.0.webhookPath', "/api/v1/webhook/{$radarr->id}?apikey={$cdarrApiKey}")
+            ->where('connections.0.cidarrUrl', 'http://cidarr:5656')
+            ->where('connections.0.webhookPath', "/api/v1/webhook/{$radarr->id}?apikey={$cidarrApiKey}")
             ->missing('connections.0.api_key')
             ->missing('webhookStatuses'),
         )
@@ -55,7 +55,7 @@ test('lists the connections of one arr type without their API keys, with their w
 
 test('checks live webhook status for enabled connections via deferred props', function () {
     $apiKey = app(EnsureApiKey::class)->handle();
-    $configured = ArrConnection::factory()->create(['name' => 'Configured', 'url' => 'http://radarr-ok:7878', 'cdarr_url' => 'http://cdarr:5656']);
+    $configured = ArrConnection::factory()->create(['name' => 'Configured', 'url' => 'http://radarr-ok:7878', 'cidarr_url' => 'http://cidarr:5656']);
     $missing = ArrConnection::factory()->create(['name' => 'Missing', 'url' => 'http://radarr-missing:7878']);
     $staleKey = ArrConnection::factory()->create(['name' => 'Stale Key', 'url' => 'http://radarr-stale:7878']);
     $missingTrigger = ArrConnection::factory()->create(['name' => 'Missing Trigger', 'url' => 'http://radarr-trigger:7878']);
@@ -65,7 +65,7 @@ test('checks live webhook status for enabled connections via deferred props', fu
 
     $validWebhook = fn (int $connectionId, string $key, bool $onRename = true): array => [[
         'id' => 1,
-        'name' => 'Manual cdarr',
+        'name' => 'Manual cidarr',
         'implementation' => 'Webhook',
         'onDownload' => true,
         'onUpgrade' => true,
@@ -73,7 +73,7 @@ test('checks live webhook status for enabled connections via deferred props', fu
         'onMovieFileDelete' => true,
         'onMovieFileDeleteForUpgrade' => true,
         'fields' => [
-            ['name' => 'url', 'value' => "http://cdarr:5656/api/v1/webhook/{$connectionId}?apikey={$key}"],
+            ['name' => 'url', 'value' => "http://cidarr:5656/api/v1/webhook/{$connectionId}?apikey={$key}"],
             ['name' => 'method', 'value' => 1],
         ],
     ]];
@@ -106,15 +106,15 @@ test('checks live webhook status for enabled connections via deferred props', fu
         );
 });
 
-test('uses the stored cdarr URL when set, otherwise falls back to the current host', function () {
-    ArrConnection::factory()->create(['name' => 'Radarr 1', 'url' => 'http://radarr:7878', 'cdarr_url' => 'https://cdarr.lan']);
+test('uses the stored cidarr URL when set, otherwise falls back to the current host', function () {
+    ArrConnection::factory()->create(['name' => 'Radarr 1', 'url' => 'http://radarr:7878', 'cidarr_url' => 'https://cidarr.lan']);
     ArrConnection::factory()->create(['name' => 'Radarr 2', 'url' => 'http://radarr2:7878']);
 
     $this->get('http://192.168.1.10:5656/settings/radarr')
         ->assertInertia(fn (Assert $page) => $page
-            ->where('defaultCdarrUrl', 'http://192.168.1.10:5656')
-            ->where('connections.0.cdarrUrl', 'https://cdarr.lan')
-            ->where('connections.1.cdarrUrl', 'http://192.168.1.10:5656'),
+            ->where('defaultCidarrUrl', 'http://192.168.1.10:5656')
+            ->where('connections.0.cidarrUrl', 'https://cidarr.lan')
+            ->where('connections.1.cidarrUrl', 'http://192.168.1.10:5656'),
         );
 });
 
@@ -144,7 +144,7 @@ test('adds a connection and sets up its webhook automatically when requested', f
         AddNotification::class => function () use (&$webhookCreated): MockResponse {
             $webhookCreated = true;
 
-            return MockResponse::make(['id' => 14, 'name' => 'cdarr', 'implementation' => 'Webhook'], 201);
+            return MockResponse::make(['id' => 14, 'name' => 'cidarr', 'implementation' => 'Webhook'], 201);
         },
     ]);
 
@@ -152,7 +152,7 @@ test('adds a connection and sets up its webhook automatically when requested', f
         ->post(route('settings.arr.store', 'radarr'), [
             'name' => 'Radarr 4K',
             'url' => 'http://radarr:7878',
-            'cdarr_url' => 'http://cdarr:5656/',
+            'cidarr_url' => 'http://cidarr:5656/',
             'api_key' => 'radarr-secret',
             'enabled' => true,
             'setup_webhook' => true,
@@ -161,7 +161,7 @@ test('adds a connection and sets up its webhook automatically when requested', f
         ->assertRedirect(route('settings.arr.index', 'radarr'))
         ->assertInertiaFlash('toast.type', 'success');
 
-    expect(ArrConnection::query()->sole()->cdarr_url)->toBe('http://cdarr:5656')
+    expect(ArrConnection::query()->sole()->cidarr_url)->toBe('http://cidarr:5656')
         ->and($webhookCreated)->toBeTrue();
 });
 
@@ -180,7 +180,7 @@ test('keeps the added connection and flashes a warning when automatic webhook se
         ->post(route('settings.arr.store', 'radarr'), [
             'name' => 'Radarr 4K',
             'url' => 'http://radarr:7878',
-            'cdarr_url' => 'http://localhost:5656',
+            'cidarr_url' => 'http://localhost:5656',
             'api_key' => 'radarr-secret',
             'enabled' => true,
             'setup_webhook' => true,
@@ -214,12 +214,12 @@ test('keeps and authenticates with the stored API key when the field is left emp
     fakeWorkingRadarr(apiVersion: 'v5', expectedApiKey: 'stored-secret');
     $connection = ArrConnection::factory()->create(['url' => 'http://radarr:7878', 'api_key' => 'stored-secret', 'api_version' => 'v3']);
 
-    $this->put(route('settings.arr.update', ['radarr', $connection]), ['name' => 'Renamed', 'url' => 'http://radarr:7878', 'cdarr_url' => 'https://cdarr.lan/', 'api_key' => '', 'enabled' => true])
+    $this->put(route('settings.arr.update', ['radarr', $connection]), ['name' => 'Renamed', 'url' => 'http://radarr:7878', 'cidarr_url' => 'https://cidarr.lan/', 'api_key' => '', 'enabled' => true])
         ->assertSessionHasNoErrors();
 
     $connection->refresh();
     expect($connection->name)->toBe('Renamed')
-        ->and($connection->cdarr_url)->toBe('https://cdarr.lan')
+        ->and($connection->cidarr_url)->toBe('https://cidarr.lan')
         ->and($connection->api_key)->toBe('stored-secret')
         ->and($connection->api_version)->toBe('v5');
 });
@@ -234,7 +234,7 @@ test('does not touch a connection through the page of the other arr', function (
 })->with([
     'edit' => ['put', 'settings.arr.update', ['name' => 'Renamed', 'url' => 'http://radarr:7878', 'enabled' => false]],
     'delete' => ['delete', 'settings.arr.destroy', []],
-    'webhook' => ['postJson', 'settings.arr.webhook', ['cdarr_url' => 'http://cdarr:5656']],
+    'webhook' => ['postJson', 'settings.arr.webhook', ['cidarr_url' => 'http://cidarr:5656']],
 ]);
 
 test('the test button reports what it found and uses the stored key when omitted', function () {
@@ -259,10 +259,10 @@ test('the test button explains a failure', function () {
         ->assertJson(['successful' => false, 'message' => 'No Radarr answered at http://radarr:7878. Check the address, and include the URL base (such as /radarr) if Radarr uses one.']);
 });
 
-test('creates the cdarr webhook in Radarr via its notification API', function () {
+test('creates the cidarr webhook in Radarr via its notification API', function () {
     $connection = ArrConnection::factory()->create(['name' => 'Radarr 4K', 'url' => 'http://radarr:7878', 'api_version' => 'v3']);
     $apiKey = app(EnsureApiKey::class)->handle();
-    $expectedUrl = "http://cdarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}";
+    $expectedUrl = "http://cidarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}";
 
     Saloon::fake([
         'http://radarr:7878/api/v3/notification' => function (PendingRequest $request) use ($expectedUrl): MockResponse {
@@ -282,35 +282,35 @@ test('creates the cdarr webhook in Radarr via its notification API', function ()
                 ];
 
             return $valid
-                ? MockResponse::make(['id' => 9, 'name' => 'cdarr', 'implementation' => 'Webhook', 'fields' => [['name' => 'url', 'value' => $expectedUrl]]], 201)
+                ? MockResponse::make(['id' => 9, 'name' => 'cidarr', 'implementation' => 'Webhook', 'fields' => [['name' => 'url', 'value' => $expectedUrl]]], 201)
                 : MockResponse::make(status: 400);
         },
     ]);
 
-    $this->postJson(route('settings.arr.webhook', ['radarr', $connection]), ['cdarr_url' => 'http://cdarr:5656/'])
+    $this->postJson(route('settings.arr.webhook', ['radarr', $connection]), ['cidarr_url' => 'http://cidarr:5656/'])
         ->assertOk()
         ->assertJson([
             'successful' => true,
             'action' => 'created',
-            'message' => 'Created webhook "cdarr" in Radarr 4K.',
+            'message' => 'Created webhook "cidarr" in Radarr 4K.',
         ]);
 
-    expect($connection->fresh()?->cdarr_url)->toBe('http://cdarr:5656');
+    expect($connection->fresh()?->cidarr_url)->toBe('http://cidarr:5656');
 });
 
-test('updates an existing cdarr webhook in Sonarr and preserves its tags', function () {
+test('updates an existing cidarr webhook in Sonarr and preserves its tags', function () {
     $connection = ArrConnection::factory()->sonarr()->create(['name' => 'Sonarr', 'url' => 'http://sonarr:8989', 'api_version' => 'v3']);
     $apiKey = app(EnsureApiKey::class)->handle();
-    $expectedUrl = "http://cdarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}";
+    $expectedUrl = "http://cidarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}";
 
     Saloon::fake([
         'http://sonarr:8989/api/v3/notification' => MockResponse::make([
             [
                 'id' => 12,
-                'name' => 'cdarr',
+                'name' => 'cidarr',
                 'implementation' => 'Webhook',
                 'tags' => [5],
-                'fields' => [['name' => 'url', 'value' => "http://cdarr:5656/api/v1/webhook/{$connection->id}?apikey=oldkey"]],
+                'fields' => [['name' => 'url', 'value' => "http://cidarr:5656/api/v1/webhook/{$connection->id}?apikey=oldkey"]],
             ],
         ]),
         'http://sonarr:8989/api/v3/notification/12' => function (PendingRequest $request) use ($expectedUrl): MockResponse {
@@ -321,17 +321,17 @@ test('updates an existing cdarr webhook in Sonarr and preserves its tags', funct
                 && ($body['onEpisodeFileDeleteForUpgrade'] ?? false) === true;
 
             return $valid
-                ? MockResponse::make(['id' => 12, 'name' => 'cdarr', 'implementation' => 'Webhook', 'tags' => [5], 'fields' => [['name' => 'url', 'value' => $expectedUrl]]], 202)
+                ? MockResponse::make(['id' => 12, 'name' => 'cidarr', 'implementation' => 'Webhook', 'tags' => [5], 'fields' => [['name' => 'url', 'value' => $expectedUrl]]], 202)
                 : MockResponse::make(status: 400);
         },
     ]);
 
-    $this->postJson(route('settings.arr.webhook', ['sonarr', $connection]), ['cdarr_url' => 'http://cdarr:5656'])
+    $this->postJson(route('settings.arr.webhook', ['sonarr', $connection]), ['cidarr_url' => 'http://cidarr:5656'])
         ->assertOk()
         ->assertJson([
             'successful' => true,
             'action' => 'updated',
-            'message' => 'Updated webhook "cdarr" in Sonarr.',
+            'message' => 'Updated webhook "cidarr" in Sonarr.',
         ]);
 });
 
@@ -346,10 +346,10 @@ test('explains a failed webhook setup and hints about localhost in Docker', func
     ]);
 
     $this->postJson(route('settings.arr.webhook', ['radarr', $connection]), [
-        'cdarr_url' => 'http://localhost:5656',
+        'cidarr_url' => 'http://localhost:5656',
     ])
         ->assertOk()
         ->assertJson(['successful' => false])
         ->assertJsonPath('message', fn (string $message): bool => str_contains($message, 'Unable to send test message')
-            && str_contains($message, 'http://cdarr:5656'));
+            && str_contains($message, 'http://cidarr:5656'));
 });

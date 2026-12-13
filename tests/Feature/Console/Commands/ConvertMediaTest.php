@@ -18,11 +18,11 @@ beforeEach(function () {
 function fakeConversion(array $source, array $converted = [], ?string $ffmpegError = null): void
 {
     Process::fake([
-        "'".config()->string('cdarr.ffprobe')."'*" => Process::sequence([
+        "'".config()->string('cidarr.ffprobe')."'*" => Process::sequence([
             Process::result(output: collect($source)->toJson()),
             Process::result(output: collect($converted)->toJson()),
         ]),
-        "'".config()->string('cdarr.ffmpeg')."'*" => function (PendingProcess $process) use ($ffmpegError) {
+        "'".config()->string('cidarr.ffmpeg')."'*" => function (PendingProcess $process) use ($ffmpegError) {
             File::put(collect($process->command)->last(), pack('N', 8).'moov'.pack('N', 8).'mdat');
 
             return $ffmpegError === null
@@ -48,7 +48,7 @@ function mkvConvertedToMp4(): array
 test('converts the file, verifies it and moves it into place', function () {
     fakeConversion(probeFixture('library/h264-aac-mkv'), mkvConvertedToMp4());
 
-    $this->artisan('cdarr:convert', ['path' => $this->path])
+    $this->artisan('cidarr:convert', ['path' => $this->path])
         ->expectsOutputToContain('Converted and verified: '.Storage::path('movie.mp4'))
         ->assertSuccessful();
 
@@ -61,7 +61,7 @@ test('writes an mp4 source to a separate .converted.mp4 file by default', functi
     Storage::put('movie.mp4', 'original-mp4');
     fakeConversion(probeFixture('library/h264-aac-mkv'), mkvConvertedToMp4());
 
-    $this->artisan('cdarr:convert', ['path' => Storage::path('movie.mp4')])
+    $this->artisan('cidarr:convert', ['path' => Storage::path('movie.mp4')])
         ->expectsOutputToContain('Converted and verified: '.Storage::path('movie.converted.mp4'))
         ->assertSuccessful();
 
@@ -74,7 +74,7 @@ test('deletes the result when it does not match the plan', function () {
     data_forget($converted, 'streams.2');
     fakeConversion(probeFixture('library/h264-aac-mkv'), $converted);
 
-    $this->artisan('cdarr:convert', ['path' => $this->path])
+    $this->artisan('cidarr:convert', ['path' => $this->path])
         ->expectsOutputToContain('Expected 1 subtitle tracks, found 0.')
         ->assertFailed();
 
@@ -87,7 +87,7 @@ test('deletes the result when it still does not play everywhere', function () {
     data_set($converted, 'streams.0.codec_name', 'hevc');
     fakeConversion(probeFixture('library/h264-aac-mkv'), $converted);
 
-    $this->artisan('cdarr:convert', ['path' => $this->path])
+    $this->artisan('cidarr:convert', ['path' => $this->path])
         ->expectsOutputToContain('Still needs work:')
         ->assertFailed();
 
@@ -100,7 +100,7 @@ test('deletes the result when its length differs from the source', function () {
     data_set($converted, 'format.duration', '1230.000000');
     fakeConversion(probeFixture('library/h264-aac-mkv'), $converted);
 
-    $this->artisan('cdarr:convert', ['path' => $this->path])
+    $this->artisan('cidarr:convert', ['path' => $this->path])
         ->expectsOutputToContain('The converted file is 1,230 s long instead of 2,460 s.')
         ->assertFailed();
 
@@ -110,7 +110,7 @@ test('deletes the result when its length differs from the source', function () {
 test('reports the ffmpeg error and leaves nothing behind when ffmpeg fails', function () {
     fakeConversion(probeFixture('library/h264-aac-mkv'), ffmpegError: "Error while decoding stream #0:0\n");
 
-    $this->artisan('cdarr:convert', ['path' => $this->path])
+    $this->artisan('cidarr:convert', ['path' => $this->path])
         ->expectsOutputToContain('movie.mp4: Error while decoding stream #0:0')
         ->assertFailed();
 
@@ -121,7 +121,7 @@ test('reports the ffmpeg error and leaves nothing behind when ffmpeg fails', fun
 test('does nothing for a file that plays everywhere', function () {
     fakeConversion(probeFixture('library/h264-aac-mp4'));
 
-    $this->artisan('cdarr:convert', ['path' => $this->path])
+    $this->artisan('cidarr:convert', ['path' => $this->path])
         ->expectsOutputToContain('Plays everywhere, nothing to do.')
         ->assertSuccessful();
 
@@ -132,7 +132,7 @@ test('refuses to overwrite an existing output unless forced', function () {
     Storage::put('movie.mp4', 'existing');
     Process::fake();
 
-    $this->artisan('cdarr:convert', ['path' => $this->path])
+    $this->artisan('cidarr:convert', ['path' => $this->path])
         ->expectsOutputToContain('Use --force to overwrite it')
         ->assertFailed();
 
@@ -143,7 +143,7 @@ test('overwrites an existing output when forced', function () {
     Storage::put('movie.mp4', 'existing');
     fakeConversion(probeFixture('library/h264-aac-mkv'), mkvConvertedToMp4());
 
-    $this->artisan('cdarr:convert', ['path' => $this->path, '--force' => true])->assertSuccessful();
+    $this->artisan('cidarr:convert', ['path' => $this->path, '--force' => true])->assertSuccessful();
 
     expect(Storage::get('movie.mp4'))->not->toBe('existing');
 });
@@ -151,7 +151,7 @@ test('overwrites an existing output when forced', function () {
 test('never writes over the source, even when forced', function () {
     Process::fake();
 
-    $this->artisan('cdarr:convert', ['path' => $this->path, 'output' => $this->path, '--force' => true])
+    $this->artisan('cidarr:convert', ['path' => $this->path, 'output' => $this->path, '--force' => true])
         ->expectsOutputToContain('The output can not be the source file.')
         ->assertFailed();
 });
@@ -159,7 +159,7 @@ test('never writes over the source, even when forced', function () {
 test('rejects options that do not go together', function (array $options, string $error) {
     Process::fake();
 
-    $this->artisan('cdarr:convert', ['path' => $this->path, ...$options])
+    $this->artisan('cidarr:convert', ['path' => $this->path, ...$options])
         ->expectsOutputToContain($error)
         ->assertFailed();
 })->with([

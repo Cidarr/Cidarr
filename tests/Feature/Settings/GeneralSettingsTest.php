@@ -93,14 +93,14 @@ test('switching to external keeps the existing credentials', function () {
         ->and(AuthenticationRequired::current())->toBe(AuthenticationRequired::External);
 });
 
-test('shares instance name and uses normalized application URL as default Cdarr URL', function () {
+test('shares instance name and uses normalized application URL as default Cidarr URL', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user)
         ->from(route('settings.general.edit'))
         ->put(route('settings.general.update'), [
-            'instance_name' => 'Cdarr 4K',
-            'application_url' => 'https://cdarr.example.com/',
+            'instance_name' => 'Cidarr 4K',
+            'application_url' => 'https://cidarr.example.com/',
             'authentication_required' => 'enabled',
             'username' => $user->username,
             'log_level' => 'debug',
@@ -110,8 +110,8 @@ test('shares instance name and uses normalized application URL as default Cdarr 
     $this->actingAs($user)
         ->get(route('settings.arr.index', 'radarr'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('instanceName', 'Cdarr 4K')
-            ->where('defaultCdarrUrl', 'https://cdarr.example.com'),
+            ->where('instanceName', 'Cidarr 4K')
+            ->where('defaultCidarrUrl', 'https://cidarr.example.com'),
         );
 });
 

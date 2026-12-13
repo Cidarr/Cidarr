@@ -12,7 +12,7 @@ import type { SelectOption } from '@/types';
 
 defineOptions({
     layout: {
-        title: 'Welcome to Cdarr',
+        title: 'Welcome to Cidarr',
     },
 });
 

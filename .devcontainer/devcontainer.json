@@ -1,8 +1,8 @@
 {
-    "name": "cdarr",
+    "name": "cidarr",
     "dockerComposeFile": "compose.yaml",
-    "initializeCommand": "mkdir -p \"${localEnv:HOME}/cdarr-sandbox/media/tv\" \"${localEnv:HOME}/cdarr-sandbox/media/movies\" \"${localEnv:HOME}/cdarr-sandbox/downloads\"",
-    "service": "cdarr",
+    "initializeCommand": "mkdir -p \"${localEnv:HOME}/cidarr-sandbox/media/tv\" \"${localEnv:HOME}/cidarr-sandbox/media/movies\" \"${localEnv:HOME}/cidarr-sandbox/downloads\"",
+    "service": "cidarr",
     "workspaceFolder": "/app",
     "remoteUser": "abc",
     "updateRemoteUserUID": false,

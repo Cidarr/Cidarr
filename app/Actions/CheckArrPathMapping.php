@@ -17,7 +17,7 @@ final class CheckArrPathMapping
         $label = $connection->type->label();
 
         if (! File::isDirectory($mapping->local_path)) {
-            return ['state' => 'missing', 'reason' => "{$mapping->local_path} does not exist inside Cdarr."];
+            return ['state' => 'missing', 'reason' => "{$mapping->local_path} does not exist inside Cidarr."];
         }
 
         if ($arrHealth === null) {
@@ -25,7 +25,7 @@ final class CheckArrPathMapping
         }
 
         if ($arrHealth->rootFolders === null) {
-            return ['state' => 'unknown', 'reason' => "Cdarr can't reach {$label} to check its root folders."];
+            return ['state' => 'unknown', 'reason' => "Cidarr can't reach {$label} to check its root folders."];
         }
 
         $coveredRootFolders = $arrHealth->rootFolders
@@ -38,7 +38,7 @@ final class CheckArrPathMapping
         $brokenRootFolder = $coveredRootFolders->first(fn (array $folder): bool => ! File::isDirectory($folder['local']));
 
         if ($brokenRootFolder !== null) {
-            return ['state' => 'broken', 'reason' => "{$label} root folder {$brokenRootFolder['remote']} maps to {$brokenRootFolder['local']}, which does not exist inside Cdarr."];
+            return ['state' => 'broken', 'reason' => "{$label} root folder {$brokenRootFolder['remote']} maps to {$brokenRootFolder['local']}, which does not exist inside Cidarr."];
         }
 
         return ['state' => 'ok', 'reason' => null];

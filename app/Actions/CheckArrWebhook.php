@@ -46,15 +46,15 @@ final class CheckArrWebhook
         }
 
         if (! $existing->pointsToConnection($connection)) {
-            return new ArrWebhookStatus(ArrWebhookState::Outdated, 'The webhook URL does not point to this Cdarr connection.');
+            return new ArrWebhookStatus(ArrWebhookState::Outdated, 'The webhook URL does not point to this Cidarr connection.');
         }
 
         if (! $this->hasCurrentApiKey($existing->url, $apiKey)) {
             return new ArrWebhookStatus(ArrWebhookState::Outdated, 'The webhook API key is out of date.');
         }
 
-        if ($connection->cdarr_url !== null && ! $this->matchesCdarrUrl($existing->url, $connection->cdarr_url)) {
-            return new ArrWebhookStatus(ArrWebhookState::Outdated, 'The webhook URL does not match the saved Cdarr URL.');
+        if ($connection->cidarr_url !== null && ! $this->matchesCidarrUrl($existing->url, $connection->cidarr_url)) {
+            return new ArrWebhookStatus(ArrWebhookState::Outdated, 'The webhook URL does not match the saved Cidarr URL.');
         }
 
         // 1 = POST in Sonarr/Radarr's WebhookMethod enum
@@ -93,9 +93,9 @@ final class CheckArrWebhook
         return is_string($params['apikey'] ?? null) && hash_equals($apiKey, $params['apikey']);
     }
 
-    private function matchesCdarrUrl(?string $url, string $cdarrUrl): bool
+    private function matchesCidarrUrl(?string $url, string $cidarrUrl): bool
     {
-        return $url !== null && Str::startsWith($url, Str::rtrim($cdarrUrl, '/').'/api/v1/webhook/');
+        return $url !== null && Str::startsWith($url, Str::rtrim($cidarrUrl, '/').'/api/v1/webhook/');
     }
 
     private function reason(FatalRequestException $exception): string

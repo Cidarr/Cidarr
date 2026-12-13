@@ -15,8 +15,8 @@ final class CheckSystemTools
      */
     public function handle(): Collection
     {
-        $ffmpeg = config()->string('cdarr.ffmpeg');
-        $ffprobe = config()->string('cdarr.ffprobe');
+        $ffmpeg = config()->string('cidarr.ffmpeg');
+        $ffprobe = config()->string('cidarr.ffprobe');
 
         return collect([
             ...(is_executable($ffmpeg) ? $this->checkFfmpeg($ffmpeg) : []),
@@ -34,10 +34,10 @@ final class CheckSystemTools
             $this->checkVersion('ffmpeg', $path),
             $this->outputContains([$path, '-hide_banner', '-filters'], '/^\s*\S+\s+tonemapx\s/m')
                 ? null
-                : $this->error("ffmpeg at {$path} has no tonemapx filter, so Cdarr can't convert HDR or Dolby Vision files."),
+                : $this->error("ffmpeg at {$path} has no tonemapx filter, so Cidarr can't convert HDR or Dolby Vision files."),
             $this->outputContains([$path, '-hide_banner', '-encoders'], '/^\s*\S+\s+libx264\s/m')
                 ? null
-                : $this->error("ffmpeg at {$path} has no libx264 encoder, so Cdarr can't convert video."),
+                : $this->error("ffmpeg at {$path} has no libx264 encoder, so Cidarr can't convert video."),
         ])->filter()->values()->all();
     }
 
@@ -50,13 +50,13 @@ final class CheckSystemTools
             $this->checkVersion('ffprobe', $path),
             $this->outputContains([$path, '-hide_banner', '-h', 'long'], '/^-only_first_vframe\s/m')
                 ? null
-                : $this->error("ffprobe at {$path} has no -only_first_vframe option, so Cdarr can't read HDR10+ and interlacing details."),
+                : $this->error("ffprobe at {$path} has no -only_first_vframe option, so Cidarr can't read HDR10+ and interlacing details."),
         ])->filter()->values()->all();
     }
 
     private function checkVersion(string $tool, string $path): ?HealthCheck
     {
-        $required = config()->string('cdarr.ffmpeg_version');
+        $required = config()->string('cidarr.ffmpeg_version');
         $result = Process::run([$path, '-version']);
         $version = Str::of($result->output())->before("\n")->match('/ version (\S+)/');
 
@@ -70,8 +70,8 @@ final class CheckSystemTools
         $found = $version->isNotEmpty() ? "version {$version}" : 'an unknown version';
 
         return $this->error($isJellyfin
-            ? "Cdarr needs jellyfin-ffmpeg {$required}.x, but {$tool} at {$path} is {$found}. The Cdarr Docker image includes the right version."
-            : "{$tool} at {$path} is not jellyfin-ffmpeg ({$found}). Cdarr needs jellyfin-ffmpeg {$required}.x for HDR tonemapping and probing. The Cdarr Docker image includes it.");
+            ? "Cidarr needs jellyfin-ffmpeg {$required}.x, but {$tool} at {$path} is {$found}. The Cidarr Docker image includes the right version."
+            : "{$tool} at {$path} is not jellyfin-ffmpeg ({$found}). Cidarr needs jellyfin-ffmpeg {$required}.x for HDR tonemapping and probing. The Cidarr Docker image includes it.");
     }
 
     /**
@@ -83,7 +83,7 @@ final class CheckSystemTools
             return [];
         }
 
-        return [$this->error('findmnt (from util-linux) was not found. Cdarr needs it to tell which disk a file is on, for Disk Space and the recycle bin.')];
+        return [$this->error('findmnt (from util-linux) was not found. Cidarr needs it to tell which disk a file is on, for Disk Space and the recycle bin.')];
     }
 
     /**

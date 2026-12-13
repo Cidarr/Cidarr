@@ -17,7 +17,7 @@ test('requeues a conversion that was interrupted while converting, and removes i
         'command' => 'ffmpeg -i movie.mkv',
     ]);
 
-    $this->artisan('cdarr:recover-conversions')
+    $this->artisan('cidarr:recover-conversions')
         ->expectsOutputToContain('while it was being converted')
         ->assertSuccessful();
 
@@ -41,7 +41,7 @@ test('requeues a conversion that was interrupted while verifying', function () {
         'status' => ConversionStatus::Verifying,
     ]);
 
-    $this->artisan('cdarr:recover-conversions')
+    $this->artisan('cidarr:recover-conversions')
         ->expectsOutputToContain('while it was being verified')
         ->assertSuccessful();
 
@@ -58,7 +58,7 @@ test('cancels an interrupted conversion when cancellation was already requested'
         'cancel_requested' => true,
     ]);
 
-    $this->artisan('cdarr:recover-conversions')->assertSuccessful();
+    $this->artisan('cidarr:recover-conversions')->assertSuccessful();
 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Cancelled)
         ->and($conversion->fresh()?->finished_at?->equalTo(now()))->toBeTrue();
@@ -70,7 +70,7 @@ test('does not guess after a crash during the swap, and says which files exist',
     Storage::put('.movie.mp4.partial', 'verified');
     $conversion = Conversion::factory()->create(['path' => Storage::path('movie.mkv'), 'status' => ConversionStatus::Replacing]);
 
-    $this->artisan('cdarr:recover-conversions')->assertSuccessful();
+    $this->artisan('cidarr:recover-conversions')->assertSuccessful();
 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Failed)
         ->and($conversion->fresh()?->error)->toContain('original '.Storage::path('movie.mkv').' (missing)')
@@ -83,7 +83,7 @@ test('does not repeat the converted path when a crash happens while replacing an
     Storage::put('.movie.mp4.partial', 'verified');
     $conversion = Conversion::factory()->create(['path' => Storage::path('movie.mp4'), 'status' => ConversionStatus::Replacing]);
 
-    $this->artisan('cdarr:recover-conversions')->assertSuccessful();
+    $this->artisan('cidarr:recover-conversions')->assertSuccessful();
 
     expect($conversion->fresh()?->error)
         ->toContain('original '.Storage::path('movie.mp4').' (missing)')

@@ -15,11 +15,11 @@ Before proposing how to build a step, and before building it, check how the exis
 - **cdarr v1** (branch `master`) and **cdarr v2** (branch `origin/feature/v2`): read them with `git show <branch>:<path>` or `git grep <pattern> <branch>`.
 - **The reference projects** in `reference/` (gitignored; clone missing ones there): Sonarr, Radarr, Jellyfin and jellyfin-web, codarr, converterr, transcodarr, PlexCleaner and video_transcoding.
 
-Put what you found in the proposal: how each one handles it (names, states, tables, flows), with file paths, and what that means for cdarr. Then the owner decides with that context. Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
+Put what you found in the proposal: how each one handles it (names, states, tables, flows), with file paths, and what that means for cidarr. Then the owner decides with that context. Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
 
 ## User experience first
 
-There is no clear de facto conversion tool in the *arr ecosystem yet. The way cdarr earns that spot is by giving users the **best, smoothest, and most familiar user experience** — UI and UX matter more than internal technical cleverness.
+There is no clear de facto conversion tool in the *arr ecosystem yet. The way cidarr earns that spot is by giving users the **best, smoothest, and most familiar user experience** — UI and UX matter more than internal technical cleverness.
 
 - **Match Radarr and Sonarr wherever possible:** reuse their layouts, terminology, states, icons, modals, badges, and flows so *arr users immediately feel at home instead of having to learn a new tool.
 - **Design first-run and core flows with care:** guide users clearly, explain *why* an action or setting matters in plain language, prefill sensible defaults, automate repetitive setup steps (like registering webhooks), and make status and failure recovery obvious.

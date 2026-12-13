@@ -31,7 +31,7 @@ test('runs a scheduled task manually and lists the recorded run', function () {
 });
 
 test('run-task artisan command records scheduled runs and rejects unknown tasks', function () {
-    $this->artisan('cdarr:run-task prune_events --scheduled')
+    $this->artisan('cidarr:run-task prune_events --scheduled')
         ->assertSuccessful();
 
     $run = TaskRun::query()->sole();
@@ -40,7 +40,7 @@ test('run-task artisan command records scheduled runs and rejects unknown tasks'
         ->and($run->trigger)->toBe('scheduled')
         ->and($run->status)->toBe('completed');
 
-    $this->artisan('cdarr:run-task nope')
+    $this->artisan('cidarr:run-task nope')
         ->assertFailed();
 });
 

@@ -12,7 +12,7 @@ beforeEach(function () {
 });
 
 test('fetches releases on first visit, filters drafts, caches results, and detects newer versions', function () {
-    config(['cdarr.version' => '3.0.0']);
+    config(['cidarr.version' => '3.0.0']);
 
     Saloon::fake([
         MockResponse::make([
@@ -20,7 +20,7 @@ test('fetches releases on first visit, filters drafts, caches results, and detec
                 'tag_name' => 'v3.2.0-rc1',
                 'name' => '3.2.0-rc1',
                 'body' => 'Draft release',
-                'html_url' => 'https://github.com/wake-up-jelle/cdarr/releases/tag/v3.2.0-rc1',
+                'html_url' => 'https://github.com/Cidarr/Cidarr/releases/tag/v3.2.0-rc1',
                 'published_at' => '2026-12-07T12:00:00Z',
                 'draft' => true,
                 'prerelease' => true,
@@ -29,7 +29,7 @@ test('fetches releases on first visit, filters drafts, caches results, and detec
                 'tag_name' => 'v3.1.0',
                 'name' => 'v3.1.0',
                 'body' => "## What's Changed\n* Added System → Updates <script>alert(1)</script>",
-                'html_url' => 'https://github.com/wake-up-jelle/cdarr/releases/tag/v3.1.0',
+                'html_url' => 'https://github.com/Cidarr/Cidarr/releases/tag/v3.1.0',
                 'published_at' => '2026-12-06T12:00:00Z',
                 'draft' => false,
                 'prerelease' => false,
@@ -38,7 +38,7 @@ test('fetches releases on first visit, filters drafts, caches results, and detec
                 'tag_name' => 'v3.0.0',
                 'name' => 'v3.0.0',
                 'body' => 'Initial v3 release',
-                'html_url' => 'https://github.com/wake-up-jelle/cdarr/releases/tag/v3.0.0',
+                'html_url' => 'https://github.com/Cidarr/Cidarr/releases/tag/v3.0.0',
                 'published_at' => '2026-12-01T12:00:00Z',
                 'draft' => false,
                 'prerelease' => false,
@@ -69,7 +69,7 @@ test('fetches releases on first visit, filters drafts, caches results, and detec
 });
 
 test('reports up to date and preserves cached releases on 304 Not Modified', function () {
-    config(['cdarr.version' => '3.1.0']);
+    config(['cidarr.version' => '3.1.0']);
 
     Saloon::fake([
         MockResponse::make([
@@ -77,7 +77,7 @@ test('reports up to date and preserves cached releases on 304 Not Modified', fun
                 'tag_name' => 'v3.1.0',
                 'name' => 'v3.1.0',
                 'body' => 'Release notes',
-                'html_url' => 'https://github.com/wake-up-jelle/cdarr/releases/tag/v3.1.0',
+                'html_url' => 'https://github.com/Cidarr/Cidarr/releases/tag/v3.1.0',
                 'published_at' => '2026-12-06T12:00:00Z',
                 'draft' => false,
                 'prerelease' => false,
@@ -108,7 +108,7 @@ test('reports up to date and preserves cached releases on 304 Not Modified', fun
 });
 
 test('reports dev build cleanly even when newer releases exist', function () {
-    config(['cdarr.version' => 'dev']);
+    config(['cidarr.version' => 'dev']);
 
     Saloon::fake([
         GetReleases::class => MockResponse::make([
@@ -116,7 +116,7 @@ test('reports dev build cleanly even when newer releases exist', function () {
                 'tag_name' => 'v3.1.0',
                 'name' => 'v3.1.0',
                 'body' => 'Release notes',
-                'html_url' => 'https://github.com/wake-up-jelle/cdarr/releases/tag/v3.1.0',
+                'html_url' => 'https://github.com/Cidarr/Cidarr/releases/tag/v3.1.0',
                 'published_at' => '2026-12-06T12:00:00Z',
                 'draft' => false,
                 'prerelease' => false,

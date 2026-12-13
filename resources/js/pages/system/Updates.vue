@@ -98,8 +98,8 @@ function checkForUpdates(): void {
             />
             <div>
                 <div class="text-lg leading-7">
-                    Unable to update Cdarr directly, update the Docker container
-                    to receive
+                    Unable to update Cidarr directly, update the Docker
+                    container to receive
                     <span class="font-medium">{{ latestVersion }}</span>.
                 </div>
                 <div
@@ -123,7 +123,7 @@ function checkForUpdates(): void {
             />
             <div>
                 <div class="text-lg leading-7">
-                    The latest version of Cdarr is already installed.
+                    The latest version of Cidarr is already installed.
                 </div>
                 <div
                     v-if="checkedAt"

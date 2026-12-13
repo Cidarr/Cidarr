@@ -16,7 +16,7 @@ use Saloon\Exceptions\SaloonException;
 
 class SandboxSeeder extends Seeder
 {
-    private const string CDARR_SANDBOX_URL = 'http://cdarr:5656';
+    private const string CIDARR_SANDBOX_URL = 'http://cidarr:5656';
 
     private const array SANDBOX = [
         'sonarr' => [
@@ -39,7 +39,7 @@ class SandboxSeeder extends Seeder
     ) {}
 
     /**
-     * Connect Cdarr to the sandbox Sonarr and Radarr from .devcontainer/compose.yaml, give them their root folders, path mappings and webhooks.
+     * Connect Cidarr to the sandbox Sonarr and Radarr from .devcontainer/compose.yaml, give them their root folders, path mappings and webhooks.
      */
     public function run(): void
     {
@@ -48,7 +48,7 @@ class SandboxSeeder extends Seeder
         foreach (self::SANDBOX as $type => $sandbox) {
             $connection = ArrConnection::query()->firstOrCreate(
                 ['type' => ArrType::from($type), 'name' => ArrType::from($type)->label().' (sandbox)'],
-                ['url' => $sandbox['url'], 'cdarr_url' => self::CDARR_SANDBOX_URL, 'api_key' => $sandbox['api_key'], 'api_version' => 'v3', 'enabled' => true],
+                ['url' => $sandbox['url'], 'cidarr_url' => self::CIDARR_SANDBOX_URL, 'api_key' => $sandbox['api_key'], 'api_version' => 'v3', 'enabled' => true],
             );
 
             ArrPathMapping::query()->firstOrCreate(
@@ -82,14 +82,14 @@ class SandboxSeeder extends Seeder
 
     private function ensureWebhook(ArrConnection $connection, string $apiKey): void
     {
-        $cdarrUrl = $connection->cdarr_url ?? self::CDARR_SANDBOX_URL;
-        $webhookUrl = "{$cdarrUrl}/api/v1/webhook/{$connection->id}?apikey={$apiKey}";
+        $cidarrUrl = $connection->cidarr_url ?? self::CIDARR_SANDBOX_URL;
+        $webhookUrl = "{$cidarrUrl}/api/v1/webhook/{$connection->id}?apikey={$apiKey}";
 
         try {
-            // init-cdarr-dev-seed runs before nginx/php-fpm start, so forceSave skips the arr's live callback test
+            // init-cidarr-dev-seed runs before nginx/php-fpm start, so forceSave skips the arr's live callback test
             $this->setupArrWebhook->handle($connection, $webhookUrl, forceSave: true);
         } catch (ArrConnectionFailed $exception) {
-            $this->command?->warn("Could not register Cdarr webhook in {$connection->name}: {$exception->getMessage()}");
+            $this->command?->warn("Could not register Cidarr webhook in {$connection->name}: {$exception->getMessage()}");
         }
     }
 }

@@ -142,7 +142,7 @@ return [
 
         'options' => [
             'cluster' => 'redis',
-            'prefix' => 'cdarr-database-',
+            'prefix' => 'cidarr-database-',
             'persistent' => false,
         ],
 

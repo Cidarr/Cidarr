@@ -27,7 +27,7 @@ function runConversion(Conversion $conversion): Conversion
 
 function requireFfmpeg(): void
 {
-    if (! is_executable(config()->string('cdarr.ffmpeg')) || ! is_executable(config()->string('cdarr.ffprobe'))) {
+    if (! is_executable(config()->string('cidarr.ffmpeg')) || ! is_executable(config()->string('cidarr.ffprobe'))) {
         test()->markTestSkipped('ffmpeg is not installed');
     }
 }
@@ -50,7 +50,7 @@ test('converts a real file, replaces the original and records what it did', func
         ->and($conversion->output_path)->toBe(Storage::path('my movie.mp4'))
         ->and($conversion->recycled_path)->toBeNull()
         ->and(collect($conversion->checks)->where('passed', false)->pluck('label')->all())->toContain('Container', 'Frame rate')
-        ->and($conversion->command)->toStartWith(config()->string('cdarr.ffmpeg').' ')
+        ->and($conversion->command)->toStartWith(config()->string('cidarr.ffmpeg').' ')
         ->and($conversion->command)->toContain('libx264')
         ->and($conversion->command)->toContain(escapeshellarg($path));
     Storage::assertExists('my movie.mp4');
@@ -85,7 +85,7 @@ test('keeps the original in the recycle bin when that setting is on', function (
     $conversion = runConversion(Conversion::factory()->create(['path' => $path]));
 
     expect($conversion->recycled_path)->toEndWith('/movie.mkv')
-        ->and($conversion->recycled_path)->toContain('/.cdarr-recycle/');
+        ->and($conversion->recycled_path)->toContain('/.cidarr-recycle/');
     Storage::assertExists('movie.mp4');
 })->group('ffmpeg');
 
@@ -122,7 +122,7 @@ test('does not start converting if the queued conversion was cancelled during pr
     $probe = collect(probeFixture('library/h264-aac-mkv'))->toJson();
 
     Process::fake([
-        "'".config()->string('cdarr.ffprobe')."'*" => function () use ($conversion, $probe) {
+        "'".config()->string('cidarr.ffprobe')."'*" => function () use ($conversion, $probe) {
             $conversion->finish(ConversionStatus::Cancelled);
 
             return Process::result(output: $probe);
@@ -202,7 +202,7 @@ test('does not start converting when interrupted during probing', function () {
     $interrupted = false;
 
     Process::fake([
-        "'".config()->string('cdarr.ffprobe')."'*" => function () use (&$interrupted, $probe) {
+        "'".config()->string('cidarr.ffprobe')."'*" => function () use (&$interrupted, $probe) {
             $interrupted = true;
 
             return Process::result(output: $probe);
@@ -233,12 +233,12 @@ test('records ffmpeg output on both completed and failed conversions', function 
     $ffmpegCall = 0;
 
     Process::fake([
-        "'".config()->string('cdarr.ffprobe')."'*" => Process::sequence([
+        "'".config()->string('cidarr.ffprobe')."'*" => Process::sequence([
             Process::result(output: collect($sourceProbe)->toJson()),
             Process::result(output: collect($convertedProbe)->toJson()),
             Process::result(output: collect($sourceProbe)->toJson()),
         ]),
-        "'".config()->string('cdarr.ffmpeg')."'*" => function (PendingProcess $process) use (&$ffmpegCall) {
+        "'".config()->string('cidarr.ffmpeg')."'*" => function (PendingProcess $process) use (&$ffmpegCall) {
             $ffmpegCall++;
 
             if ($ffmpegCall === 1) {
@@ -274,11 +274,11 @@ test('refuses to replace the original if the source file changed while convertin
     data_set($convertedProbe, 'streams.2.codec_name', 'mov_text');
 
     Process::fake([
-        "'".config()->string('cdarr.ffprobe')."'*" => Process::sequence([
+        "'".config()->string('cidarr.ffprobe')."'*" => Process::sequence([
             Process::result(output: collect($sourceProbe)->toJson()),
             Process::result(output: collect($convertedProbe)->toJson()),
         ]),
-        "'".config()->string('cdarr.ffmpeg')."'*" => function (PendingProcess $process) {
+        "'".config()->string('cidarr.ffmpeg')."'*" => function (PendingProcess $process) {
             File::put(collect($process->command)->last(), pack('N', 8).'moov'.pack('N', 8).'mdat');
             Storage::put('movie.mkv', 'upgraded-1080p-file');
 

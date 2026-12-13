@@ -12,7 +12,7 @@ final readonly class HostSettings
 
     public const string APPLICATION_URL = 'application_url';
 
-    public const string DEFAULT_INSTANCE_NAME = 'Cdarr';
+    public const string DEFAULT_INSTANCE_NAME = 'Cidarr';
 
     public function __construct(
         public string $instanceName,

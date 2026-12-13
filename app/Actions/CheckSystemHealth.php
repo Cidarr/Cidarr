@@ -149,7 +149,7 @@ final readonly class CheckSystemHealth
 
         return [new HealthCheck(
             HealthCheckResult::Error,
-            "The Cdarr encoder service does not appear to be running. Queued conversions won't start until it is running.",
+            "The Cidarr encoder service does not appear to be running. Queued conversions won't start until it is running.",
             route('activity.queue', absolute: false),
         )];
     }
@@ -163,7 +163,7 @@ final readonly class CheckSystemHealth
         $settings = MediaManagementSettings::current();
         $minimumBytes = $settings->minimumFreeSpaceBytes();
 
-        $paths = collect([config('cdarr.config_folder')])
+        $paths = collect([config('cidarr.config_folder')])
             ->filter(fn (mixed $path): bool => is_string($path) && $path !== '')
             ->concat(ArrPathMapping::query()->pluck('local_path'))
             ->concat($rootFolders);
@@ -206,11 +206,11 @@ final readonly class CheckSystemHealth
     private function checkFfmpeg(): array
     {
         return collect(['ffmpeg', 'ffprobe'])
-            ->map(fn (string $tool): array => [$tool, config("cdarr.{$tool}")])
+            ->map(fn (string $tool): array => [$tool, config("cidarr.{$tool}")])
             ->reject(fn (array $tool): bool => is_string($tool[1]) && is_executable($tool[1]))
             ->map(fn (array $tool): HealthCheck => new HealthCheck(
                 HealthCheckResult::Error,
-                "{$tool[0]} was not found at {$tool[1]}. Cdarr can't check or convert files without it.",
+                "{$tool[0]} was not found at {$tool[1]}. Cidarr can't check or convert files without it.",
             ))
             ->values()
             ->all();
@@ -228,7 +228,7 @@ final readonly class CheckSystemHealth
 
         return [new HealthCheck(
             HealthCheckResult::Warning,
-            'No Sonarr or Radarr connection is enabled. Cdarr converts files when Sonarr or Radarr imports them, so add one in Settings → Sonarr or Settings → Radarr.',
+            'No Sonarr or Radarr connection is enabled. Cidarr converts files when Sonarr or Radarr imports them, so add one in Settings → Sonarr or Settings → Radarr.',
             $this->settingsLink(ArrType::Sonarr),
         )];
     }
@@ -244,7 +244,7 @@ final readonly class CheckSystemHealth
                 ->reject(fn (ArrPathMapping $mapping): bool => File::isDirectory($mapping->local_path))
                 ->map(fn (ArrPathMapping $mapping): HealthCheck => new HealthCheck(
                     HealthCheckResult::Error,
-                    "The Remote Path Mapping for {$mapping->remote_path} on {$connection->name} points to {$mapping->local_path}, but that folder does not exist inside Cdarr. Review your remote path mappings and container volume settings.",
+                    "The Remote Path Mapping for {$mapping->remote_path} on {$connection->name} points to {$mapping->local_path}, but that folder does not exist inside Cidarr. Review your remote path mappings and container volume settings.",
                     $this->settingsLink($connection->type),
                 )))
             ->values()
@@ -276,8 +276,8 @@ final readonly class CheckSystemHealth
         }
 
         $message = $missing->count() === 1
-            ? "Cdarr couldn't find {$missing->sole()->arr_path} from {$missing->sole()->arrConnection?->name}. Likely missing or incorrect remote path mapping."
-            : "Cdarr couldn't find {$missing->count()} files from Sonarr or Radarr in the last 24 hours. Likely missing or incorrect remote path mappings.";
+            ? "Cidarr couldn't find {$missing->sole()->arr_path} from {$missing->sole()->arrConnection?->name}. Likely missing or incorrect remote path mapping."
+            : "Cidarr couldn't find {$missing->count()} files from Sonarr or Radarr in the last 24 hours. Likely missing or incorrect remote path mappings.";
 
         return [new HealthCheck(
             HealthCheckResult::Warning,
@@ -324,8 +324,8 @@ final readonly class CheckSystemHealth
             return new HealthCheck(
                 HealthCheckResult::Error,
                 $local === $remote
-                    ? "{$connection->name} root folder {$remote} does not exist inside Cdarr. Likely missing remote path mapping; review your remote path mappings and container volume settings."
-                    : "{$connection->name} root folder {$remote} maps to {$local}, but that folder does not exist inside Cdarr. Review your remote path mappings and container volume settings.",
+                    ? "{$connection->name} root folder {$remote} does not exist inside Cidarr. Likely missing remote path mapping; review your remote path mappings and container volume settings."
+                    : "{$connection->name} root folder {$remote} maps to {$local}, but that folder does not exist inside Cidarr. Review your remote path mappings and container volume settings.",
                 $link,
             );
         }
@@ -333,7 +333,7 @@ final readonly class CheckSystemHealth
         if (! File::isWritable($local)) {
             return new HealthCheck(
                 HealthCheckResult::Error,
-                "Cdarr can't write to {$local} ({$connection->name} root folder), so converted files can't replace the originals. Make sure the volume isn't mounted read-only and that PUID/PGID can write to it.",
+                "Cidarr can't write to {$local} ({$connection->name} root folder), so converted files can't replace the originals. Make sure the volume isn't mounted read-only and that PUID/PGID can write to it.",
                 $link,
             );
         }
@@ -349,12 +349,12 @@ final readonly class CheckSystemHealth
             ArrWebhookState::Configured => null,
             ArrWebhookState::Missing => new HealthCheck(
                 HealthCheckResult::Warning,
-                "{$connection->name} has no Cdarr webhook, so Cdarr doesn't hear about its imports. Set it up in Settings → {$label}.",
+                "{$connection->name} has no Cidarr webhook, so Cidarr doesn't hear about its imports. Set it up in Settings → {$label}.",
                 $link,
             ),
             ArrWebhookState::Outdated => new HealthCheck(
                 HealthCheckResult::Warning,
-                "The Cdarr webhook in {$connection->name} is out of date: {$status->reason} Update it in Settings → {$label}.",
+                "The Cidarr webhook in {$connection->name} is out of date: {$status->reason} Update it in Settings → {$label}.",
                 $link,
             ),
             ArrWebhookState::Unauthorized, ArrWebhookState::Unreachable => new HealthCheck(

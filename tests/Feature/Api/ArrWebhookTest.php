@@ -105,7 +105,7 @@ test('queues single and multi-episode Sonarr downloads with the series ID', func
         ->and($conversions->every(fn (Conversion $conversion): bool => $conversion->arr_connection_id === $connection->id && $conversion->arr_entity_id === 12))->toBeTrue();
 });
 
-test('records a failed conversion in History when the downloaded file does not exist inside Cdarr', function () {
+test('records a failed conversion in History when the downloaded file does not exist inside Cidarr', function () {
     $connection = ArrConnection::factory()->create(['name' => 'Radarr 4K']);
 
     $this->postJson(route('api.v1.webhook', $connection), [

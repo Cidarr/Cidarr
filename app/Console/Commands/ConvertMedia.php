@@ -20,7 +20,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Number;
 
-#[Signature('cdarr:convert {path : The media file to convert} {output? : Where to write the converted file (default: next to the source, as .mp4)} {--force : Overwrite the output when it already exists} {--replace : Replace the original with the converted file; the original is deleted} {--recycle-bin : With --replace, keep the original in the recycle bin instead of deleting it}')]
+#[Signature('cidarr:convert {path : The media file to convert} {output? : Where to write the converted file (default: next to the source, as .mp4)} {--force : Overwrite the output when it already exists} {--replace : Replace the original with the converted file; the original is deleted} {--recycle-bin : With --replace, keep the original in the recycle bin instead of deleting it}')]
 #[Description('Convert a media file so it plays everywhere, and verify the result. The source is only changed with --replace.')]
 class ConvertMedia extends Command
 {

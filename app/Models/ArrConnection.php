@@ -18,14 +18,14 @@ use Illuminate\Support\Carbon;
  * @property ArrType $type
  * @property string $name
  * @property string $url
- * @property string|null $cdarr_url
+ * @property string|null $cidarr_url
  * @property string $api_key
  * @property string|null $api_version
  * @property bool $enabled
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['type', 'name', 'url', 'cdarr_url', 'api_key', 'api_version', 'enabled'])]
+#[Fillable(['type', 'name', 'url', 'cidarr_url', 'api_key', 'api_version', 'enabled'])]
 #[Hidden(['api_key'])]
 class ArrConnection extends Model
 {

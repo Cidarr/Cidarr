@@ -48,7 +48,7 @@ type ArrConnection = {
     url: string;
     enabled: boolean;
     apiVersion: string | null;
-    cdarrUrl: string;
+    cidarrUrl: string;
     webhookPath: string;
 };
 
@@ -83,7 +83,7 @@ type TestResult = {
         path: string;
         localPath: string;
         accessible: boolean;
-        existsInCdarr: boolean;
+        existsInCidarr: boolean;
     }[];
 };
 
@@ -96,7 +96,7 @@ const props = defineProps<{
     type: string;
     label: string;
     defaultUrl: string;
-    defaultCdarrUrl: string;
+    defaultCidarrUrl: string;
     connections: ArrConnection[];
     pathMappings: ArrPathMapping[];
     webhookStatuses?: Record<number, WebhookStatus>;
@@ -185,7 +185,7 @@ const remotePathHelpText = computed(
 );
 
 const localPathHelpText =
-    'Path that Cdarr should use to access the same directory.';
+    'Path that Cidarr should use to access the same directory.';
 
 function openMapping(mapping: ArrPathMapping | null): void {
     editingMapping.value = mapping;
@@ -256,7 +256,7 @@ const { copy: copyWebhookUrl, copied: webhookCopied } = useClipboard({
 const form = useForm({
     name: '',
     url: '',
-    cdarr_url: '',
+    cidarr_url: '',
     api_key: '',
     enabled: true,
     setup_webhook: true,
@@ -267,8 +267,8 @@ const test = useHttp<
     TestResult
 >({ url: '', api_key: '', connection_id: null });
 
-const webhookSetup = useHttp<{ cdarr_url: string }, WebhookSetupResult>({
-    cdarr_url: '',
+const webhookSetup = useHttp<{ cidarr_url: string }, WebhookSetupResult>({
+    cidarr_url: '',
 });
 
 const connectionError = computed(
@@ -281,7 +281,7 @@ const title = computed(() =>
         : `Add ${props.label}`,
 );
 
-const defaultCdarrPlaceholder = 'http://cdarr:5656';
+const defaultCidarrPlaceholder = 'http://cidarr:5656';
 
 const urlHelpText = computed(
     () =>
@@ -294,15 +294,15 @@ const apiKeyHelpText = computed(() =>
         : `Found in ${props.label} under Settings → General → Security`,
 );
 
-const cdarrUrlHelpText = computed(
+const cidarrUrlHelpText = computed(
     () =>
-        `How ${props.label} reaches Cdarr (such as ${defaultCdarrPlaceholder} in Docker).`,
+        `How ${props.label} reaches Cidarr (such as ${defaultCidarrPlaceholder} in Docker).`,
 );
 
 const addWebhookHelpText = computed(() =>
     form.enabled
-        ? `Creates the Cdarr webhook in ${props.label} with all required triggers right after saving.`
-        : `Enable this connection first so Cdarr can reach ${props.label}'s API to register the webhook.`,
+        ? `Creates the Cidarr webhook in ${props.label} with all required triggers right after saving.`
+        : `Enable this connection first so Cidarr can reach ${props.label}'s API to register the webhook.`,
 );
 
 const hasUnsavedConnectionChanges = computed(() => {
@@ -319,7 +319,7 @@ const hasUnsavedConnectionChanges = computed(() => {
 
 const fullWebhookUrl = computed(() =>
     editing.value
-        ? `${form.cdarr_url.replace(/\/+$/, '')}${editing.value.webhookPath}`
+        ? `${form.cidarr_url.replace(/\/+$/, '')}${editing.value.webhookPath}`
         : '',
 );
 
@@ -362,7 +362,7 @@ const canSetupWebhook = computed(
         editing.value !== null &&
         editing.value.enabled &&
         !hasUnsavedConnectionChanges.value &&
-        form.cdarr_url.trim() !== '' &&
+        form.cidarr_url.trim() !== '' &&
         !webhookSetup.processing,
 );
 
@@ -372,7 +372,7 @@ const editWebhookHelpText = computed(() => {
     }
 
     if (!editing.value.enabled) {
-        return `Enable and save this connection first so Cdarr can reach ${props.label}'s API, or copy the URL to add it manually.`;
+        return `Enable and save this connection first so Cidarr can reach ${props.label}'s API, or copy the URL to add it manually.`;
     }
 
     if (hasUnsavedConnectionChanges.value) {
@@ -386,7 +386,7 @@ const editWebhookHelpText = computed(() => {
     const status = editingWebhookStatus.value;
 
     if (status?.state === 'configured') {
-        return `Webhook is configured in ${props.label}. Update it if you changed Cdarr's URL or regenerated the API key.`;
+        return `Webhook is configured in ${props.label}. Update it if you changed Cidarr's URL or regenerated the API key.`;
     }
 
     if (status?.state === 'outdated') {
@@ -394,7 +394,7 @@ const editWebhookHelpText = computed(() => {
     }
 
     if (status?.state === 'unreachable' || status?.state === 'unauthorized') {
-        return `Fix the connection above so Cdarr can check or set up the webhook, or copy the URL to add it manually.`;
+        return `Fix the connection above so Cidarr can check or set up the webhook, or copy the URL to add it manually.`;
     }
 
     return `Not set up yet. Click Set up in ${props.label} to register the webhook with all required triggers automatically.`;
@@ -416,7 +416,7 @@ function open(connection: ArrConnection | null): void {
     form.defaults({
         name: connection?.name ?? props.label,
         url: connection?.url ?? props.defaultUrl,
-        cdarr_url: connection?.cdarrUrl ?? props.defaultCdarrUrl,
+        cidarr_url: connection?.cidarrUrl ?? props.defaultCidarrUrl,
         api_key: '',
         enabled: connection?.enabled ?? true,
         setup_webhook: true,
@@ -435,7 +435,7 @@ function setupWebhook(): void {
     }
 
     webhookResult.value = null;
-    webhookSetup.cdarr_url = form.cdarr_url;
+    webhookSetup.cidarr_url = form.cidarr_url;
     webhookSetup
         .post(
             SetupArrWebhookController.url({
@@ -449,7 +449,7 @@ function setupWebhook(): void {
                     if (result.successful && editing.value) {
                         editing.value = {
                             ...editing.value,
-                            cdarrUrl: form.cdarr_url.replace(/\/+$/, ''),
+                            cidarrUrl: form.cidarr_url.replace(/\/+$/, ''),
                         };
                         router.reload({
                             only: [
@@ -469,13 +469,13 @@ function setupWebhook(): void {
                 onHttpException: (response: { status: number }) => {
                     webhookResult.value = {
                         successful: false,
-                        message: `Could not set up webhook: Cdarr answered with HTTP ${response.status}.`,
+                        message: `Could not set up webhook: Cidarr answered with HTTP ${response.status}.`,
                     };
                 },
                 onNetworkError: (error: Error) => {
                     webhookResult.value = {
                         successful: false,
-                        message: `Could not reach Cdarr: ${error.message}`,
+                        message: `Could not reach Cidarr: ${error.message}`,
                     };
                 },
             },
@@ -497,11 +497,11 @@ function runTest(): void {
         },
         onHttpException: (response: { status: number }) => {
             testFailed(
-                `The test could not run: Cdarr answered with HTTP ${response.status}.`,
+                `The test could not run: Cidarr answered with HTTP ${response.status}.`,
             );
         },
         onNetworkError: (error: Error) => {
-            testFailed(`The test could not reach Cdarr: ${error.message}`);
+            testFailed(`The test could not reach Cidarr: ${error.message}`);
         },
     }).catch(() => undefined);
 }
@@ -562,7 +562,7 @@ function destroy(): void {
     <PageContentBody>
         <FieldSet :legend="label">
             <p class="mb-4 text-sm text-muted-foreground">
-                Connect {{ label }} so Cdarr can automatically convert new
+                Connect {{ label }} so Cidarr can automatically convert new
                 imports and upgrades, trigger rescans after replacing files, and
                 sync your library.
             </p>
@@ -682,7 +682,7 @@ function destroy(): void {
                 <FontAwesomeIcon :icon="faCircleInfo" class="text-info" />
                 <AlertDescription class="inline">
                     Remote Path Mappings are very rarely required; if
-                    {{ label }} and Cdarr are on the same system, it is better
+                    {{ label }} and Cidarr are on the same system, it is better
                     to match your paths. For more information see the
                     <a
                         :href="remotePathMappingWikiUrl"
@@ -806,7 +806,7 @@ function destroy(): void {
             <DialogHeader>
                 <DialogTitle>{{ title }}</DialogTitle>
                 <DialogDescription class="sr-only">
-                    How Cdarr connects to {{ label }}
+                    How Cidarr connects to {{ label }}
                 </DialogDescription>
             </DialogHeader>
 
@@ -814,7 +814,7 @@ function destroy(): void {
                 <div class="mb-4 border-b border-border/60 pb-2">
                     <h3 class="text-base font-normal">Connection</h3>
                     <p class="text-xs text-muted-foreground">
-                        Lets Cdarr trigger rescans in {{ label }} after
+                        Lets Cidarr trigger rescans in {{ label }} after
                         converting and sync your library.
                     </p>
                 </div>
@@ -882,24 +882,24 @@ function destroy(): void {
                 <div class="mt-6 mb-4 border-b border-border/60 pb-2">
                     <h3 class="text-base font-normal">Automatic conversions</h3>
                     <p class="text-xs text-muted-foreground">
-                        Required so {{ label }} notifies Cdarr when files are
+                        Required so {{ label }} notifies Cidarr when files are
                         imported, upgraded, renamed or deleted.
                     </p>
                 </div>
 
                 <FormGroup
-                    label="Cdarr URL"
-                    for="cdarr_url"
-                    :help-text="cdarrUrlHelpText"
-                    :error="form.errors.cdarr_url"
+                    label="Cidarr URL"
+                    for="cidarr_url"
+                    :help-text="cidarrUrlHelpText"
+                    :error="form.errors.cidarr_url"
                 >
                     <Input
-                        id="cdarr_url"
-                        v-model="form.cdarr_url"
+                        id="cidarr_url"
+                        v-model="form.cidarr_url"
                         type="url"
-                        :placeholder="defaultCdarrPlaceholder"
-                        :aria-invalid="Boolean(form.errors.cdarr_url)"
-                        data-test="arr-cdarr-url"
+                        :placeholder="defaultCidarrPlaceholder"
+                        :aria-invalid="Boolean(form.errors.cidarr_url)"
+                        data-test="arr-cidarr-url"
                     />
                 </FormGroup>
 
@@ -956,7 +956,7 @@ function destroy(): void {
                             type="button"
                             variant="ghost"
                             size="sm"
-                            :disabled="form.cdarr_url.trim() === ''"
+                            :disabled="form.cidarr_url.trim() === ''"
                             data-test="copy-arr-webhook-url"
                             @click="copyWebhookUrl(fullWebhookUrl)"
                         >
@@ -1007,13 +1007,13 @@ function destroy(): void {
                             >
                                 <FontAwesomeIcon
                                     :icon="
-                                        folder.existsInCdarr
+                                        folder.existsInCidarr
                                             ? faCircleCheck
                                             : faCircleExclamation
                                     "
                                     class="mt-0.5 shrink-0"
                                     :class="
-                                        folder.existsInCdarr
+                                        folder.existsInCidarr
                                             ? 'text-success'
                                             : 'text-warning'
                                     "
@@ -1027,10 +1027,10 @@ function destroy(): void {
                                     </template>
                                 </span>
                                 <span
-                                    v-if="!folder.existsInCdarr"
+                                    v-if="!folder.existsInCidarr"
                                     class="text-warning"
                                 >
-                                    (not found in Cdarr — add a Remote Path
+                                    (not found in Cidarr — add a Remote Path
                                     Mapping if mounted elsewhere)
                                 </span>
                             </li>
@@ -1088,7 +1088,7 @@ function destroy(): void {
             <DialogHeader>
                 <DialogTitle>{{ mappingModalTitle }}</DialogTitle>
                 <DialogDescription class="sr-only">
-                    Map a folder path reported by {{ label }} to the path Cdarr
+                    Map a folder path reported by {{ label }} to the path Cidarr
                     sees on disk
                 </DialogDescription>
             </DialogHeader>

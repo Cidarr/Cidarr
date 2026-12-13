@@ -18,7 +18,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
-#[Signature('cdarr:encoder {--once : Process the current slot and exit}')]
+#[Signature('cidarr:encoder {--once : Process the current slot and exit}')]
 #[Description('Supervise queued media conversions, running child processes one at a time')]
 class RunEncoder extends Command
 {
@@ -109,7 +109,7 @@ class RunEncoder extends Command
                     'process' => Process::timeout(self::TIMEOUT_SECONDS)->start([
                         PHP_BINARY,
                         base_path('artisan'),
-                        'cdarr:process-conversion',
+                        'cidarr:process-conversion',
                         (string) $conversion->id,
                     ]),
                 ];

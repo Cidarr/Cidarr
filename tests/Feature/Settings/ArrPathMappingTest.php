@@ -50,7 +50,7 @@ test('validates local path existence, non-root, per-connection uniqueness, and t
     $this->post(route('settings.arr.path-mappings.store', 'radarr'), [
         'arr_connection_id' => $radarr1->id,
         'remote_path' => '/movies',
-        'local_path' => '/does/not/exist/in/cdarr',
+        'local_path' => '/does/not/exist/in/cidarr',
     ])->assertSessionHasErrors('local_path');
 
     $this->post(route('settings.arr.path-mappings.store', 'radarr'), [
@@ -109,7 +109,7 @@ test('does not touch path mappings through the page of the other arr', function 
     expect(ArrPathMapping::query()->count())->toBe(1);
 });
 
-test('connection test checks whether mapped root folders exist inside cdarr', function () {
+test('connection test checks whether mapped root folders exist inside cidarr', function () {
     Storage::fake();
     Storage::makeDirectory('movies');
     $localMovies = Storage::path('movies');
@@ -138,8 +138,8 @@ test('connection test checks whether mapped root folders exist inside cdarr', fu
         ->assertJson([
             'successful' => true,
             'rootFolders' => [
-                ['path' => '/movies', 'localPath' => $localMovies, 'accessible' => true, 'existsInCdarr' => true],
-                ['path' => '/unmapped', 'localPath' => '/unmapped', 'accessible' => true, 'existsInCdarr' => false],
+                ['path' => '/movies', 'localPath' => $localMovies, 'accessible' => true, 'existsInCidarr' => true],
+                ['path' => '/unmapped', 'localPath' => '/unmapped', 'accessible' => true, 'existsInCidarr' => false],
             ],
         ]);
 });
@@ -174,7 +174,7 @@ test('reports whether each mapping actually works for the arr root folders', fun
                 ->where("pathMappingStatuses.{$working->id}", ['state' => 'ok', 'reason' => null])
                 ->where("pathMappingStatuses.{$broken->id}", [
                     'state' => 'broken',
-                    'reason' => 'Sonarr root folder /anime/shows maps to '.Storage::path('data/spare/shows').', which does not exist inside Cdarr.',
+                    'reason' => 'Sonarr root folder /anime/shows maps to '.Storage::path('data/spare/shows').', which does not exist inside Cidarr.',
                 ])
                 ->where("pathMappingStatuses.{$unused->id}", ['state' => 'unused', 'reason' => 'No Sonarr root folder is inside /music.'])
                 ->where("pathMappingStatuses.{$offline->id}", ['state' => 'ok', 'reason' => null]),
@@ -198,8 +198,8 @@ test('reports a mapping whose local folder is gone, or whose arr can not be reac
     $this->get(route('settings.arr.index', 'sonarr'))
         ->assertInertia(fn (Assert $page) => $page
             ->loadDeferredProps(fn (Assert $reload) => $reload
-                ->where("pathMappingStatuses.{$gone->id}", ['state' => 'missing', 'reason' => '/nowhere/films does not exist inside Cdarr.'])
-                ->where("pathMappingStatuses.{$unknown->id}", ['state' => 'unknown', 'reason' => "Cdarr can't reach Sonarr to check its root folders."]),
+                ->where("pathMappingStatuses.{$gone->id}", ['state' => 'missing', 'reason' => '/nowhere/films does not exist inside Cidarr.'])
+                ->where("pathMappingStatuses.{$unknown->id}", ['state' => 'unknown', 'reason' => "Cidarr can't reach Sonarr to check its root folders."]),
             ),
         );
 });
@@ -208,7 +208,7 @@ test('loading the settings page re-checks its connections so the sidebar badge c
     Storage::fake();
     Storage::makeDirectory('data/tv');
     $localTv = Storage::path('data/tv');
-    config(['cdarr.ffmpeg' => PHP_BINARY, 'cdarr.ffprobe' => PHP_BINARY, 'cdarr.ffmpeg_version' => '7.1']);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.ffmpeg_version' => '7.1']);
 
     $sonarr = ArrConnection::factory()->sonarr()->create(['name' => 'Sonarr']);
     $mapping = ArrPathMapping::factory()->create(['arr_connection_id' => $sonarr->id, 'remote_path' => '/series', 'local_path' => $localTv]);

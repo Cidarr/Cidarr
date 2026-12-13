@@ -8,7 +8,7 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('cdarr:check-health')]
+#[Signature('cidarr:check-health')]
 #[Description('Run the health checks shown on System → Status and cache the Sonarr/Radarr results for the sidebar badge')]
 class CheckHealth extends Command
 {

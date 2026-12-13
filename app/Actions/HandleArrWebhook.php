@@ -76,8 +76,8 @@ final readonly class HandleArrWebhook
     private function recordMissingFile(ArrConnection $connection, ArrWebhookEvent $event, string $remotePath, string $path): void
     {
         $error = $path === $remotePath
-            ? "{$connection->name} reported {$remotePath}, but that path does not exist or is not accessible by Cdarr. If {$connection->name} sees your media at a different path than Cdarr, add a Remote Path Mapping in Settings → {$connection->type->label()}. Otherwise ensure the path exists and the user running Cdarr can access it."
-            : "{$connection->name} reported {$remotePath}, which your Remote Path Mappings turn into {$path}, but that path does not exist or is not accessible by Cdarr. Check the Remote Path Mappings in Settings → {$connection->type->label()} and Cdarr's volume settings.";
+            ? "{$connection->name} reported {$remotePath}, but that path does not exist or is not accessible by Cidarr. If {$connection->name} sees your media at a different path than Cidarr, add a Remote Path Mapping in Settings → {$connection->type->label()}. Otherwise ensure the path exists and the user running Cidarr can access it."
+            : "{$connection->name} reported {$remotePath}, which your Remote Path Mappings turn into {$path}, but that path does not exist or is not accessible by Cidarr. Check the Remote Path Mappings in Settings → {$connection->type->label()} and Cidarr's volume settings.";
 
         Log::warning($error, [
             'connection' => $connection->name,

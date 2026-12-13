@@ -16,7 +16,7 @@ final readonly class ListBackups
 
     public function directory(?BackupType $type = null): string
     {
-        $base = Str::rtrim((string) config('cdarr.config_folder'), '/').'/backups';
+        $base = Str::rtrim((string) config('cidarr.config_folder'), '/').'/backups';
 
         return $type !== null ? $base.'/'.$type->value : $base;
     }

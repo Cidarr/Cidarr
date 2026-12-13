@@ -74,7 +74,7 @@ return [
 
         'daily' => [
             'driver' => 'daily',
-            'path' => '/config/log/cdarr.log',
+            'path' => '/config/log/cidarr.log',
             'level' => 'debug',
             'max_files' => 14,
             'replace_placeholders' => true,
@@ -91,7 +91,7 @@ return [
         'slack' => [
             'driver' => 'slack',
             'url' => null,
-            'username' => 'cdarr',
+            'username' => 'cidarr',
             'emoji' => ':boom:',
             'level' => 'critical',
             'replace_placeholders' => true,

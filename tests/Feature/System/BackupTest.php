@@ -17,7 +17,7 @@ beforeEach(function () {
     Storage::fake();
     Storage::makeDirectory('config');
     Storage::put('config/app.key', 'base64:'.base64_encode(str_repeat('k', 32)));
-    config(['cdarr.config_folder' => Storage::path('config')]);
+    config(['cidarr.config_folder' => Storage::path('config')]);
 });
 
 test('creates a manual backup containing database.sqlite and app.key, lists it, downloads it, and deletes it', function () {
@@ -74,17 +74,17 @@ test('scheduled backup respects interval and prunes expired scheduled backups wh
     $manual = app(CreateBackup::class)->handle(BackupType::Manual);
     touch(Storage::path("config/backups/manual/{$manual->filename}"), now()->subDays(60)->timestamp);
 
-    Storage::put('config/backups/scheduled/cdarr_backup_v3.0.0_2026.01.01_00.00.00.zip', 'expired');
-    touch(Storage::path('config/backups/scheduled/cdarr_backup_v3.0.0_2026.01.01_00.00.00.zip'), now()->subDays(20)->timestamp);
+    Storage::put('config/backups/scheduled/cidarr_backup_v3.0.0_2026.01.01_00.00.00.zip', 'expired');
+    touch(Storage::path('config/backups/scheduled/cidarr_backup_v3.0.0_2026.01.01_00.00.00.zip'), now()->subDays(20)->timestamp);
 
-    $this->artisan('cdarr:run-task backup --scheduled')->assertSuccessful();
+    $this->artisan('cidarr:run-task backup --scheduled')->assertSuccessful();
 
     expect(TaskRun::query()->sole()->task)->toBe(ScheduledTask::Backup)
         ->and(Storage::files('config/backups/scheduled'))->toHaveCount(1)
-        ->and(Storage::exists('config/backups/scheduled/cdarr_backup_v3.0.0_2026.01.01_00.00.00.zip'))->toBeFalse()
+        ->and(Storage::exists('config/backups/scheduled/cidarr_backup_v3.0.0_2026.01.01_00.00.00.zip'))->toBeFalse()
         ->and(Storage::exists("config/backups/manual/{$manual->filename}"))->toBeTrue();
 
-    $this->artisan('cdarr:backup --scheduled')
+    $this->artisan('cidarr:backup --scheduled')
         ->expectsOutput('Scheduled backup is not due yet.')
         ->assertSuccessful();
 

@@ -10,8 +10,8 @@ use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
-#[Signature('cdarr:arr-test')]
-#[Description('Test every Sonarr and Radarr connection and show what cdarr sees')]
+#[Signature('cidarr:arr-test')]
+#[Description('Test every Sonarr and Radarr connection and show what cidarr sees')]
 class TestArrConnections extends Command
 {
     public function handle(TestArrConnection $testArrConnection): int

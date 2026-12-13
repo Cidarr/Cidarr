@@ -85,7 +85,7 @@ const form = useForm({
 });
 
 const regeneratingApiKey = ref(false);
-const applicationUrlPlaceholder = 'https://cdarr.example.com';
+const applicationUrlPlaceholder = 'https://cidarr.example.com';
 
 const { copy, copied } = useClipboard({ legacy: true });
 const { showAdvancedSettings } = useAdvancedSettings();
@@ -163,7 +163,7 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Instance Name"
                         for="instance_name"
-                        help-text="Shown in the browser tab title to help tell multiple Cdarr instances apart."
+                        help-text="Shown in the browser tab title to help tell multiple Cidarr instances apart."
                         :error="form.errors.instance_name"
                         is-advanced
                     >
@@ -179,7 +179,7 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Application URL"
                         for="application_url"
-                        help-text="Optional URL used to reach Cdarr (e.g. from Sonarr or Radarr). Prefilled as the default Cdarr URL when adding connections."
+                        help-text="Optional URL used to reach Cidarr (e.g. from Sonarr or Radarr). Prefilled as the default Cidarr URL when adding connections."
                         :error="form.errors.application_url"
                         is-advanced
                     >
@@ -199,7 +199,7 @@ function regenerateApiKey(): void {
                 <FormGroup
                     label="Authentication Required"
                     for="authentication_required"
-                    help-text="When Cdarr asks people to log in"
+                    help-text="When Cidarr asks people to log in"
                     :error="form.errors.authentication_required"
                 >
                     <AuthenticationRequiredSelect
@@ -336,7 +336,7 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Trusted Networks"
                         for="trusted_networks"
-                        help-text="Comma-separated list of reverse proxy IP addresses or CIDR ranges (e.g. 172.17.0.1, 10.0.0.0/8) whose X-Forwarded headers Cdarr should trust."
+                        help-text="Comma-separated list of reverse proxy IP addresses or CIDR ranges (e.g. 172.17.0.1, 10.0.0.0/8) whose X-Forwarded headers Cidarr should trust."
                         :error="form.errors.trusted_networks"
                         is-advanced
                     >
@@ -498,7 +498,7 @@ function regenerateApiKey(): void {
                 <FormGroup
                     label="Log Level"
                     for="log_level"
-                    help-text="Controls how much detail Cdarr writes to /config/log and container output."
+                    help-text="Controls how much detail Cidarr writes to /config/log and container output."
                     :error="form.errors.log_level"
                 >
                     <Select v-model="form.log_level">
@@ -555,7 +555,7 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Interval"
                         for="backup_interval_days"
-                        help-text="How often Cdarr creates an automatic backup in /config/backups/scheduled."
+                        help-text="How often Cidarr creates an automatic backup in /config/backups/scheduled."
                         :error="form.errors.backup_interval_days"
                         is-advanced
                     >

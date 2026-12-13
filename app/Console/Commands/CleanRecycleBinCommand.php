@@ -8,9 +8,9 @@ use Illuminate\Support\Facades\Log;
 
 class CleanRecycleBinCommand extends Command
 {
-    protected $signature = 'cdarr:clean-recycle-bin';
+    protected $signature = 'cidarr:clean-recycle-bin';
 
-    protected $description = 'Delete expired original files from Cdarr recycle bins';
+    protected $description = 'Delete expired original files from Cidarr recycle bins';
 
     public function handle(CleanRecycleBin $cleanRecycleBin): int
     {

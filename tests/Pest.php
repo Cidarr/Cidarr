@@ -91,7 +91,7 @@ function generateClip(string $name, string ...$options): string
     $path = Storage::path($name);
 
     Process::run([
-        config()->string('cdarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
         '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25',
         '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
         '-t', '1', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac',

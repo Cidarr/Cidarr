@@ -62,7 +62,7 @@ class ArrPathMappingRequest extends FormRequest
                     }
 
                     if (! File::isDirectory($value)) {
-                        $fail("Folder \"{$value}\" does not exist inside Cdarr. Check your Docker volume mounts.");
+                        $fail("Folder \"{$value}\" does not exist inside Cidarr. Check your Docker volume mounts.");
                     }
                 },
             ],

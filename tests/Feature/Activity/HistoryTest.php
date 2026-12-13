@@ -206,14 +206,14 @@ test('restores the original file from the recycle bin and deletes the converted 
     ]);
 
     Storage::put('movies/Arrival.mp4', 'converted');
-    Storage::put('.cdarr-recycle/2026-12-07/movies/Arrival.mkv', 'original-mkv');
+    Storage::put('.cidarr-recycle/2026-12-07/movies/Arrival.mkv', 'original-mkv');
 
     $conversion = Conversion::factory()->create([
         'arr_connection_id' => $radarr->id,
         'arr_entity_id' => 42,
         'path' => Storage::path('movies/Arrival.mkv'),
         'output_path' => Storage::path('movies/Arrival.mp4'),
-        'recycled_path' => Storage::path('.cdarr-recycle/2026-12-07/movies/Arrival.mkv'),
+        'recycled_path' => Storage::path('.cidarr-recycle/2026-12-07/movies/Arrival.mkv'),
         'status' => ConversionStatus::Done,
         'finished_at' => now(),
     ]);
@@ -231,7 +231,7 @@ test('restores the original file from the recycle bin and deletes the converted 
     expect($conversion->fresh()?->recycled_path)->toBeNull()
         ->and(Storage::get('movies/Arrival.mkv'))->toBe('original-mkv');
     Storage::assertMissing('movies/Arrival.mp4');
-    Storage::assertMissing('.cdarr-recycle');
+    Storage::assertMissing('.cidarr-recycle');
 });
 
 test('restores a same-extension mp4 conversion in place', function () {
@@ -239,12 +239,12 @@ test('restores a same-extension mp4 conversion in place', function () {
     fakeMountPoints(Storage::path(''));
 
     Storage::put('movies/Dune.mp4', 'converted-mp4');
-    Storage::put('.cdarr-recycle/2026-12-07/movies/Dune.mp4', 'original-mp4');
+    Storage::put('.cidarr-recycle/2026-12-07/movies/Dune.mp4', 'original-mp4');
 
     $conversion = Conversion::factory()->create([
         'path' => Storage::path('movies/Dune.mp4'),
         'output_path' => Storage::path('movies/Dune.mp4'),
-        'recycled_path' => Storage::path('.cdarr-recycle/2026-12-07/movies/Dune.mp4'),
+        'recycled_path' => Storage::path('.cidarr-recycle/2026-12-07/movies/Dune.mp4'),
         'status' => ConversionStatus::Done,
         'finished_at' => now(),
     ]);
@@ -267,7 +267,7 @@ test('reports an error when the recycled backup is missing', function () {
     $conversion = Conversion::factory()->create([
         'path' => Storage::path('movies/Missing.mkv'),
         'output_path' => Storage::path('movies/Missing.mp4'),
-        'recycled_path' => Storage::path('.cdarr-recycle/2026-12-07/movies/Missing.mkv'),
+        'recycled_path' => Storage::path('.cidarr-recycle/2026-12-07/movies/Missing.mkv'),
         'status' => ConversionStatus::Done,
         'finished_at' => now(),
     ]);

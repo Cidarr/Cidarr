@@ -7,7 +7,7 @@ use Illuminate\Console\Command;
 
 class PruneSystemEventsCommand extends Command
 {
-    protected $signature = 'cdarr:prune-events';
+    protected $signature = 'cidarr:prune-events';
 
     protected $description = 'Prune old application events from the database';
 

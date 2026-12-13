@@ -7,9 +7,9 @@ use Illuminate\Console\Command;
 
 class CheckForUpdatesCommand extends Command
 {
-    protected $signature = 'cdarr:check-updates';
+    protected $signature = 'cidarr:check-updates';
 
-    protected $description = 'Check GitHub Releases for newer versions of Cdarr';
+    protected $description = 'Check GitHub Releases for newer versions of Cidarr';
 
     public function handle(CheckForUpdates $checkForUpdates): int
     {

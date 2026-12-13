@@ -1,7 +1,7 @@
-name: cdarr-dev
+name: cidarr-dev
 
 services:
-    cdarr:
+    cidarr:
         build:
             context: ..
             target: dev
@@ -16,12 +16,11 @@ services:
             TZ: ${TZ:-Etc/UTC}
         volumes:
             - ..:/app
-            - /data:/data:ro
-            - ${HOME}/cdarr-sandbox:/sandbox
-            - cdarr-vendor:/app/vendor
-            - cdarr-node-modules:/app/node_modules
-            - cdarr-config:/config
-            - cdarr-home:/home/abc
+            - ${HOME}/cidarr-sandbox:/sandbox
+            - cidarr-vendor:/app/vendor
+            - cidarr-node-modules:/app/node_modules
+            - cidarr-config:/config
+            - cidarr-home:/home/abc
         ports:
             - 127.0.0.1:5656:5656
             - 127.0.0.1:5173:5173
@@ -38,8 +37,8 @@ services:
             SONARR__AUTH__METHOD: External
         volumes:
             - sonarr-config:/config
-            - ${HOME}/cdarr-sandbox/media/tv:/tv
-            - ${HOME}/cdarr-sandbox/downloads:/downloads
+            - ${HOME}/cidarr-sandbox/media/tv:/tv
+            - ${HOME}/cidarr-sandbox/downloads:/downloads
         ports:
             - 127.0.0.1:18989:8989
         healthcheck:
@@ -59,8 +58,8 @@ services:
             RADARR__AUTH__METHOD: External
         volumes:
             - radarr-config:/config
-            - ${HOME}/cdarr-sandbox/media/movies:/movies
-            - ${HOME}/cdarr-sandbox/downloads:/downloads
+            - ${HOME}/cidarr-sandbox/media/movies:/movies
+            - ${HOME}/cidarr-sandbox/downloads:/downloads
         ports:
             - 127.0.0.1:17878:7878
         healthcheck:
@@ -71,9 +70,9 @@ services:
             com.centurylinklabs.watchtower.enable: 'false'
 
 volumes:
-    cdarr-vendor:
-    cdarr-node-modules:
-    cdarr-config:
-    cdarr-home:
+    cidarr-vendor:
+    cidarr-node-modules:
+    cidarr-config:
+    cidarr-home:
     sonarr-config:
     radarr-config:

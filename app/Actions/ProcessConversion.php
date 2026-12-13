@@ -223,7 +223,7 @@ final readonly class ProcessConversion
 
     private function formatCommand(FfmpegCommand $command): string
     {
-        return collect([config()->string('cdarr.ffmpeg'), ...$command->arguments])
+        return collect([config()->string('cidarr.ffmpeg'), ...$command->arguments])
             ->map(fn (string $argument): string => Str::isMatch('/[\s"\'\\\\]/', $argument) ? escapeshellarg($argument) : $argument)
             ->join(' ');
     }

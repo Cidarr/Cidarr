@@ -9,7 +9,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 
-#[Signature('cdarr:reset-auth {--force : Skip the confirmation prompt}')]
+#[Signature('cidarr:reset-auth {--force : Skip the confirmation prompt}')]
 #[Description('Remove the user and the authentication setting so the next visit opens first-run setup again')]
 class ResetAuthentication extends Command
 {
@@ -25,7 +25,7 @@ class ResetAuthentication extends Command
             DB::table('sessions')->delete();
         });
 
-        $this->components->info('Authentication reset. Open cdarr in a browser to run first-run setup again.');
+        $this->components->info('Authentication reset. Open cidarr in a browser to run first-run setup again.');
 
         return self::SUCCESS;
     }

@@ -21,7 +21,7 @@ final readonly class RestoreBackup
             throw new RuntimeException('Backup file not found.');
         }
 
-        $tempDir = sys_get_temp_dir().'/cdarr-restore-'.Str::uuid();
+        $tempDir = sys_get_temp_dir().'/cidarr-restore-'.Str::uuid();
         File::ensureDirectoryExists($tempDir);
 
         try {
@@ -33,7 +33,7 @@ final readonly class RestoreBackup
 
             $this->applyRestore($stagedDb, $rollbackDb, $appKey);
 
-            Log::info('Restored Cdarr backup.');
+            Log::info('Restored Cidarr backup.');
         } finally {
             File::deleteDirectory($tempDir);
         }
@@ -91,7 +91,7 @@ final readonly class RestoreBackup
 
     private function applyRestore(string $stagedDb, string $rollbackDb, string $appKey): void
     {
-        $configFolder = Str::rtrim((string) config('cdarr.config_folder'), '/');
+        $configFolder = Str::rtrim((string) config('cidarr.config_folder'), '/');
         File::ensureDirectoryExists($configFolder);
 
         $targetDb = $this->targetDatabasePath($configFolder);
@@ -188,7 +188,7 @@ final readonly class RestoreBackup
             config(['app.key' => $previousConfigKey]);
             $this->disconnectFileDatabase();
         } catch (Throwable $rollbackException) {
-            Log::error('Failed to roll back Cdarr backup restore.', [
+            Log::error('Failed to roll back Cidarr backup restore.', [
                 'error' => $rollbackException->getMessage(),
             ]);
         }

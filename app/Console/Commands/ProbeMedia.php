@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 
-#[Signature('cdarr:probe {path : The media file to analyse}')]
+#[Signature('cidarr:probe {path : The media file to analyse}')]
 #[Description('Analyse a media file and show its container and tracks')]
 class ProbeMedia extends Command
 {

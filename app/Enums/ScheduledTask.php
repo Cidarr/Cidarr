@@ -27,11 +27,11 @@ enum ScheduledTask: string
     public function command(): string
     {
         return match ($this) {
-            self::CheckHealth => 'cdarr:check-health',
-            self::CheckUpdates => 'cdarr:check-updates',
-            self::Backup => 'cdarr:backup --scheduled',
-            self::CleanRecycleBin => 'cdarr:clean-recycle-bin',
-            self::PruneEvents => 'cdarr:prune-events',
+            self::CheckHealth => 'cidarr:check-health',
+            self::CheckUpdates => 'cidarr:check-updates',
+            self::Backup => 'cidarr:backup --scheduled',
+            self::CleanRecycleBin => 'cidarr:clean-recycle-bin',
+            self::PruneEvents => 'cidarr:prune-events',
         };
     }
 

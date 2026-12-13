@@ -112,7 +112,7 @@ return [
 
     'from' => [
         'address' => 'hello@example.com',
-        'name' => 'cdarr',
+        'name' => 'cidarr',
     ],
 
 ];

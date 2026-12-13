@@ -77,7 +77,7 @@ return [
             'encryption_key' => null,
             'claims' => [
                 'iss' => null,
-                'client_id' => 'cdarr',
+                'client_id' => 'cidarr',
             ],
             'cookie_name' => null,
             'subscribe_expiration' => 5,

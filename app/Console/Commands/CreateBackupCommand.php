@@ -8,9 +8,9 @@ use Illuminate\Console\Command;
 
 class CreateBackupCommand extends Command
 {
-    protected $signature = 'cdarr:backup {--scheduled : Create a scheduled backup if due}';
+    protected $signature = 'cidarr:backup {--scheduled : Create a scheduled backup if due}';
 
-    protected $description = 'Create a backup archive of Cdarr database and application key';
+    protected $description = 'Create a backup archive of Cidarr database and application key';
 
     public function handle(CreateBackup $createBackup): int
     {

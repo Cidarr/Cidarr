@@ -18,8 +18,8 @@ beforeEach(function () {
 test('moves the original to the recycle bin on its mount and puts the conversion in its place', function () {
     $recycled = app(ReplaceOriginal::class)->handle($this->original, $this->converted, useRecycleBin: true);
 
-    expect($recycled)->toBe(Storage::path('data/.cdarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv'))
-        ->and(Storage::get('data/.cdarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv'))->toBe('original')
+    expect($recycled)->toBe(Storage::path('data/.cidarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv'))
+        ->and(Storage::get('data/.cidarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv'))->toBe('original')
         ->and(Storage::get('data/media/movies/Movie (2000)/Movie (2000).mp4'))->toBe('converted');
     Storage::assertMissing('data/media/movies/Movie (2000)/Movie (2000).mkv');
     Storage::assertMissing('data/media/movies/Movie (2000)/.Movie (2000).mp4.partial');
@@ -31,7 +31,7 @@ test('replaces an MP4 original under its own name', function () {
     app(ReplaceOriginal::class)->handle(Storage::path('data/media/movies/Movie (2000)/Movie (2000).mp4'), $this->converted, useRecycleBin: true);
 
     expect(Storage::get('data/media/movies/Movie (2000)/Movie (2000).mp4'))->toBe('converted')
-        ->and(Storage::get('data/.cdarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mp4'))->toBe('original');
+        ->and(Storage::get('data/.cidarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mp4'))->toBe('original');
 });
 
 test('deletes the original instead when the recycle bin is not used', function () {
@@ -40,16 +40,16 @@ test('deletes the original instead when the recycle bin is not used', function (
     expect($recycled)->toBeNull()
         ->and(Storage::get('data/media/movies/Movie (2000)/Movie (2000).mp4'))->toBe('converted');
     Storage::assertMissing('data/media/movies/Movie (2000)/Movie (2000).mkv');
-    Storage::assertMissing('data/.cdarr-recycle');
+    Storage::assertMissing('data/.cidarr-recycle');
 });
 
 test('keeps an earlier recycled original with the same name', function () {
-    Storage::put('data/.cdarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv', 'earlier');
+    Storage::put('data/.cidarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv', 'earlier');
 
     $recycled = app(ReplaceOriginal::class)->handle($this->original, $this->converted, useRecycleBin: true);
 
-    expect($recycled)->toBe(Storage::path('data/.cdarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000) (2).mkv'))
-        ->and(Storage::get('data/.cdarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv'))->toBe('earlier');
+    expect($recycled)->toBe(Storage::path('data/.cidarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000) (2).mkv'))
+        ->and(Storage::get('data/.cidarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv'))->toBe('earlier');
 });
 
 test('puts the original back when the conversion can not be moved into place', function () {
@@ -59,7 +59,7 @@ test('puts the original back when the conversion can not be moved into place', f
         ->toThrow(ReplaceFailed::class);
 
     expect(Storage::get('data/media/movies/Movie (2000)/Movie (2000).mkv'))->toBe('original');
-    Storage::assertMissing('data/.cdarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv');
+    Storage::assertMissing('data/.cidarr-recycle/2026-12-01/media/movies/Movie (2000)/Movie (2000).mkv');
 });
 
 test('refuses to move between mounts, because PHP would silently copy instead', function () {

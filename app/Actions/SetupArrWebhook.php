@@ -19,7 +19,7 @@ use Saloon\Exceptions\Request\Statuses\UnauthorizedException;
 
 final class SetupArrWebhook
 {
-    public const string WEBHOOK_NAME = 'Cdarr';
+    public const string WEBHOOK_NAME = 'Cidarr';
 
     public function handle(ArrConnection $connection, string $webhookUrl, bool $forceSave = false): WebhookSetupResult
     {
@@ -110,7 +110,7 @@ final class SetupArrWebhook
             : "{$label} answered with HTTP {$exception->getStatus()}.";
 
         if (Str::contains($webhookUrl, ['://localhost', '://127.0.0.1'])) {
-            $message .= " If {$label} runs in Docker, replace localhost with the container name (such as http://cdarr:5656).";
+            $message .= " If {$label} runs in Docker, replace localhost with the container name (such as http://cidarr:5656).";
         }
 
         return $message;

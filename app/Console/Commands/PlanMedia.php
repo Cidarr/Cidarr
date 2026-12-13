@@ -13,7 +13,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Symfony\Component\Process\Process;
 
-#[Signature('cdarr:plan {path : The media file to plan} {output? : Where the converted file would go (default: next to the source, as .mp4)}')]
+#[Signature('cidarr:plan {path : The media file to plan} {output? : Where the converted file would go (default: next to the source, as .mp4)}')]
 #[Description('Show the steps and the exact ffmpeg command that would make a media file play everywhere, without running it')]
 class PlanMedia extends Command
 {
@@ -61,7 +61,7 @@ class PlanMedia extends Command
         }
 
         $this->newLine();
-        $this->line('  <fg=gray>'.new Process([config()->string('cdarr.ffmpeg'), ...$command->arguments])->getCommandLine().'</>');
+        $this->line('  <fg=gray>'.new Process([config()->string('cidarr.ffmpeg'), ...$command->arguments])->getCommandLine().'</>');
         $this->newLine();
 
         return self::SUCCESS;

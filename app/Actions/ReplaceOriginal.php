@@ -11,7 +11,7 @@ use Throwable;
 
 final readonly class ReplaceOriginal
 {
-    public const string RECYCLE_BIN = '.cdarr-recycle';
+    public const string RECYCLE_BIN = '.cidarr-recycle';
 
     public function __construct(private FindMountPoint $findMountPoint) {}
 

@@ -74,7 +74,7 @@ function submit(): void {
                 <FormGroup
                     label="Recycling Bin"
                     for="recycle_bin"
-                    help-text="Move original files into a hidden .cdarr-recycle folder on the same volume instead of deleting them, so they stay out of your media library and can be restored from Activity → History."
+                    help-text="Move original files into a hidden .cidarr-recycle folder on the same volume instead of deleting them, so they stay out of your media library and can be restored from Activity → History."
                     :error="form.errors.recycle_bin"
                 >
                     <div class="pt-1.5">
@@ -132,7 +132,7 @@ function submit(): void {
                 <FormGroup
                     label="Skip Free Space Check"
                     for="skip_free_space_check"
-                    help-text="Use when Cdarr is unable to detect free space from your media volumes."
+                    help-text="Use when Cidarr is unable to detect free space from your media volumes."
                     :error="form.errors.skip_free_space_check"
                     is-advanced
                 >

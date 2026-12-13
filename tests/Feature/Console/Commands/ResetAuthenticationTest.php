@@ -10,7 +10,7 @@ test('removes the user, the authentication setting and every session so setup ru
 
     AuthenticationRequired::External->save();
 
-    $this->artisan('cdarr:reset-auth', ['--force' => true])->assertSuccessful();
+    $this->artisan('cidarr:reset-auth', ['--force' => true])->assertSuccessful();
 
     expect(User::count())->toBe(0)
         ->and(DB::table('sessions')->count())->toBe(0);
@@ -20,7 +20,7 @@ test('removes the user, the authentication setting and every session so setup ru
 test('keeps the user when the confirmation is declined', function () {
     User::factory()->create();
 
-    $this->artisan('cdarr:reset-auth')
+    $this->artisan('cidarr:reset-auth')
         ->expectsConfirmation('This removes the user and logs out every session. Continue?', 'no')
         ->assertFailed();
 

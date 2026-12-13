@@ -71,7 +71,7 @@ final readonly class ConvertMediaFile
 
         $this->convertAndPlace($source, $profile, $command, $original, $onProgress, $onPhase, $onStart, $onOutput, function () use ($command, $original, $useRecycleBin, $settings, $fingerprint, &$recycled): void {
             if ($this->fingerprint($original) !== $fingerprint) {
-                throw new ConversionFailed($original, 'The source file changed while Cdarr was converting it, so the original was left untouched.');
+                throw new ConversionFailed($original, 'The source file changed while Cidarr was converting it, so the original was left untouched.');
             }
 
             $recycled = $this->replaceOriginal->handle($original, $command->output, $useRecycleBin, $settings);

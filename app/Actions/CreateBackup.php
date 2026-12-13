@@ -31,7 +31,7 @@ final readonly class CreateBackup
 
         $filename = $this->uniqueFilename($directory);
         $targetPath = $directory.'/'.$filename;
-        $tempDir = sys_get_temp_dir().'/cdarr-backup-'.Str::uuid();
+        $tempDir = sys_get_temp_dir().'/cidarr-backup-'.Str::uuid();
         File::ensureDirectoryExists($tempDir);
 
         try {
@@ -92,9 +92,9 @@ final readonly class CreateBackup
 
     private function uniqueFilename(string $directory): string
     {
-        $version = Str::replace(['/', ' '], '-', Str::ltrim(config()->string('cdarr.version'), 'vV'));
+        $version = Str::replace(['/', ' '], '-', Str::ltrim(config()->string('cidarr.version'), 'vV'));
         $timestamp = now()->format('Y.m.d_H.i.s');
-        $base = "cdarr_backup_v{$version}_{$timestamp}";
+        $base = "cidarr_backup_v{$version}_{$timestamp}";
         $candidate = "{$base}.zip";
 
         for ($attempt = 2; File::exists("{$directory}/{$candidate}"); $attempt++) {
@@ -106,7 +106,7 @@ final readonly class CreateBackup
 
     private function readAppKey(): string
     {
-        $keyPath = Str::rtrim((string) config('cdarr.config_folder'), '/').'/app.key';
+        $keyPath = Str::rtrim((string) config('cidarr.config_folder'), '/').'/app.key';
 
         if (File::isFile($keyPath)) {
             $key = trim(File::get($keyPath));

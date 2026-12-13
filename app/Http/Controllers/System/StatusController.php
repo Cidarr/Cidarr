@@ -21,7 +21,7 @@ class StatusController extends Controller
             'health' => Inertia::defer(fn (): array => $this->healthReport($checkSystemHealth)->checks
                 ->map(fn (HealthCheck $check): array => $check->toArray())
                 ->all()),
-            'diskSpace' => Inertia::defer(fn (): array => $inspectDiskSpace->handle(collect([config('cdarr.config_folder')])
+            'diskSpace' => Inertia::defer(fn (): array => $inspectDiskSpace->handle(collect([config('cidarr.config_folder')])
                 ->concat(ArrPathMapping::query()->pluck('local_path'))
                 ->concat($this->healthReport($checkSystemHealth)->rootFolders))
                 ->map(fn (array $disk): array => [

@@ -24,7 +24,7 @@ final class RunFfmpeg
         $furthest = 0.0;
 
         $process = Process::forever()->start([
-            config()->string('cdarr.ffmpeg'),
+            config()->string('cidarr.ffmpeg'),
             '-loglevel', 'warning',
             '-nostats', // the progress lines replace the status line ffmpeg normally redraws on stderr
             '-progress', 'pipe:1', // writes key=value progress blocks (frame, out_time_us, progress=continue|end) to stdout about twice a second

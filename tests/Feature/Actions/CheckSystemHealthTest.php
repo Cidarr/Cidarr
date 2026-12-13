@@ -15,13 +15,15 @@ use App\Models\ArrPathMapping;
 use App\Models\Conversion;
 use App\Models\Setting;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Saloon\Http\Faking\MockResponse;
 use Saloon\Laravel\Facades\Saloon;
 
 beforeEach(function () {
-    config(['cdarr.ffmpeg' => PHP_BINARY, 'cdarr.ffprobe' => PHP_BINARY]);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY]);
 });
 
 /**
@@ -41,13 +43,13 @@ function fakeRadarrForHealth(array $rootFolders, ?array $notifications = null): 
 /**
  * @return array<int, array<string, mixed>>
  */
-function cdarrWebhookFor(ArrConnection $connection): array
+function cidarrWebhookFor(ArrConnection $connection): array
 {
     $apiKey = app(EnsureApiKey::class)->handle();
 
     return [[
         'id' => 1,
-        'name' => 'Cdarr',
+        'name' => 'Cidarr',
         'implementation' => 'Webhook',
         'onDownload' => true,
         'onUpgrade' => true,
@@ -55,7 +57,7 @@ function cdarrWebhookFor(ArrConnection $connection): array
         'onMovieFileDelete' => true,
         'onMovieFileDeleteForUpgrade' => true,
         'fields' => [
-            ['name' => 'url', 'value' => "http://cdarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}"],
+            ['name' => 'url', 'value' => "http://cidarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}"],
             ['name' => 'method', 'value' => 1],
         ],
     ]];
@@ -75,7 +77,7 @@ test('reports no issues for a reachable connection with existing root folders an
     Storage::fake();
     Storage::makeDirectory('movies');
     $connection = ArrConnection::factory()->create();
-    fakeRadarrForHealth([Storage::path('movies')], cdarrWebhookFor($connection));
+    fakeRadarrForHealth([Storage::path('movies')], cidarrWebhookFor($connection));
 
     Process::fake(systemToolFakes());
 
@@ -90,23 +92,23 @@ test('warns when no Sonarr or Radarr connection is enabled', function () {
 
     expect(healthChecks())->toBe([[
         'type' => 'warning',
-        'message' => 'No Sonarr or Radarr connection is enabled. Cdarr converts files when Sonarr or Radarr imports them, so add one in Settings → Sonarr or Settings → Radarr.',
+        'message' => 'No Sonarr or Radarr connection is enabled. Cidarr converts files when Sonarr or Radarr imports them, so add one in Settings → Sonarr or Settings → Radarr.',
         'link' => '/settings/sonarr',
     ]]);
 });
 
 test('reports a missing ffmpeg or ffprobe as an error', function () {
-    config(['cdarr.ffprobe' => '/nowhere/ffprobe']);
+    config(['cidarr.ffprobe' => '/nowhere/ffprobe']);
     ArrConnection::factory()->create(['enabled' => false]);
 
     expect(healthChecks()[0])->toBe([
         'type' => 'error',
-        'message' => "ffprobe was not found at /nowhere/ffprobe. Cdarr can't check or convert files without it.",
+        'message' => "ffprobe was not found at /nowhere/ffprobe. Cidarr can't check or convert files without it.",
         'link' => null,
     ]);
 });
 
-test('reports a connection Cdarr can not reach', function () {
+test('reports a connection Cidarr can not reach', function () {
     $connection = ArrConnection::factory()->create(['name' => 'Radarr 4K', 'url' => 'http://radarr-4k:7878']);
     Saloon::fake([GetApiInfo::class => MockResponse::make(status: 401)]);
 
@@ -117,47 +119,51 @@ test('reports a connection Cdarr can not reach', function () {
     ]]);
 });
 
-test('reports root folders that do not exist inside Cdarr, mentioning the mapping when one applies', function () {
+test('reports root folders that do not exist inside Cidarr, mentioning the mapping when one applies', function () {
     Storage::fake();
     $connection = ArrConnection::factory()->create(['name' => 'Radarr']);
     ArrPathMapping::factory()->create(['arr_connection_id' => $connection->id, 'remote_path' => '/movies', 'local_path' => Storage::path('gone')]);
-    fakeRadarrForHealth(['/movies', '/films'], cdarrWebhookFor($connection));
+    fakeRadarrForHealth(['/movies', '/films'], cidarrWebhookFor($connection));
 
     expect(collect(healthChecks())->pluck('message')->all())->toBe([
-        'The Remote Path Mapping for /movies on Radarr points to '.Storage::path('gone').', but that folder does not exist inside Cdarr. Review your remote path mappings and container volume settings.',
-        'Radarr root folder /movies maps to '.Storage::path('gone').', but that folder does not exist inside Cdarr. Review your remote path mappings and container volume settings.',
-        'Radarr root folder /films does not exist inside Cdarr. Likely missing remote path mapping; review your remote path mappings and container volume settings.',
+        'The Remote Path Mapping for /movies on Radarr points to '.Storage::path('gone').', but that folder does not exist inside Cidarr. Review your remote path mappings and container volume settings.',
+        'Radarr root folder /movies maps to '.Storage::path('gone').', but that folder does not exist inside Cidarr. Review your remote path mappings and container volume settings.',
+        'Radarr root folder /films does not exist inside Cidarr. Likely missing remote path mapping; review your remote path mappings and container volume settings.',
     ]);
 });
 
-test('reports a root folder Cdarr can not write to', function () {
-    Storage::fake();
-    Storage::makeDirectory('movies');
-    chmod(Storage::path('movies'), 0555);
-    $connection = ArrConnection::factory()->create(['name' => 'Radarr']);
-    fakeRadarrForHealth([Storage::path('movies')], cdarrWebhookFor($connection));
+test('reports a root folder Cidarr can not write to', function () {
+    $movies = sys_get_temp_dir().'/cidarr-ro-'.Str::uuid();
+    File::makeDirectory($movies, 0755, true);
+    File::chmod($movies, 0555);
 
-    expect(healthChecks())->toBe([[
-        'type' => 'error',
-        'message' => "Cdarr can't write to ".Storage::path('movies')." (Radarr root folder), so converted files can't replace the originals. Make sure the volume isn't mounted read-only and that PUID/PGID can write to it.",
-        'link' => '/settings/radarr',
-    ]]);
+    try {
+        $connection = ArrConnection::factory()->create(['name' => 'Radarr']);
+        fakeRadarrForHealth([$movies], cidarrWebhookFor($connection));
 
-    chmod(Storage::path('movies'), 0755);
+        expect(healthChecks())->toBe([[
+            'type' => 'error',
+            'message' => "Cidarr can't write to {$movies} (Radarr root folder), so converted files can't replace the originals. Make sure the volume isn't mounted read-only and that PUID/PGID can write to it.",
+            'link' => '/settings/radarr',
+        ]]);
+    } finally {
+        File::chmod($movies, 0755);
+        File::deleteDirectory($movies);
+    }
 })->skip(fn (): bool => posix_getuid() === 0, 'root can write to read-only folders');
 
 test('warns about a missing or outdated webhook', function (bool $hasOutdatedWebhook, string $message) {
     Storage::fake();
     Storage::makeDirectory('movies');
     $connection = ArrConnection::factory()->create(['name' => 'Radarr']);
-    $webhook = cdarrWebhookFor($connection);
+    $webhook = cidarrWebhookFor($connection);
     $webhook[0]['onRename'] = false;
     fakeRadarrForHealth([Storage::path('movies')], $hasOutdatedWebhook ? $webhook : []);
 
     expect(healthChecks())->toBe([['type' => 'warning', 'message' => $message, 'link' => '/settings/radarr']]);
 })->with([
-    'missing' => [false, "Radarr has no Cdarr webhook, so Cdarr doesn't hear about its imports. Set it up in Settings → Radarr."],
-    'outdated' => [true, 'The Cdarr webhook in Radarr is out of date: Missing required triggers: On Rename. Update it in Settings → Radarr.'],
+    'missing' => [false, "Radarr has no Cidarr webhook, so Cidarr doesn't hear about its imports. Set it up in Settings → Radarr."],
+    'outdated' => [true, 'The Cidarr webhook in Radarr is out of date: Missing required triggers: On Rename. Update it in Settings → Radarr.'],
 ]);
 
 test('lists errors before warnings', function () {
@@ -168,7 +174,7 @@ test('lists errors before warnings', function () {
     expect(collect(healthChecks())->pluck('type')->all())->toBe(['error', 'warning']);
 });
 
-test('warns about recent webhook files Cdarr could not find until a mapping makes them reachable', function () {
+test('warns about recent webhook files Cidarr could not find until a mapping makes them reachable', function () {
     Storage::fake();
     $connection = ArrConnection::factory()->create(['name' => 'Radarr', 'enabled' => false]);
     ArrConnection::factory()->create(['enabled' => false]);
@@ -181,7 +187,7 @@ test('warns about recent webhook files Cdarr could not find until a mapping make
     ]);
 
     expect(app(CheckSystemHealth::class)->latest()->pluck('message')->all())->toContain(
-        "Cdarr couldn't find /movies/Arrival.mkv from Radarr. Likely missing or incorrect remote path mapping.",
+        "Cidarr couldn't find /movies/Arrival.mkv from Radarr. Likely missing or incorrect remote path mapping.",
     );
 
     Storage::put('data/movies/Arrival.mkv', 'video');
@@ -212,7 +218,7 @@ test('counts several missing files in one warning', function () {
     ]);
 
     expect(app(CheckSystemHealth::class)->latest()->firstWhere('link', '/activity/history?status=failed')?->message)
-        ->toBe("Cdarr couldn't find 2 files from Sonarr or Radarr in the last 24 hours. Likely missing or incorrect remote path mappings.");
+        ->toBe("Cidarr couldn't find 2 files from Sonarr or Radarr in the last 24 hours. Likely missing or incorrect remote path mappings.");
 });
 
 test('keeps the last arr results for the sidebar until the connection is checked again or deleted', function () {
@@ -232,7 +238,7 @@ test('keeps the last arr results for the sidebar until the connection is checked
 
     expect($latestMessages())->toBe([$unreachable]);
 
-    fakeRadarrForHealth([Storage::path('movies')], cdarrWebhookFor($connection));
+    fakeRadarrForHealth([Storage::path('movies')], cidarrWebhookFor($connection));
     app(CheckSystemHealth::class)->checkConnection($connection);
 
     expect($latestMessages())->toBe([]);
@@ -249,7 +255,7 @@ test('includes the system tool checks and keeps them for the sidebar', function 
     ArrConnection::factory()->create(['enabled' => false]);
     Process::fake(systemToolFakes(hasTonemapx: false));
 
-    $tonemapxMissing = 'ffmpeg at '.PHP_BINARY." has no tonemapx filter, so Cdarr can't convert HDR or Dolby Vision files.";
+    $tonemapxMissing = 'ffmpeg at '.PHP_BINARY." has no tonemapx filter, so Cidarr can't convert HDR or Dolby Vision files.";
 
     expect(app(CheckSystemHealth::class)->handle()->checks->pluck('message')->all())->toContain($tonemapxMissing)
         ->and(app(CheckSystemHealth::class)->latest()->pluck('message')->all())->toContain($tonemapxMissing);
@@ -258,7 +264,7 @@ test('includes the system tool checks and keeps them for the sidebar', function 
 test('reports low disk space when free space is below the configured minimum and caches it for the sidebar', function () {
     Storage::fake();
     Storage::makeDirectory('config');
-    config(['cdarr.config_folder' => Storage::path('config')]);
+    config(['cidarr.config_folder' => Storage::path('config')]);
     Setting::write(MediaManagementSettings::MINIMUM_FREE_SPACE_MB, '100000000');
 
     ArrConnection::factory()->create(['enabled' => false]);

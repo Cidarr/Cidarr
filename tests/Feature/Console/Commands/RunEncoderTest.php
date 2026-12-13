@@ -25,7 +25,7 @@ test('processes the oldest queued conversion, one at a time', function () {
         },
     ]);
 
-    $this->artisan('cdarr:encoder', ['--once' => true])->assertSuccessful();
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
 
     expect($first->fresh()?->status)->toBe(ConversionStatus::Done)
         ->and($second->fresh()?->status)->toBe(ConversionStatus::Queued);
@@ -43,7 +43,7 @@ test('marks the conversion failed and removes the partial file if the child proc
         },
     ]);
 
-    $this->artisan('cdarr:encoder', ['--once' => true])->assertSuccessful();
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Failed)
         ->and($conversion->fresh()?->error)->toContain('Allowed memory size exhausted');
@@ -62,7 +62,7 @@ test('keeps the partial file if the child process crashes while replacing', func
         },
     ]);
 
-    $this->artisan('cdarr:encoder', ['--once' => true])->assertSuccessful();
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Failed)
         ->and($conversion->fresh()?->error)->toContain('Killed');
@@ -81,7 +81,7 @@ test('does not overwrite a conversion that already finished if the child exits n
         },
     ]);
 
-    $this->artisan('cdarr:encoder', ['--once' => true])->assertSuccessful();
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Done);
     Storage::assertExists('.movie.mp4.partial');

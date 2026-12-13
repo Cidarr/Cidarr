@@ -23,7 +23,7 @@ final readonly class CheckForUpdates
      */
     public function refresh(): Collection
     {
-        $repository = config()->string('cdarr.github_repository');
+        $repository = config()->string('cidarr.github_repository');
         $etag = Setting::read(self::CACHED_ETAG);
 
         $connector = new GitHubConnector;
@@ -50,7 +50,7 @@ final readonly class CheckForUpdates
         $latest = $this->latestStable($feed->releases);
 
         if ($latest !== null && $this->status($feed->releases) === 'update_available') {
-            Log::info("Update available: Cdarr {$latest->version}.", [
+            Log::info("Update available: Cidarr {$latest->version}.", [
                 'current_version' => $this->currentVersion(),
                 'latest_version' => $latest->version,
             ]);
@@ -89,7 +89,7 @@ final readonly class CheckForUpdates
 
     public function currentVersion(): string
     {
-        return Release::normalizeVersion(config()->string('cdarr.version'));
+        return Release::normalizeVersion(config()->string('cidarr.version'));
     }
 
     /**

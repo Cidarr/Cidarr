@@ -14,14 +14,14 @@ use Saloon\Laravel\Facades\Saloon;
 
 beforeEach(function () {
     $this->actingAs(User::factory()->create());
-    config(['cdarr.ffmpeg' => PHP_BINARY, 'cdarr.ffprobe' => PHP_BINARY]);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY]);
 });
 
 test('shows the about details right away and health and disk space as deferred props', function () {
     Storage::fake();
     Storage::makeDirectory('config');
     Storage::makeDirectory('movies');
-    config(['cdarr.config_folder' => Storage::path('config'), 'cdarr.version' => '3.0.0']);
+    config(['cidarr.config_folder' => Storage::path('config'), 'cidarr.version' => '3.0.0']);
     ArrConnection::factory()->create(['name' => 'Radarr']);
 
     Saloon::fake([
@@ -49,7 +49,7 @@ test('shows the about details right away and health and disk space as deferred p
             ->loadDeferredProps(fn (Assert $reload) => $reload
                 ->where('health', [[
                     'type' => 'warning',
-                    'message' => "Radarr has no Cdarr webhook, so Cdarr doesn't hear about its imports. Set it up in Settings → Radarr.",
+                    'message' => "Radarr has no Cidarr webhook, so Cidarr doesn't hear about its imports. Set it up in Settings → Radarr.",
                     'link' => '/settings/radarr',
                 ]])
                 ->where('diskSpace.0.path', Storage::path('config'))
@@ -60,7 +60,7 @@ test('shows the about details right away and health and disk space as deferred p
 });
 
 test('shares the health issue count and worst severity for the sidebar badge', function () {
-    config(['cdarr.ffprobe' => '/nowhere/ffprobe']);
+    config(['cidarr.ffprobe' => '/nowhere/ffprobe']);
 
     $this->get(route('system.status'))
         ->assertInertia(fn (Assert $page) => $page

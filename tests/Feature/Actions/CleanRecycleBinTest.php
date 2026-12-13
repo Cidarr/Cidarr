@@ -15,13 +15,13 @@ test('removes expired recycle bin date folders and keeps recent ones', function 
     $boundaryDate = now()->subDays(7)->format('Y-m-d');
     $recentDate = now()->subDays(2)->format('Y-m-d');
 
-    Storage::put(".cdarr-recycle/{$expiredDate}/movies/Old.mkv", 'old');
-    Storage::put(".cdarr-recycle/{$boundaryDate}/movies/Boundary.mkv", 'boundary');
-    Storage::put(".cdarr-recycle/{$recentDate}/movies/Recent.mkv", 'recent');
-    Storage::put('.cdarr-recycle/not-a-date/keep.mkv', 'keep');
+    Storage::put(".cidarr-recycle/{$expiredDate}/movies/Old.mkv", 'old');
+    Storage::put(".cidarr-recycle/{$boundaryDate}/movies/Boundary.mkv", 'boundary');
+    Storage::put(".cidarr-recycle/{$recentDate}/movies/Recent.mkv", 'recent');
+    Storage::put('.cidarr-recycle/not-a-date/keep.mkv', 'keep');
 
     Conversion::factory()->create([
-        'recycled_path' => Storage::path(".cdarr-recycle/{$expiredDate}/movies/Old.mkv"),
+        'recycled_path' => Storage::path(".cidarr-recycle/{$expiredDate}/movies/Old.mkv"),
     ]);
 
     $deleted = app(CleanRecycleBin::class)->handle(
@@ -34,33 +34,33 @@ test('removes expired recycle bin date folders and keeps recent ones', function 
     );
 
     expect($deleted)->toBe(1);
-    Storage::assertMissing(".cdarr-recycle/{$expiredDate}/movies/Old.mkv");
-    Storage::assertExists(".cdarr-recycle/{$boundaryDate}/movies/Boundary.mkv");
-    Storage::assertExists(".cdarr-recycle/{$recentDate}/movies/Recent.mkv");
-    Storage::assertExists('.cdarr-recycle/not-a-date/keep.mkv');
+    Storage::assertMissing(".cidarr-recycle/{$expiredDate}/movies/Old.mkv");
+    Storage::assertExists(".cidarr-recycle/{$boundaryDate}/movies/Boundary.mkv");
+    Storage::assertExists(".cidarr-recycle/{$recentDate}/movies/Recent.mkv");
+    Storage::assertExists('.cidarr-recycle/not-a-date/keep.mkv');
 });
 
 test('prunes the recycle bin root once all folders expire', function () {
     $expiredDate = now()->subDays(14)->format('Y-m-d');
-    Storage::put(".cdarr-recycle/{$expiredDate}/movies/Old.mkv", 'old');
+    Storage::put(".cidarr-recycle/{$expiredDate}/movies/Old.mkv", 'old');
 
     Conversion::factory()->create([
-        'recycled_path' => Storage::path(".cdarr-recycle/{$expiredDate}/movies/Old.mkv"),
+        'recycled_path' => Storage::path(".cidarr-recycle/{$expiredDate}/movies/Old.mkv"),
     ]);
 
-    $this->artisan('cdarr:clean-recycle-bin')
+    $this->artisan('cidarr:clean-recycle-bin')
         ->expectsOutput('Removed 1 expired recycled file(s).')
         ->assertSuccessful();
 
-    Storage::assertMissing('.cdarr-recycle');
+    Storage::assertMissing('.cidarr-recycle');
 });
 
 test('does not delete anything when cleanup days is zero', function () {
     $expiredDate = now()->subDays(30)->format('Y-m-d');
-    Storage::put(".cdarr-recycle/{$expiredDate}/movies/Old.mkv", 'old');
+    Storage::put(".cidarr-recycle/{$expiredDate}/movies/Old.mkv", 'old');
 
     Conversion::factory()->create([
-        'recycled_path' => Storage::path(".cdarr-recycle/{$expiredDate}/movies/Old.mkv"),
+        'recycled_path' => Storage::path(".cidarr-recycle/{$expiredDate}/movies/Old.mkv"),
     ]);
 
     new MediaManagementSettings(
@@ -70,9 +70,9 @@ test('does not delete anything when cleanup days is zero', function () {
         minimumFreeSpaceMb: 100,
     )->save();
 
-    $this->artisan('cdarr:clean-recycle-bin')
+    $this->artisan('cidarr:clean-recycle-bin')
         ->expectsOutput('Removed 0 expired recycled file(s).')
         ->assertSuccessful();
 
-    Storage::assertExists(".cdarr-recycle/{$expiredDate}/movies/Old.mkv");
+    Storage::assertExists(".cidarr-recycle/{$expiredDate}/movies/Old.mkv");
 });

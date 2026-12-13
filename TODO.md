@@ -1,24 +1,24 @@
 # TODO
 
-What cdarr still needs to reach feature parity with v1, v2, Sonarr/Radarr and the other transcoding tools. It is ordered so that each **release** is a point where cdarr can be published and used on its own.
+What cidarr still needs to reach feature parity with v1, v2, Sonarr/Radarr and the other transcoding tools. It is ordered so that each **release** is a point where cidarr can be published and used on its own.
 
 This list only describes features. How they are built lives in [FINDINGS_AND_V3_PLAN.md](FINDINGS_AND_V3_PLAN.md) (§ points there). Like the plan, it is a proposal: each step is confirmed with the owner before it is built (see [AGENTS.md](AGENTS.md)).
 
-Where a page or setting exists in Sonarr/Radarr, cdarr uses the same name, place and behaviour.
+Where a page or setting exists in Sonarr/Radarr, cidarr uses the same name, place and behaviour.
 
 ## Done
 
 - [x] New v3 app on the current Laravel and Vue stack.
 - [x] Docker image in the linuxserver style, on port 5656, with only the database, app key and logs in `/config`.
 - [x] Dev container, isolated from the live homelab.
-- [x] The classic Radarr look: header, sidebar, toolbar, forms and colours, with cdarr's green accent and new logo.
+- [x] The classic Radarr look: header, sidebar, toolbar, forms and colours, with cidarr's green accent and new logo.
 - [x] Authentication like Radarr: first-run setup, login, "Authentication Required" (Enabled, Disabled for Local Addresses, External) and a command to reset it.
 - [x] Settings → General.
-- [x] Logging to `/config/log/cdarr.log`.
+- [x] Logging to `/config/log/cidarr.log`.
 
 ## Release 1: v1 parity, safely
 
-**Goal:** everything v1 did, without v1's data loss. Sonarr or Radarr imports a file, cdarr makes it direct-play everywhere and tells the arr. Published as the first v3 release, replacing v1 on Docker Hub.
+**Goal:** everything v1 did, without v1's data loss. Sonarr or Radarr imports a file, cidarr makes it direct-play everywhere and tells the arr. Published as the first v3 release (`ghcr.io/cidarr/cidarr` & `cidarr/cidarr`), succeeding `jbreuer95/cdarr`.
 
 ### Groundwork
 
@@ -34,30 +34,30 @@ Where a page or setting exists in Sonarr/Radarr, cdarr uses the same name, place
 - [x] Audio: an AAC stereo default track per language (made from the main track, never the commentary), other AAC/AC3/EAC3 tracks kept, DTS/TrueHD/FLAC/PCM converted.
 - [x] Subtitles: text subtitles kept inside the MP4, image subtitles dropped.
 - [x] Quality that follows the content: constant quality (CRF 22) with v1's per-resolution bitrate cap for peaks (§10.4).
-- [x] Single-file CLI tools (`cdarr:probe`, `cdarr:check`, `cdarr:plan`, `cdarr:convert`) kept for debugging.
+- [x] Single-file CLI tools (`cidarr:probe`, `cidarr:check`, `cidarr:plan`, `cidarr:convert`) kept for debugging.
 
 ### Never lose a file (§10.5)
 
 - [x] Check there's enough disk space before starting, and verify the source file is unchanged before replacing.
 - [x] Verify the result before it replaces anything; on failure the original stays untouched.
 - [x] Replace in one atomic step, optionally keeping the original in a recycle bin (opt-in).
-- [x] Recover cleanly after a crash or container restart (`cdarr:recover-conversions`).
+- [x] Recover cleanly after a crash or container restart (`cidarr:recover-conversions`).
 - [x] Decide D3 (replace by default, recycle bin opt-in) and D9 (always MP4).
 
 ### Running in the background (§10.3.1)
 
-- [x] An encoder that works through the queue one file at a time, with cancel (`cdarr:queue` adds a file).
-- [x] Background jobs and scheduled tasks running in the image (`svc-cdarr-worker`, `svc-cdarr-encoder`, `svc-cdarr-scheduler`).
+- [x] An encoder that works through the queue one file at a time, with cancel (`cidarr:queue` adds a file).
+- [x] Background jobs and scheduled tasks running in the image (`svc-cidarr-worker`, `svc-cidarr-encoder`, `svc-cidarr-scheduler`).
 - [x] A log per job: what was planned, the command, and its ffmpeg output (capped to 64 KB tail, shown in History details).
-- [x] Decide whether encodes run through Laravel's queue or a dedicated encoder: dedicated `cdarr:encoder` supervisor built on Laravel's `Process` facade, reading directly from `conversions` (light jobs stay on Laravel's queue).
+- [x] Decide whether encodes run through Laravel's queue or a dedicated encoder: dedicated `cidarr:encoder` supervisor built on Laravel's `Process` facade, reading directly from `conversions` (light jobs stay on Laravel's queue).
 
 ### Sonarr and Radarr (§10.6)
 
-- [x] Settings → Sonarr and Settings → Radarr with a Test button, API keys never shown to the browser; any number of instances of each (`cdarr:arr-test` checks them from the CLI).
+- [x] Settings → Sonarr and Settings → Radarr with a Test button, API keys never shown to the browser; any number of instances of each (`cidarr:arr-test` checks them from the CLI).
 - [x] Works with every current arr version: the API version is read from the arr (Sonarr v4 on API v3, Sonarr v5 on API v5, Radarr v7 on API v3).
-- [x] Webhooks for imports, upgrades, renames and deletes, protected by cdarr's API key (`POST /api/v1/webhook/{arrConnection}`).
+- [x] Webhooks for imports, upgrades, renames and deletes, protected by cidarr's API key (`POST /api/v1/webhook/{arrConnection}`).
 - [x] API key in Settings → General → Security, shown and regenerable, with per-connection webhook URLs ready to copy in Settings → Sonarr / Radarr.
-- [x] Path mapping for setups where cdarr sees the media at a different path, with a check that it works.
+- [x] Path mapping for setups where cidarr sees the media at a different path, with a check that it works.
 - [x] Tell the arr to rescan after a file is replaced.
 
 ### UI
@@ -78,17 +78,17 @@ Where a page or setting exists in Sonarr/Radarr, cdarr uses the same name, place
 
 ## Release 2: v2 parity, know your library
 
-**Goal:** what v2 set out to do: cdarr knows the whole library, explains every decision and makes the smallest change that works.
+**Goal:** what v2 set out to do: cidarr knows the whole library, explains every decision and makes the smallest change that works.
 
 ### Library
 
 - [ ] Sync the full library from Sonarr and Radarr on a schedule, following upgrades and deletes.
 - [ ] Import an existing library on first connect, with progress.
 - [ ] Series and Movies pages like the arrs': table and poster views, sort, filter, search, column chooser.
-- [ ] Detail pages showing each file's status, what cdarr will do and why.
-- [ ] File details: video, audio and subtitle tracks, and cdarr's history for that file.
+- [ ] Detail pages showing each file's status, what cidarr will do and why.
+- [ ] File details: video, audio and subtitle tracks, and cidarr's history for that file.
 - [ ] A "managed" toggle per series or movie, like the arrs' monitored.
-- [ ] A "Needs work" page (cdarr's Wanted) with "Convert now" and "Ignore".
+- [ ] A "Needs work" page (cidarr's Wanted) with "Convert now" and "Ignore".
 - [ ] Mass editor.
 
 ### Smallest change that works (§10.4)
@@ -100,7 +100,7 @@ Where a page or setting exists in Sonarr/Radarr, cdarr uses the same name, place
 
 ### Explain before acting
 
-- [ ] Dry-run report: what cdarr would do to the whole library and how long it would take, without changing anything.
+- [ ] Dry-run report: what cidarr would do to the whole library and how long it would take, without changing anything.
 - [ ] Optional "approve first" mode, where planned changes wait for approval.
 
 ### System (like Sonarr/Radarr)
@@ -149,7 +149,7 @@ Where a page or setting exists in Sonarr/Radarr, cdarr uses the same name, place
 - [ ] Predict the converted size before encoding (sample encodes) and show it on the "Needs work" page, so files that would grow a lot can be skipped or flagged.
 - [ ] Dolby Vision sources.
 - [ ] Watch folders outside Sonarr/Radarr.
-- [ ] Warn about arr settings that clash with cdarr, such as media info in file names.
+- [ ] Warn about arr settings that clash with cidarr, such as media info in file names.
 
 ## Release 5: arr parity
 
@@ -183,4 +183,4 @@ Where a page or setting exists in Sonarr/Radarr, cdarr uses the same name, place
 
 - Downloading subtitles: Bazarr does this.
 - Flow or plugin editors like Tdarr's: a different product.
-- Deciding from playback history: cdarr is proactive (§9.8).
+- Deciding from playback history: cidarr is proactive (§9.8).

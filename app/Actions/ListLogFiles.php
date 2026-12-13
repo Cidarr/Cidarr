@@ -15,7 +15,7 @@ final readonly class ListLogFiles
 
     public function directory(): string
     {
-        return Str::rtrim((string) config('cdarr.config_folder'), '/').'/log';
+        return Str::rtrim((string) config('cidarr.config_folder'), '/').'/log';
     }
 
     /**
