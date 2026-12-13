@@ -213,19 +213,7 @@ jobs:
 
       - name: Prepare README for Docker Hub
         if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease) }}
-        run: |
-          awk '
-            /#gh-light-mode-only/ { light = $0; sub(/#gh-light-mode-only/, "", light); next }
-            /#gh-dark-mode-only/ {
-              dark = $0; sub(/.*src="/, "", dark); sub(/#gh-dark-mode-only".*/, "", dark)
-              print "  <picture>"
-              print "    <source media=\"(prefers-color-scheme: dark)\" srcset=\"" dark "\" />"
-              print "  " light
-              print "  </picture>"
-              next
-            }
-            { print }
-          ' README.md > /tmp/README.dockerhub.md
+        run: sed '/#gh-dark-mode-only/d; s|logo-on-light\.svg#gh-light-mode-only|logo.svg|' README.md > /tmp/README.dockerhub.md
 
       - name: Sync README to Docker Hub
         if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease) }}
