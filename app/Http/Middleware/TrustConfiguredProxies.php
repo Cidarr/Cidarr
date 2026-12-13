@@ -12,18 +12,23 @@ class TrustConfiguredProxies extends TrustProxies
     public const string SETTING = 'trusted_networks';
 
     /**
-     * @return array<int, string>|string|null
+     * @var list<string>
      */
-    protected function proxies(): array|string|null
+    private const array DEFAULT_PROXIES = ['private_ranges'];
+
+    /**
+     * @return array<int, string>|string
+     */
+    protected function proxies(): array|string
     {
         try {
             $raw = trim((string) (Setting::read(self::SETTING) ?? ''));
         } catch (QueryException) {
-            return null;
+            return self::DEFAULT_PROXIES;
         }
 
         if ($raw === '') {
-            return null;
+            return self::DEFAULT_PROXIES;
         }
 
         if ($raw === '*') {
@@ -37,6 +42,6 @@ class TrustConfiguredProxies extends TrustProxies
             ->values()
             ->all();
 
-        return $entries === [] ? null : $entries;
+        return $entries === [] ? self::DEFAULT_PROXIES : $entries;
     }
 }

@@ -121,11 +121,13 @@ id your_user
 
 ## Reverse proxy
 
-If Cidarr runs behind Traefik, Caddy, Nginx Proxy Manager, or SWAG:
+Cidarr trusts private and Docker networks by default, so Traefik, Caddy, Nginx Proxy Manager, SWAG, and Cloudflare Tunnel work over HTTPS out of the box.
+
+For optional reverse proxy settings:
 
 1. Open Settings, then General, and click Show Advanced.
 2. Set Application URL to your external URL, such as `https://cidarr.example.com`. Cidarr uses this as the default URL when registering webhooks.
-3. Set Trusted Networks to your reverse proxy IP or Docker bridge CIDR, such as `172.17.0.1, 10.0.0.0/8`, so Laravel trusts `X-Forwarded-*` headers.
+3. Set Trusted Networks only if your reverse proxy sits outside private/Docker networks (such as a remote VPS) or if you want to restrict trust to specific proxy IPs.
 4. Set Authentication Required to External if your reverse proxy handles login with Authelia or Authentik.
 
 ## Resetting authentication

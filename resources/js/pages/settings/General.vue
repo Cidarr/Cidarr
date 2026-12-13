@@ -336,7 +336,7 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Trusted Networks"
                         for="trusted_networks"
-                        help-text="Comma-separated list of reverse proxy IP addresses or CIDR ranges (e.g. 172.17.0.1, 10.0.0.0/8) whose X-Forwarded headers Cidarr should trust."
+                        help-text="Leave blank to trust private and Docker networks by default. Set a comma-separated list of reverse proxy IP addresses or CIDR ranges (e.g. 172.17.0.1, 10.0.0.0/8) to override the defaults."
                         :error="form.errors.trusted_networks"
                         is-advanced
                     >
