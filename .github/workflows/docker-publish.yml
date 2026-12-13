@@ -110,7 +110,6 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Log in to Docker Hub
-        if: ${{ secrets.DOCKERHUB_TOKEN != '' }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           username: cidarr
@@ -121,8 +120,8 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: |
-            name=ghcr.io/cidarr/cidarr
-            name=docker.io/cidarr/cidarr,enable=${{ secrets.DOCKERHUB_TOKEN != '' }}
+            ghcr.io/cidarr/cidarr
+            docker.io/cidarr/cidarr
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -146,7 +145,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=prod
 
       - name: Sync README to Docker Hub
-        if: ${{ secrets.DOCKERHUB_TOKEN != '' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref, '-') }}
         uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa # v5.0.0
         with:
           username: cidarr
