@@ -12,7 +12,7 @@ Confirm every step with the owner before building it. Propose the next step, nam
 
 Before proposing how to build a step, and before building it, check how the existing code solves the same problem:
 
-- **cdarr v1** (branch `master`) and **cdarr v2** (branch `origin/feature/v2`): read them with `git show <branch>:<path>` or `git grep <pattern> <branch>`.
+- **cdarr v1** (tag `v1-legacy`) and **cdarr v2** (tag `v2-legacy`): read them with `git show <tag>:<path>` or `git grep <pattern> <tag>`.
 - **The reference projects** in `reference/` (gitignored; clone missing ones there): Sonarr, Radarr, Jellyfin and jellyfin-web, codarr, converterr, transcodarr, PlexCleaner and video_transcoding.
 
 Put what you found in the proposal: how each one handles it (names, states, tables, flows), with file paths, and what that means for cidarr. Then the owner decides with that context. Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
