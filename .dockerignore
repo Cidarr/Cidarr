@@ -4,6 +4,7 @@
 .mcp.json
 .devcontainer
 tests
+website
 *.md
 Dockerfile
 node_modules

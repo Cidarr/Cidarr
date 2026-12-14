@@ -1,0 +1,454 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Cidarr | Your library, playable everywhere</title>
+        <meta
+            name="description"
+            content="Cidarr converts what Sonarr and Radarr import into files that Jellyfin, Plex and Emby can direct-play, so your server doesn't have to transcode while you watch."
+        />
+        <link rel="canonical" href="https://cidarr.com/" />
+        <meta name="theme-color" content="#202020" />
+        <meta property="og:type" content="website" />
+        <meta property="og:url" content="https://cidarr.com/" />
+        <meta property="og:title" content="Your library, playable everywhere" />
+        <meta
+            property="og:description"
+            content="Converts what Sonarr and Radarr import into files that Jellyfin, Plex and Emby can direct-play."
+        />
+        <meta property="og:image" content="https://cidarr.com/og.png" />
+        <meta name="twitter:card" content="summary_large_image" />
+        <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+        <link
+            rel="preload"
+            href="fonts/roboto-latin-700-normal.woff2"
+            as="font"
+            type="font/woff2"
+            crossorigin
+        />
+        <link rel="stylesheet" href="style.css" />
+        <script src="copy.js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#main">Skip to content</a>
+
+        <header class="site-header">
+            <div class="wrap site-header-inner">
+                <a class="logo" href="#top"
+                    ><img src="logo.svg" alt="Cidarr" width="112" height="34"
+                /></a>
+                <nav aria-label="Main">
+                    <a href="#features">Features</a>
+                    <a href="#download">Download</a>
+                    <a href="#support">Support</a>
+                    <a href="#donate">Donate</a>
+                    <a href="https://github.com/Cidarr/Cidarr">GitHub</a>
+                </nav>
+            </div>
+        </header>
+
+        <main id="main">
+            <section class="hero wrap" id="top">
+                <h1>Your library, playable&nbsp;everywhere.</h1>
+                <p class="lead">
+                    Cidarr converts what Sonarr and Radarr import into files
+                    that Jellyfin, Plex and Emby can direct-play, so your server
+                    doesn't have to transcode while you watch.
+                </p>
+                <p class="actions">
+                    <a class="button button-primary" href="#download"
+                        >Download</a
+                    >
+                    <a class="button" href="https://github.com/Cidarr/Cidarr"
+                        >View on GitHub</a
+                    >
+                </p>
+                <img
+                    class="screenshot"
+                    src="screenshots/movies-1280.webp"
+                    srcset="
+                        screenshots/movies-1280.webp 1280w,
+                        screenshots/movies.webp      2560w
+                    "
+                    sizes="(min-width: 1180px) 1120px, 94vw"
+                    width="1280"
+                    height="720"
+                    fetchpriority="high"
+                    alt="The Movies page in Cidarr. A coloured bar under each poster shows whether the film already direct-plays, is queued or needs work."
+                />
+            </section>
+
+            <section class="wrap section" id="how-it-works">
+                <h2>It starts when Sonarr or Radarr imports a file</h2>
+                <ol class="steps">
+                    <li>
+                        <h3>Check</h3>
+                        <p>
+                            Cidarr looks at the container, video, audio and
+                            subtitles. It leaves files alone when they already
+                            play everywhere.
+                        </p>
+                    </li>
+                    <li>
+                        <h3>Convert</h3>
+                        <p>
+                            If a file fails the check, Cidarr makes a new copy
+                            with the smallest change that fixes it.
+                        </p>
+                    </li>
+                    <li>
+                        <h3>Verify</h3>
+                        <p>
+                            Cidarr checks the new file's duration, tracks and
+                            compatibility before it replaces the original.
+                        </p>
+                    </li>
+                    <li>
+                        <h3>Rescan</h3>
+                        <p>
+                            Cidarr tells Sonarr or Radarr to rescan, so it knows
+                            about the new file.
+                        </p>
+                    </li>
+                </ol>
+            </section>
+
+            <section class="wrap section" id="features">
+                <h2>The smallest change that works</h2>
+                <p class="section-intro">
+                    Re-encoding video is slow and costs quality, so Cidarr does
+                    it only when the video itself is the problem.
+                </p>
+                <div
+                    class="table-scroll"
+                    tabindex="0"
+                    role="region"
+                    aria-label="What Cidarr changes for each kind of problem"
+                >
+                    <table class="changes">
+                        <thead>
+                            <tr>
+                                <th scope="col">When the file has</th>
+                                <th scope="col">Cidarr does</th>
+                                <th scope="col">Video</th>
+                                <th scope="col">Audio</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>
+                                    A wrong H.264 level, or an MP4 index at the
+                                    end of the file
+                                </td>
+                                <td>
+                                    <span class="badge badge-metadata"
+                                        >Metadata only</span
+                                    >
+                                </td>
+                                <td>Copied</td>
+                                <td>Copied</td>
+                            </tr>
+                            <tr>
+                                <td>Compatible video and audio in an MKV</td>
+                                <td>
+                                    <span class="badge badge-remux"
+                                        >Remux only</span
+                                    >
+                                </td>
+                                <td>Copied</td>
+                                <td>Copied</td>
+                            </tr>
+                            <tr>
+                                <td>DTS, TrueHD or FLAC audio</td>
+                                <td>
+                                    <span class="badge badge-audio"
+                                        >Audio only</span
+                                    >
+                                </td>
+                                <td>Copied</td>
+                                <td class="changed">Converted</td>
+                            </tr>
+                            <tr>
+                                <td>HEVC, HDR, 4K or interlaced video</td>
+                                <td>
+                                    <span class="badge badge-video"
+                                        >Video re-encode</span
+                                    >
+                                </td>
+                                <td class="changed">Converted</td>
+                                <td>Converted if needed</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="feature">
+                    <div class="feature-text">
+                        <h3>See why a file needs work</h3>
+                        <p>
+                            Needs Work lists every file that won't direct-play,
+                            the reason in plain language, and roughly how long
+                            the fix will take.
+                        </p>
+                        <p>
+                            Your existing library is only analysed until you
+                            press Convert. Turn on Approve Before Converting and
+                            new imports wait for you too.
+                        </p>
+                    </div>
+                    <img
+                        class="screenshot"
+                        src="screenshots/needs-work-1280.webp"
+                        srcset="
+                            screenshots/needs-work-1280.webp 1280w,
+                            screenshots/needs-work.webp      2560w
+                        "
+                        sizes="(min-width: 1180px) 740px, 94vw"
+                        width="1280"
+                        height="720"
+                        loading="lazy"
+                        alt="The Needs Work page, listing films with the type of change, the reason, the size and the estimated time."
+                    />
+                </div>
+
+                <div class="feature">
+                    <div class="feature-text">
+                        <h3>Works like Sonarr and Radarr</h3>
+                        <p>
+                            Pages and settings have the same names and places as
+                            in Sonarr and Radarr. Queue shows progress, speed
+                            and time left. History keeps the result and log of
+                            every file.
+                        </p>
+                        <p>
+                            Connect as many Sonarr and Radarr instances as you
+                            run. Cidarr registers the webhooks for you.
+                        </p>
+                    </div>
+                    <img
+                        class="screenshot"
+                        src="screenshots/queue-1280.webp"
+                        srcset="
+                            screenshots/queue-1280.webp 1280w,
+                            screenshots/queue.webp      2560w
+                        "
+                        sizes="(min-width: 1180px) 740px, 94vw"
+                        width="1280"
+                        height="720"
+                        loading="lazy"
+                        alt="The Queue page, with one film converting at 43 percent and four files up next."
+                    />
+                </div>
+
+                <div class="facts">
+                    <div>
+                        <h3>What you end up with</h3>
+                        <dl>
+                            <dt>Container</dt>
+                            <dd>MP4 that starts playing right away</dd>
+                            <dt>Video</dt>
+                            <dd>
+                                H.264, 8-bit SDR, up to 1080p and 30&nbsp;fps
+                            </dd>
+                            <dt>Audio</dt>
+                            <dd>
+                                An AAC stereo track per language, with
+                                compatible surround kept
+                            </dd>
+                            <dt>Subtitles</dt>
+                            <dd>
+                                Text subtitles kept; image subtitles such as PGS
+                                dropped
+                            </dd>
+                        </dl>
+                        <p class="note">
+                            This is the default for now. Profiles that let you
+                            choose, including keeping 4K, are on the
+                            <a
+                                href="https://github.com/Cidarr/Cidarr/blob/main/TODO.md"
+                                >roadmap</a
+                            >, along with hardware encoding.
+                        </p>
+                    </div>
+                    <div>
+                        <h3>What happens to your originals</h3>
+                        <p>
+                            Cidarr writes to a separate file and replaces the
+                            original in one step at the end. If a conversion
+                            fails or you cancel it, the original stays where it
+                            was.
+                        </p>
+                        <p>
+                            After a successful conversion, Cidarr deletes the
+                            original. To keep it, turn on the Recycle Bin under
+                            Settings, then Media Management, before your first
+                            conversion. You can then restore originals from
+                            History.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="wrap section" id="download">
+                <h2>Download</h2>
+                <p class="section-intro">
+                    Cidarr runs in Docker on amd64 and arm64. The image follows
+                    the linuxserver.io layout, with <code>PUID</code>,
+                    <code>PGID</code> and a <code>/config</code> volume.
+                </p>
+
+                <div class="install">
+                    <div class="tabs">
+                        <input
+                            type="radio"
+                            name="install"
+                            id="tab-compose"
+                            checked
+                        />
+                        <label for="tab-compose">Docker Compose</label>
+                        <input type="radio" name="install" id="tab-cli" />
+                        <label for="tab-cli">Docker CLI</label>
+
+                        <div class="panel panel-compose">
+                            <pre tabindex="0"><code>services:
+  cidarr:
+    image: ghcr.io/cidarr/cidarr:latest
+    container_name: cidarr
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - /path/to/cidarr/config:/config
+      - /path/to/tv:/tv          # same container path as in Sonarr
+      - /path/to/movies:/movies  # same container path as in Radarr
+    ports:
+      - 5656:5656
+    restart: unless-stopped</code></pre>
+                        </div>
+                        <div class="panel panel-cli">
+                            <pre tabindex="0"><code>docker run -d \
+  --name=cidarr \
+  -e PUID=1000 \
+  -e PGID=1000 \
+  -e TZ=Etc/UTC \
+  -p 5656:5656 \
+  -v /path/to/cidarr/config:/config \
+  -v /path/to/tv:/tv \
+  -v /path/to/movies:/movies \
+  --restart unless-stopped \
+  ghcr.io/cidarr/cidarr:latest</code></pre>
+                        </div>
+                    </div>
+
+                    <div class="first-run">
+                        <h3>First run</h3>
+                        <ol>
+                            <li>
+                                Open <code>http://your-ip:5656</code> and create
+                                a username and password.
+                            </li>
+                            <li>
+                                Under Settings, add Sonarr or Radarr with its
+                                URL and API key. Leave
+                                <strong>Set up webhook automatically</strong>
+                                checked.
+                            </li>
+                            <li>
+                                Mount your media at the same container paths as
+                                in Sonarr and Radarr. If they differ, add a
+                                Remote Path Mapping.
+                            </li>
+                            <li>
+                                Turn on the Recycle Bin if you want to keep
+                                originals. It is off by default.
+                            </li>
+                        </ol>
+                        <p>
+                            Coming from Cdarr v1? Read the
+                            <a
+                                href="https://github.com/Cidarr/Cidarr#migrating-from-cdarr-v1"
+                                >migration notes</a
+                            >
+                            first.
+                        </p>
+                    </div>
+                </div>
+            </section>
+
+            <section class="wrap section split">
+                <div id="support">
+                    <h2>Support</h2>
+                    <p>
+                        The
+                        <a href="https://github.com/Cidarr/Cidarr#readme"
+                            >README</a
+                        >
+                        covers reverse proxies, permissions and password resets.
+                        Found a bug or missing something?
+                        <a href="https://github.com/Cidarr/Cidarr/issues"
+                            >Open an issue on GitHub</a
+                        >.
+                    </p>
+                </div>
+                <div id="donate">
+                    <h2>Donate</h2>
+                    <p>
+                        Cidarr is free and open source. If you find it useful,
+                        you can
+                        <a href="https://github.com/sponsors/wake-up-jelle"
+                            >sponsor its development on GitHub</a
+                        >.
+                    </p>
+                </div>
+            </section>
+        </main>
+
+        <footer class="site-footer">
+            <div class="wrap">
+                <p>
+                    Cidarr is released under the
+                    <a href="https://github.com/Cidarr/Cidarr/blob/main/LICENSE"
+                        >MIT license</a
+                    >. It is not affiliated with Sonarr, Radarr, Jellyfin, Plex
+                    or Emby.
+                </p>
+                <p>
+                    Film posters in the screenshots are cropped.
+                    <a
+                        href="https://commons.wikimedia.org/wiki/File:Big_buck_bunny_poster_big.jpg"
+                        >Big Buck Bunny</a
+                    >,
+                    <a
+                        href="https://commons.wikimedia.org/wiki/File:Sintel_poster.jpg"
+                        >Sintel</a
+                    >
+                    and
+                    <a
+                        href="https://commons.wikimedia.org/wiki/File:Tos-poster.png"
+                        >Tears of Steel</a
+                    >
+                    © Blender Foundation,
+                    <a href="https://creativecommons.org/licenses/by/3.0/"
+                        >CC BY 3.0</a
+                    >.
+                    <a
+                        href="https://commons.wikimedia.org/wiki/File:ElephantsDreamPoster.jpg"
+                        >Elephants Dream</a
+                    >
+                    by Bassam Kurdali, Andy Goralczyk and the Blender
+                    Foundation, and
+                    <a
+                        href="https://commons.wikimedia.org/wiki/File:CosmosLaundromatPoster.jpg"
+                        >Cosmos Laundromat</a
+                    >
+                    by Andy Goralczyk and the Blender Foundation,
+                    <a href="https://creativecommons.org/licenses/by/4.0/"
+                        >CC BY 4.0</a
+                    >. The other posters are in the public domain.
+                </p>
+            </div>
+        </footer>
+    </body>
+</html>
