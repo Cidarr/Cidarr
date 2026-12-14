@@ -8,7 +8,7 @@ return [
 
     'config_folder' => '/config',
 
-    'ffmpeg_version' => '7.1',
+    'ffmpeg_version' => '8.1',
 
     'ffmpeg' => '/usr/lib/jellyfin-ffmpeg/ffmpeg',
 

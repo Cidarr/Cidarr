@@ -41,7 +41,7 @@ test('shows the about details right away and health and disk space as deferred p
         ->assertInertia(fn (Assert $page) => $page
             ->component('system/Status')
             ->where('about.version', '3.0.0')
-            ->where('about.ffmpegVersion', '7.1.3-Jellyfin')
+            ->where('about.ffmpegVersion', '8.1.3-Jellyfin')
             ->where('about.appDataDirectory', Storage::path('config'))
             ->where('about.uptime', '1 day 2 hours')
             ->missing('health')

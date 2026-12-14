@@ -120,7 +120,7 @@ function fakeMountPoints(string ...$mountPoints): void
  * @return array<string, Closure(PendingProcess): mixed>
  */
 function systemToolFakes(
-    string $version = '7.1.3-Jellyfin',
+    string $version = '8.1.3-Jellyfin',
     bool $hasTonemapx = true,
     bool $hasLibx264 = true,
     bool $hasOnlyFirstVframe = true,

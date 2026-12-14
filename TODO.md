@@ -23,7 +23,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 ### Groundwork
 
 - [x] Test clips and samples from real libraries to test against.
-- [x] A fixed ffmpeg version in the image (`jellyfin-ffmpeg=7.1.3_p5-r0`).
+- [x] A fixed ffmpeg version in the image (`jellyfin-ffmpeg=8.1.3_p1-r1`).
 - [x] Automated checks and tests for every change.
 
 ### Converting files

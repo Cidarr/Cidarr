@@ -212,7 +212,7 @@ test('loading the settings page re-checks its connections so the sidebar badge c
     Storage::fake();
     Storage::makeDirectory('data/tv');
     $localTv = Storage::path('data/tv');
-    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.ffmpeg_version' => '7.1']);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.ffmpeg_version' => '8.1']);
 
     $sonarr = ArrConnection::factory()->sonarr()->create(['name' => 'Sonarr']);
     $mapping = ArrPathMapping::factory()->create(['arr_connection_id' => $sonarr->id, 'remote_path' => '/series', 'local_path' => $localTv]);

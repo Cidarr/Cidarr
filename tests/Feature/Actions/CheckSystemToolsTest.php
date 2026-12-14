@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
 beforeEach(function () {
-    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.ffmpeg_version' => '7.1']);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.ffmpeg_version' => '8.1']);
 });
 
 /**
@@ -22,21 +22,21 @@ test('accepts any jellyfin-ffmpeg patch release of the required version', functi
     Process::fake(systemToolFakes(version: $version));
 
     expect(systemToolMessages())->toBe([]);
-})->with(['7.1.3-Jellyfin', '7.1.9-Jellyfin']);
+})->with(['8.1.3-Jellyfin', '8.1.9-Jellyfin']);
 
 test('reports a jellyfin-ffmpeg of another version for both ffmpeg and ffprobe', function (string $version) {
     Process::fake(systemToolFakes(version: $version));
 
     expect(systemToolMessages())->toBe([
-        'Cidarr needs jellyfin-ffmpeg 7.1.x, but ffmpeg at '.PHP_BINARY." is version {$version}. The Cidarr Docker image includes the right version.",
-        'Cidarr needs jellyfin-ffmpeg 7.1.x, but ffprobe at '.PHP_BINARY." is version {$version}. The Cidarr Docker image includes the right version.",
+        'Cidarr needs jellyfin-ffmpeg 8.1.x, but ffmpeg at '.PHP_BINARY." is version {$version}. The Cidarr Docker image includes the right version.",
+        'Cidarr needs jellyfin-ffmpeg 8.1.x, but ffprobe at '.PHP_BINARY." is version {$version}. The Cidarr Docker image includes the right version.",
     ]);
-})->with(['7.0.2-Jellyfin', '7.2.0-Jellyfin']);
+})->with(['8.0.2-Jellyfin', '8.2.0-Jellyfin']);
 
 test('reports an ffmpeg that is not the jellyfin build, even with the right version', function () {
-    Process::fake(systemToolFakes(version: '7.1.3'));
+    Process::fake(systemToolFakes(version: '8.1.3'));
 
-    expect(systemToolMessages()[0])->toBe('ffmpeg at '.PHP_BINARY.' is not jellyfin-ffmpeg (version 7.1.3). Cidarr needs jellyfin-ffmpeg 7.1.x for HDR tonemapping and probing. The Cidarr Docker image includes it.');
+    expect(systemToolMessages()[0])->toBe('ffmpeg at '.PHP_BINARY.' is not jellyfin-ffmpeg (version 8.1.3). Cidarr needs jellyfin-ffmpeg 8.1.x for HDR tonemapping and probing. The Cidarr Docker image includes it.');
 });
 
 test('reports each missing feature Cidarr relies on', function (array $fakeOptions, string $message) {
