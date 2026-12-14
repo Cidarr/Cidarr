@@ -82,7 +82,15 @@ jobs:
   smoke-test:
     needs: test
     if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
 
     steps:
       - name: Checkout code
@@ -102,8 +110,8 @@ jobs:
           tags: cidarr:smoke
           build-args: |
             CIDARR_VERSION=3.0.0-smoke
-          cache-from: type=gha,scope=prod
-          cache-to: type=gha,mode=max,scope=prod
+          cache-from: type=gha,scope=prod-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=prod-${{ matrix.arch }}
 
       - name: Boot container and verify services
         run: |
@@ -148,9 +156,91 @@ jobs:
         if: always()
         run: docker rm -f cidarr-smoke || true
 
-  publish:
+  build:
     needs: smoke-test
     if: github.event_name != 'pull_request'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tags: ${{ steps.meta.outputs.tags }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: |
+            ghcr.io/cidarr/cidarr
+            docker.io/cidarr/cidarr
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/main' }}
+          flavor: |
+            latest=auto
+
+      - name: Build and push image to GHCR by digest
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: prod
+          provenance: false
+          outputs: type=image,push-by-digest=true,name-canonical=true,push=${{ steps.meta.outputs.tags != '' }}
+          tags: ghcr.io/cidarr/cidarr
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            CIDARR_VERSION=${{ github.event_name == 'release' && steps.meta.outputs.version || 'dev' }}
+          cache-from: type=gha,scope=prod-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=prod-${{ matrix.arch }}
+
+      - name: Export digest
+        if: steps.meta.outputs.tags != ''
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+
+      - name: Upload digest
+        if: steps.meta.outputs.tags != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: needs.build.outputs.tags != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -162,8 +252,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Download digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: ${{ runner.temp }}/digests
+          merge-multiple: true
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -181,35 +275,18 @@ jobs:
           username: cidarr
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Extract Docker metadata
-        id: meta
-        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
-        with:
-          images: |
-            ghcr.io/cidarr/cidarr
-            docker.io/cidarr/cidarr
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=raw,value=develop,enable=${{ github.ref == 'refs/heads/main' }}
-          flavor: |
-            latest=auto
+      - name: Tag multi-arch image
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          TAGS: ${{ needs.build.outputs.tags }}
+        run: |
+          set -euo pipefail
 
-      - name: Build and push multi-arch image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          target: prod
-          platforms: linux/amd64,linux/arm64
-          provenance: false
-          push: ${{ steps.meta.outputs.tags != '' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            CIDARR_VERSION=${{ github.event_name == 'release' && steps.meta.outputs.version || 'dev' }}
-          cache-from: type=gha,scope=prod
-          cache-to: type=gha,mode=max,scope=prod
+          digests=(*)
+          [[ ${#digests[@]} -eq 2 ]] || { echo "Expected an amd64 and an arm64 digest, found: ${digests[*]}"; exit 1; }
+
+          mapfile -t tags <<< "$TAGS"
+          docker buildx imagetools create "${tags[@]/#/--tag=}" "${digests[@]/#/ghcr.io/cidarr/cidarr@sha256:}"
 
       - name: Prepare README for Docker Hub
         if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease) }}
