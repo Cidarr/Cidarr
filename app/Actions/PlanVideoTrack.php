@@ -8,6 +8,7 @@ use App\Data\PlaybackProfile;
 use App\Data\Ratio;
 use App\Data\VideoStream;
 use App\Enums\ProblemArea;
+use App\Support\MediaLabel;
 use Illuminate\Support\Number;
 use InvalidArgumentException;
 
@@ -32,11 +33,13 @@ final class PlanVideoTrack
     public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report): PlannedTrack
     {
         if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
+            $codec = MediaLabel::codec($video->codec);
+
             return new PlannedTrack(
                 type: 'v',
                 source: $video->index,
                 options: ['-c:{track}', 'copy'],
-                step: "Copy video #{$video->index} ({$video->codec} {$video->width}×{$video->height}) as it is.",
+                step: "Copy video #{$video->index} ({$codec} {$video->width}×{$video->height}) as it is.",
             );
         }
 
@@ -80,7 +83,7 @@ final class PlanVideoTrack
                 '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
                 ...($video->hasClosedCaptions ? ['-a53cc:{track}', '0'] : []), // libx264 copies A/53 closed captions by default unless disabled
             ],
-            step: "Encode video #{$video->index} to H.264 {$width}×{$height} at CRF {$profile->videoCrf}, peaks at most ".Number::format($rung['maxBitrate']).' kb/s'
+            step: "Encode video #{$video->index} to H.264 {$width}×{$height} (high quality, up to ".self::formatBitrate($rung['maxBitrate']).')'
                 .($changes->isEmpty() ? '' : ': '.$changes->join(', ', ' and ')).'.',
         );
     }
@@ -171,6 +174,8 @@ final class PlanVideoTrack
             ? " and {$fixes->first()}"
             : ', '.$fixes->join(', ', ' and ');
 
+        $codec = MediaLabel::codec($video->codec);
+
         return new PlannedTrack(
             type: 'v',
             source: $video->index,
@@ -178,7 +183,7 @@ final class PlanVideoTrack
                 '-c:{track}', 'copy',
                 '-bsf:{track}', $filters->join(','),
             ],
-            step: "Copy video #{$video->index} ({$video->codec} {$video->width}×{$video->height}){$summary}.",
+            step: "Copy video #{$video->index} ({$codec} {$video->width}×{$video->height}){$summary}.",
         );
     }
 
@@ -214,5 +219,14 @@ final class PlanVideoTrack
     private static function even(float $value): int
     {
         return max(2, (int) round($value / 2) * 2);
+    }
+
+    private static function formatBitrate(int $kbps): string
+    {
+        if ($kbps >= 1000) {
+            return Number::format($kbps / 1000, maxPrecision: 1).' Mb/s';
+        }
+
+        return Number::format($kbps).' kb/s';
     }
 }

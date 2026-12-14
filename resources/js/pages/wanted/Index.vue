@@ -1,32 +1,47 @@
 <script setup lang="ts">
 import {
     faArrowDownShortWide,
+    faArrowRight,
     faArrowUpWideShort,
+    faArrowsRotate,
+    faBookmark,
     faBoxOpen,
+    faChevronDown,
+    faChevronUp,
     faCircleCheck,
     faClipboardList,
+    faClock,
     faFilm,
     faFilter,
     faForwardFast,
     faMagnifyingGlass,
     faPlay,
+    faPlug,
+    faSliders,
     faSort,
+    faSpinner,
     faTags,
     faTv,
     faVideo,
     faVolumeHigh,
+    faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { watchDebounced } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import NeedsWorkController from '@/actions/App/Http/Controllers/Library/NeedsWorkController';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import EmptyState from '@/components/EmptyState.vue';
 import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
 import MediaStatusBadge from '@/components/library/MediaStatusBadge.vue';
+import WorkTypeBadge from '@/components/library/WorkTypeBadge.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
+import PaginationBar from '@/components/PaginationBar.vue';
+import TableOptionsModal from '@/components/TableOptionsModal.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -48,6 +63,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useTablePageSize } from '@/composables/useTablePageSize';
 import { formatBytes } from '@/lib/formatBytes';
+import { queue as activityQueue } from '@/routes/activity';
+import { index as moviesIndex } from '@/routes/movies';
+import { index as seriesIndex } from '@/routes/series';
+import { index as arrIndex } from '@/routes/settings/arr';
+import { edit as mediaManagementEdit } from '@/routes/settings/media-management';
 import { index as wantedIndex } from '@/routes/wanted';
 
 type WorkCategoryKey = 'metadata' | 'remux' | 'audio' | 'video';
@@ -103,7 +123,12 @@ const props = defineProps<{
     sort: string;
     direction: 'asc' | 'desc';
     pageSize: number;
+    hasArrConnections: boolean;
+    analysedManagedCount: number;
+    pendingCount: number;
+    queuedCount: number;
     dryRun: DryRunSummary;
+    filteredDryRun: DryRunSummary;
     items: PaginatedItems;
 }>();
 
@@ -113,6 +138,13 @@ const CATEGORY_ORDER: WorkCategoryKey[] = [
     'audio',
     'video',
 ];
+
+const CATEGORY_CAPTIONS: Record<WorkCategoryKey, string> = {
+    metadata: 'Fast layout/tag fix · no re-encode',
+    remux: 'Fast container swap · no quality loss',
+    audio: 'Audio only · video untouched',
+    video: 'Full re-encode · slowest',
+};
 
 const TYPE_FILTERS = [
     { value: 'all', label: 'All media' },
@@ -135,15 +167,35 @@ const SORTS = [
     { value: 'size', label: 'Size' },
 ];
 
-const searchInput = ref(props.search);
-const selectedIds = ref<number[]>([]);
-const isConvertingSelected = ref(false);
-const isConvertingAll = ref(false);
-const isConfirmAllOpen = ref(false);
-const isDryRunOpen = ref(false);
-const busyIds = ref<number[]>([]);
+const page = usePage<{
+    recycleBinEnabled?: boolean;
+    librarySync?: { syncing: string[] } | null;
+}>();
+const recycleBinEnabled = computed(() => Boolean(page.props.recycleBinEnabled));
+const isLibrarySyncing = computed(
+    () => (page.props.librarySync?.syncing.length ?? 0) > 0,
+);
 
-const { buildQuery } = useTablePageSize(
+const searchInput = ref(props.search);
+const lastRequestedSearch = ref(props.search);
+const selectedIds = ref<number[]>([]);
+const isConvertingBulk = ref(false);
+const confirmConvertMode = ref<'selected' | 'filtered' | 'all' | null>(null);
+const isDryRunOpen = ref(false);
+const isOptionsOpen = ref(false);
+const convertingIds = ref<number[]>([]);
+const unmanagingIds = ref<number[]>([]);
+
+const isConfirmConvertOpen = computed({
+    get: () => confirmConvertMode.value !== null,
+    set: (open: boolean) => {
+        if (!open && !isConvertingBulk.value) {
+            confirmConvertMode.value = null;
+        }
+    },
+});
+
+const { applyPageSize, buildQuery } = useTablePageSize(
     'wanted',
     25,
     () => props.pageSize,
@@ -170,6 +222,8 @@ watch(
 watch(
     () => props.search,
     (value) => {
+        lastRequestedSearch.value = value;
+
         if (value !== searchInput.value.trim()) {
             searchInput.value = value;
         }
@@ -181,9 +235,11 @@ watchDebounced(
     (value) => {
         const trimmed = value.trim();
 
-        if (trimmed === props.search) {
+        if (trimmed === props.search || trimmed === lastRequestedSearch.value) {
             return;
         }
+
+        lastRequestedSearch.value = trimmed;
 
         router.get(
             wantedIndex.url({
@@ -208,23 +264,152 @@ const allVisibleSelected = computed(
         selectableIds.value.every((id) => selectedIds.value.includes(id)),
 );
 
+const hasActiveFilters = computed(
+    () => props.type !== 'all' || props.work !== 'all' || props.search !== '',
+);
+
+const isSortActive = computed(
+    () => props.sort !== 'title' || props.direction !== 'asc',
+);
+
+const isFilterMenuActive = computed(
+    () => props.type !== 'all' || props.work !== 'all',
+);
+
+const activeTypeLabel = computed(
+    () => TYPE_FILTERS.find((item) => item.value === props.type)?.label ?? '',
+);
+
+const activeWorkLabel = computed(
+    () => WORK_FILTERS.find((item) => item.value === props.work)?.label ?? '',
+);
+
 const activeFilterLabel = computed(() => {
+    const activeCount =
+        (props.type !== 'all' ? 1 : 0) + (props.work !== 'all' ? 1 : 0);
+
+    if (activeCount > 1) {
+        return `${activeCount} Filters`;
+    }
+
     if (props.work !== 'all') {
-        return (
-            WORK_FILTERS.find((item) => item.value === props.work)?.label ??
-            'Filter'
-        );
+        return activeWorkLabel.value || 'Filter';
     }
 
     if (props.type !== 'all') {
-        return (
-            TYPE_FILTERS.find((item) => item.value === props.type)?.label ??
-            'Filter'
-        );
+        return activeTypeLabel.value || 'Filter';
     }
 
     return 'Filter';
 });
+
+const selectedRows = computed(() => {
+    const idSet = new Set(selectedIds.value);
+
+    return props.items.data.filter(
+        (row) => idSet.has(row.id) && row.activeConversionStatus === null,
+    );
+});
+
+const selectedDryRun = computed<DryRunSummary>(() => {
+    const categories: Record<WorkCategoryKey, DryRunCategory> = {
+        metadata: {
+            ...props.dryRun.categories.metadata,
+            count: 0,
+            size: 0,
+            estimatedSeconds: null,
+        },
+        remux: {
+            ...props.dryRun.categories.remux,
+            count: 0,
+            size: 0,
+            estimatedSeconds: null,
+        },
+        audio: {
+            ...props.dryRun.categories.audio,
+            count: 0,
+            size: 0,
+            estimatedSeconds: null,
+        },
+        video: {
+            ...props.dryRun.categories.video,
+            count: 0,
+            size: 0,
+            estimatedSeconds: null,
+        },
+    };
+
+    let totalSize = 0;
+    let totalSeconds = 0;
+    let hasAnyEstimate = false;
+
+    for (const row of selectedRows.value) {
+        const category = categories[row.workType];
+        const size = row.size ?? 0;
+
+        category.count += 1;
+        category.size += size;
+        totalSize += size;
+
+        if (row.estimatedSeconds !== null) {
+            category.estimatedSeconds =
+                (category.estimatedSeconds ?? 0) + row.estimatedSeconds;
+            totalSeconds += row.estimatedSeconds;
+            hasAnyEstimate = true;
+        }
+    }
+
+    return {
+        totalFiles: selectedRows.value.length,
+        totalSize,
+        estimatedSeconds: hasAnyEstimate ? totalSeconds : null,
+        categories,
+    };
+});
+
+const confirmSummary = computed(() => {
+    if (confirmConvertMode.value === 'selected') {
+        return selectedDryRun.value;
+    }
+
+    if (confirmConvertMode.value === 'filtered') {
+        return props.filteredDryRun;
+    }
+
+    return props.dryRun;
+});
+
+const confirmTitle = computed(() => {
+    if (confirmConvertMode.value === 'selected') {
+        return 'Convert selected files needing work?';
+    }
+
+    if (confirmConvertMode.value === 'filtered') {
+        return 'Convert filtered files needing work?';
+    }
+
+    return 'Convert all files needing work?';
+});
+
+const confirmDescription = computed(() => {
+    const scope =
+        confirmConvertMode.value === 'selected'
+            ? 'selected'
+            : confirmConvertMode.value === 'filtered'
+              ? 'matching'
+              : 'managed';
+    const noun = confirmSummary.value.totalFiles === 1 ? 'file' : 'files';
+    const estimate =
+        confirmSummary.value.estimatedSeconds !== null
+            ? `, estimated ${formatEstimate(confirmSummary.value.estimatedSeconds)}`
+            : '';
+
+    return `This will queue ${confirmSummary.value.totalFiles} ${scope} ${noun} (${formatBytes(confirmSummary.value.totalSize)}${estimate}) for conversion.`;
+});
+
+const hasNoNeedsWorkAtAll = computed(
+    () => props.dryRun.totalFiles === 0 && props.queuedCount === 0,
+);
 
 function visitWith(overrides: Record<string, string | number | null>): void {
     router.get(
@@ -235,7 +420,15 @@ function visitWith(overrides: Record<string, string | number | null>): void {
 }
 
 function submitSearch(): void {
-    visitWith({ search: searchInput.value.trim() || null, page: null });
+    const trimmed = searchInput.value.trim();
+    lastRequestedSearch.value = trimmed;
+    visitWith({ search: trimmed || null, page: null });
+}
+
+function clearSearch(): void {
+    lastRequestedSearch.value = '';
+    searchInput.value = '';
+    visitWith({ search: null, page: null });
 }
 
 function selectType(value: string): void {
@@ -244,6 +437,12 @@ function selectType(value: string): void {
 
 function selectWork(value: string): void {
     visitWith({ work: value === 'all' ? null : value, page: null });
+}
+
+function clearAllFilters(): void {
+    lastRequestedSearch.value = '';
+    searchInput.value = '';
+    visitWith({ type: null, work: null, search: null, page: null });
 }
 
 function toggleCategoryFilter(key: WorkCategoryKey): void {
@@ -275,54 +474,58 @@ function toggleSelectRow(id: number, checked: boolean): void {
     }
 }
 
-function convertSelected(): void {
-    if (selectedIds.value.length === 0 || isConvertingSelected.value) {
+function openConvertConfirm(mode: 'selected' | 'filtered' | 'all'): void {
+    if (mode === 'selected' && selectedIds.value.length === 0) {
         return;
     }
 
-    isConvertingSelected.value = true;
-
-    router.post(
-        NeedsWorkController.convert.url(),
-        { ids: selectedIds.value },
-        {
-            preserveScroll: true,
-            onSuccess: () => {
-                selectedIds.value = [];
-            },
-            onFinish: () => {
-                isConvertingSelected.value = false;
-            },
-        },
-    );
+    confirmConvertMode.value = mode;
 }
 
-function confirmConvertAll(): void {
-    if (isConvertingAll.value) {
+function submitConfirmConvert(): void {
+    if (isConvertingBulk.value || confirmConvertMode.value === null) {
         return;
     }
 
-    isConvertingAll.value = true;
+    const mode = confirmConvertMode.value;
+    const payload =
+        mode === 'selected'
+            ? { ids: selectedIds.value }
+            : mode === 'filtered'
+              ? {
+                    filtered: true,
+                    type: props.type,
+                    work: props.work,
+                    search: props.search,
+                }
+              : { all: true };
 
-    router.post(
-        NeedsWorkController.convert.url(),
-        { all: true },
-        {
-            preserveScroll: true,
-            onFinish: () => {
-                isConvertingAll.value = false;
-                isConfirmAllOpen.value = false;
-            },
+    isConvertingBulk.value = true;
+
+    router.post(NeedsWorkController.convert.url(), payload, {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (mode === 'selected') {
+                selectedIds.value = [];
+            }
+
+            confirmConvertMode.value = null;
         },
-    );
+        onFinish: () => {
+            isConvertingBulk.value = false;
+        },
+    });
 }
 
 function convertSingle(row: WantedRow): void {
-    if (busyIds.value.includes(row.id)) {
+    if (
+        convertingIds.value.includes(row.id) ||
+        unmanagingIds.value.includes(row.id)
+    ) {
         return;
     }
 
-    busyIds.value = [...busyIds.value, row.id];
+    convertingIds.value = [...convertingIds.value, row.id];
 
     router.post(
         NeedsWorkController.convert.url(),
@@ -330,18 +533,23 @@ function convertSingle(row: WantedRow): void {
         {
             preserveScroll: true,
             onFinish: () => {
-                busyIds.value = busyIds.value.filter((id) => id !== row.id);
+                convertingIds.value = convertingIds.value.filter(
+                    (id) => id !== row.id,
+                );
             },
         },
     );
 }
 
 function unmanageRow(row: WantedRow): void {
-    if (busyIds.value.includes(row.id)) {
+    if (
+        unmanagingIds.value.includes(row.id) ||
+        convertingIds.value.includes(row.id)
+    ) {
         return;
     }
 
-    busyIds.value = [...busyIds.value, row.id];
+    unmanagingIds.value = [...unmanagingIds.value, row.id];
 
     router.patch(
         NeedsWorkController.unmanage.url(row.id),
@@ -349,48 +557,30 @@ function unmanageRow(row: WantedRow): void {
         {
             preserveScroll: true,
             onFinish: () => {
-                busyIds.value = busyIds.value.filter((id) => id !== row.id);
+                unmanagingIds.value = unmanagingIds.value.filter(
+                    (id) => id !== row.id,
+                );
             },
         },
     );
 }
 
-function workBadgeClass(workType: WorkCategoryKey): string {
-    switch (workType) {
-        case 'metadata':
-            return 'border-success/50 text-success';
-        case 'remux':
-            return 'border-info/50 text-info';
-        case 'audio':
-            return 'border-warning/60 text-warning';
-        case 'video':
-            return 'border-destructive/50 text-destructive';
-    }
-}
-
-function workCardAccent(workType: WorkCategoryKey): string {
-    switch (workType) {
-        case 'metadata':
-            return 'border-l-success';
-        case 'remux':
-            return 'border-l-info';
-        case 'audio':
-            return 'border-l-warning';
-        case 'video':
-            return 'border-l-destructive';
+function saveOptions(nextPageSize: number): void {
+    if (nextPageSize !== props.pageSize) {
+        applyPageSize(nextPageSize);
     }
 }
 
 function workIconColor(workType: WorkCategoryKey): string {
     switch (workType) {
         case 'metadata':
-            return 'text-success';
+            return 'text-emerald-600 dark:text-emerald-400/85';
         case 'remux':
-            return 'text-info';
+            return 'text-sky-600 dark:text-sky-400/85';
         case 'audio':
-            return 'text-warning';
+            return 'text-amber-600 dark:text-amber-400/85';
         case 'video':
-            return 'text-destructive';
+            return 'text-rose-600 dark:text-rose-300/85';
     }
 }
 
@@ -405,6 +595,22 @@ function workIcon(workType: WorkCategoryKey) {
         case 'video':
             return faVideo;
     }
+}
+
+function sortIcon(column: string) {
+    if (props.sort !== column) {
+        return faSort;
+    }
+
+    return props.direction === 'desc' ? faChevronDown : faChevronUp;
+}
+
+function ariaSort(column: string): 'ascending' | 'descending' | 'none' {
+    if (props.sort !== column) {
+        return 'none';
+    }
+
+    return props.direction === 'desc' ? 'descending' : 'ascending';
 }
 
 function formatEstimate(seconds: number | null): string {
@@ -440,60 +646,73 @@ function formatEstimate(seconds: number | null): string {
     <div class="flex min-h-0 flex-1 flex-col">
         <Head title="Needs Work" />
 
-        <PageToolbar>
+        <PageToolbar overflow-breakpoint="lg">
             <PageToolbarButton
                 label="Convert Selected"
                 :icon="faPlay"
-                :is-spinning="isConvertingSelected"
+                :is-spinning="
+                    isConvertingBulk && confirmConvertMode === 'selected'
+                "
                 :is-disabled="selectedIds.length === 0"
                 data-test="wanted-convert-selected"
-                @click="convertSelected"
+                @click="openConvertConfirm('selected')"
             />
 
-            <PageToolbarButton
-                label="Convert All"
-                :icon="faForwardFast"
-                :is-spinning="isConvertingAll"
-                :is-disabled="dryRun.totalFiles === 0"
-                data-test="wanted-convert-all"
-                @click="isConfirmAllOpen = true"
-            />
-
-            <PageToolbarSeparator />
-
-            <form class="flex items-center px-2" @submit.prevent="submitSearch">
-                <div class="relative">
-                    <FontAwesomeIcon
-                        :icon="faMagnifyingGlass"
-                        class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-toolbar-foreground/60"
-                    />
-                    <input
-                        v-model="searchInput"
-                        type="search"
-                        placeholder="Filter titles…"
-                        aria-label="Filter titles"
-                        class="h-8 w-44 rounded border border-white/15 bg-black/20 pr-2.5 pl-7 text-xs text-toolbar-foreground placeholder:text-toolbar-foreground/60 focus:border-brand focus:outline-none sm:w-56"
-                        data-test="wanted-search"
-                    />
-                </div>
-            </form>
-
-            <template #right>
+            <div class="hidden items-stretch sm:flex">
                 <PageToolbarButton
-                    label="Dry-Run"
-                    title="Preview what Cidarr would do across the entire library"
-                    :icon="faClipboardList"
-                    data-test="wanted-dry-run"
-                    @click="isDryRunOpen = true"
+                    v-if="hasActiveFilters"
+                    :label="`Convert Filtered (${filteredDryRun.totalFiles})`"
+                    :icon="faForwardFast"
+                    :is-spinning="
+                        isConvertingBulk && confirmConvertMode === 'filtered'
+                    "
+                    :is-disabled="filteredDryRun.totalFiles === 0"
+                    data-test="wanted-convert-filtered"
+                    @click="openConvertConfirm('filtered')"
                 />
 
-                <PageToolbarSeparator />
+                <PageToolbarButton
+                    :label="
+                        hasActiveFilters
+                            ? `Convert All (${dryRun.totalFiles})`
+                            : 'Convert All'
+                    "
+                    :icon="faForwardFast"
+                    :is-spinning="
+                        isConvertingBulk && confirmConvertMode === 'all'
+                    "
+                    :is-disabled="dryRun.totalFiles === 0"
+                    data-test="wanted-convert-all"
+                    @click="openConvertConfirm('all')"
+                />
+            </div>
+
+            <template #right>
+                <div class="hidden items-stretch lg:flex">
+                    <PageToolbarButton
+                        label="Options"
+                        :icon="faSliders"
+                        data-test="wanted-options"
+                        @click="isOptionsOpen = true"
+                    />
+
+                    <PageToolbarButton
+                        label="Dry-Run"
+                        title="Preview what Cidarr would do across the entire library"
+                        :icon="faClipboardList"
+                        data-test="wanted-dry-run"
+                        @click="isDryRunOpen = true"
+                    />
+
+                    <PageToolbarSeparator />
+                </div>
 
                 <DropdownMenu>
                     <DropdownMenuTrigger as-child>
                         <PageToolbarButton
                             label="Sort"
                             :icon="faSort"
+                            :is-active="isSortActive"
                             data-test="wanted-sort-menu"
                         />
                     </DropdownMenuTrigger>
@@ -524,6 +743,7 @@ function formatEstimate(seconds: number | null): string {
                         <PageToolbarButton
                             :label="activeFilterLabel"
                             :icon="faFilter"
+                            :is-active="isFilterMenuActive"
                             data-test="wanted-filter-menu"
                         />
                     </DropdownMenuTrigger>
@@ -546,7 +766,7 @@ function formatEstimate(seconds: number | null): string {
                             </span>
                         </DropdownMenuItem>
                         <DropdownMenuSeparator />
-                        <DropdownMenuLabel>Change Type</DropdownMenuLabel>
+                        <DropdownMenuLabel>Change type</DropdownMenuLabel>
                         <DropdownMenuSeparator />
                         <DropdownMenuItem
                             v-for="item in WORK_FILTERS"
@@ -566,39 +786,182 @@ function formatEstimate(seconds: number | null): string {
                     </DropdownMenuContent>
                 </DropdownMenu>
             </template>
+
+            <template #overflow>
+                <DropdownMenuItem
+                    v-if="hasActiveFilters"
+                    class="sm:hidden"
+                    :disabled="filteredDryRun.totalFiles === 0"
+                    @click="openConvertConfirm('filtered')"
+                >
+                    <FontAwesomeIcon
+                        :icon="faForwardFast"
+                        class="mr-2 size-3.5 text-muted-foreground"
+                    />
+                    Convert Filtered ({{ filteredDryRun.totalFiles }})
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                    class="sm:hidden"
+                    :disabled="dryRun.totalFiles === 0"
+                    @click="openConvertConfirm('all')"
+                >
+                    <FontAwesomeIcon
+                        :icon="faForwardFast"
+                        class="mr-2 size-3.5 text-muted-foreground"
+                    />
+                    {{
+                        hasActiveFilters
+                            ? `Convert All (${dryRun.totalFiles})`
+                            : 'Convert All'
+                    }}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator class="sm:hidden" />
+                <DropdownMenuItem @click="isOptionsOpen = true">
+                    <FontAwesomeIcon
+                        :icon="faSliders"
+                        class="mr-2 size-3.5 text-muted-foreground"
+                    />
+                    Options
+                </DropdownMenuItem>
+                <DropdownMenuItem @click="isDryRunOpen = true">
+                    <FontAwesomeIcon
+                        :icon="faClipboardList"
+                        class="mr-2 size-3.5 text-muted-foreground"
+                    />
+                    Dry-Run Report
+                </DropdownMenuItem>
+            </template>
         </PageToolbar>
 
         <PageContentBody>
-            <div
-                v-if="dryRun.totalFiles === 0"
-                class="rounded-[4px] bg-card p-10 text-center shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                data-test="wanted-empty-all"
-            >
-                <FontAwesomeIcon
-                    :icon="faCircleCheck"
-                    class="mb-3 text-3xl text-success"
+            <div v-if="hasNoNeedsWorkAtAll" data-test="wanted-empty-all">
+                <EmptyState
+                    v-if="!hasArrConnections"
+                    :icon="faPlug"
+                    title="No Radarr or Sonarr connected yet"
+                    description="Connect Radarr or Sonarr in Settings to sync your library and see which files need conversion."
+                    data-test="wanted-empty-no-arr"
+                >
+                    <template #actions>
+                        <Button as-child>
+                            <Link :href="arrIndex.url('radarr')">
+                                Connect Radarr
+                            </Link>
+                        </Button>
+                        <Button as-child variant="outline">
+                            <Link :href="arrIndex.url('sonarr')">
+                                Connect Sonarr
+                            </Link>
+                        </Button>
+                    </template>
+                </EmptyState>
+
+                <EmptyState
+                    v-else-if="isLibrarySyncing && analysedManagedCount === 0"
+                    :icon="faArrowsRotate"
+                    variant="info"
+                    class="[&>div:first-child_svg]:animate-spin"
+                    title="Syncing your library…"
+                    description="Cidarr is syncing your connected libraries and checking playback compatibility. Anything that needs work will appear here automatically."
+                    data-test="wanted-empty-syncing"
                 />
-                <h2 class="text-lg font-medium">Everything plays everywhere</h2>
-                <p class="mt-1 text-sm text-muted-foreground">
-                    All analysed files in your managed library already
-                    direct-play without conversion.
-                </p>
+
+                <EmptyState
+                    v-else-if="pendingCount > 0 && analysedManagedCount === 0"
+                    :icon="faClock"
+                    variant="info"
+                    title="Analysing your library…"
+                    :description="`Cidarr is inspecting ${pendingCount} managed ${pendingCount === 1 ? 'file' : 'files'}. Anything that needs work will appear here as analysis finishes.`"
+                    data-test="wanted-empty-analysing"
+                />
+
+                <EmptyState
+                    v-else-if="analysedManagedCount === 0"
+                    :icon="faBookmark"
+                    title="No managed files analysed yet"
+                    description="Sync your library or mark movies and series as Managed so Cidarr can check them for playback compatibility."
+                    data-test="wanted-empty-unmanaged"
+                >
+                    <template #actions>
+                        <Button as-child variant="outline">
+                            <Link :href="moviesIndex.url()">Browse Movies</Link>
+                        </Button>
+                        <Button as-child variant="outline">
+                            <Link :href="seriesIndex.url()">Browse Series</Link>
+                        </Button>
+                    </template>
+                </EmptyState>
+
+                <EmptyState
+                    v-else
+                    :icon="faCircleCheck"
+                    variant="success"
+                    title="Everything plays everywhere"
+                    :description="
+                        pendingCount > 0
+                            ? `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already Direct Play (${pendingCount} more still being analysed).`
+                            : `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already Direct Play without conversion.`
+                    "
+                    data-test="wanted-empty-direct-play"
+                />
             </div>
 
             <template v-else>
                 <div
-                    class="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5"
+                    v-if="queuedCount > 0"
+                    class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-[4px] border border-info/40 bg-info/10 px-4 py-2.5 text-xs"
+                    data-test="wanted-queued-banner"
+                >
+                    <div class="flex items-center gap-2 text-foreground">
+                        <FontAwesomeIcon
+                            :icon="faSpinner"
+                            spin
+                            class="text-info"
+                        />
+                        <span>
+                            <template v-if="dryRun.totalFiles === 0">
+                                {{ queuedCount }}
+                                {{
+                                    queuedCount === 1 ? 'file is' : 'files are'
+                                }}
+                                currently in the queue. Nothing else needs work
+                                right now.
+                            </template>
+                            <template v-else>
+                                {{ queuedCount }}
+                                {{
+                                    queuedCount === 1 ? 'file is' : 'files are'
+                                }}
+                                already in the queue.
+                            </template>
+                        </span>
+                    </div>
+                    <Link
+                        :href="activityQueue.url()"
+                        class="inline-flex items-center gap-1 font-medium text-link hover:text-link-hover hover:underline"
+                    >
+                        View Queue
+                        <FontAwesomeIcon
+                            :icon="faArrowRight"
+                            class="text-[10px]"
+                        />
+                    </Link>
+                </div>
+
+                <div
+                    v-if="dryRun.totalFiles > 0"
+                    class="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-5"
                     data-test="wanted-dry-run-strip"
                 >
                     <button
                         v-for="key in CATEGORY_ORDER"
                         :key="key"
                         type="button"
-                        class="flex cursor-pointer flex-col justify-between gap-2 rounded-[4px] border border-l-[3px] border-border/30 bg-card px-4 py-3 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.08)] transition-all hover:bg-accent/60"
+                        :aria-pressed="work === key"
+                        class="flex cursor-pointer flex-col justify-between gap-2 rounded-[4px] border border-border/40 bg-card px-3 py-2.5 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.08)] transition-all hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-4 sm:py-3"
                         :class="[
-                            workCardAccent(key),
                             work === key
-                                ? 'bg-accent/60 ring-1 ring-brand'
+                                ? 'bg-accent/60 ring-1 ring-emerald-700 dark:ring-brand'
                                 : '',
                             dryRun.categories[key].count === 0 && work !== key
                                 ? 'opacity-55 hover:opacity-85'
@@ -606,19 +969,30 @@ function formatEstimate(seconds: number | null): string {
                         ]"
                         @click="toggleCategoryFilter(key)"
                     >
-                        <div class="flex items-center justify-between gap-2">
-                            <span
-                                class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+                        <div class="space-y-0.5">
+                            <div
+                                class="flex items-center justify-between gap-2"
                             >
-                                {{ dryRun.categories[key].label }}
-                            </span>
-                            <FontAwesomeIcon
-                                :icon="workIcon(key)"
-                                class="text-xs"
-                                :class="workIconColor(key)"
-                            />
+                                <span
+                                    class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+                                >
+                                    {{ dryRun.categories[key].label }}
+                                </span>
+                                <FontAwesomeIcon
+                                    :icon="workIcon(key)"
+                                    class="shrink-0 text-xs"
+                                    :class="workIconColor(key)"
+                                />
+                            </div>
+                            <p
+                                class="text-[11px] leading-snug text-muted-foreground/85"
+                            >
+                                {{ CATEGORY_CAPTIONS[key] }}
+                            </p>
                         </div>
-                        <div class="flex items-baseline justify-between gap-2">
+                        <div
+                            class="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2 xl:flex-col xl:items-start xl:gap-1 2xl:flex-row 2xl:items-baseline 2xl:justify-between 2xl:gap-2"
+                        >
                             <span
                                 class="text-2xl leading-none font-semibold text-foreground tabular-nums"
                             >
@@ -655,21 +1029,31 @@ function formatEstimate(seconds: number | null): string {
 
                     <button
                         type="button"
-                        class="flex cursor-pointer flex-col justify-between gap-2 rounded-[4px] border border-l-[3px] border-border/30 border-l-brand bg-card px-4 py-3 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.08)] transition-all hover:bg-accent/60"
+                        class="col-span-2 flex cursor-pointer flex-col justify-between gap-2 rounded-[4px] border border-border/40 bg-card px-3 py-2.5 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.08)] transition-all hover:bg-accent/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none sm:px-4 sm:py-3 xl:col-span-1"
+                        data-test="wanted-dry-run-total"
                         @click="isDryRunOpen = true"
                     >
-                        <div class="flex items-center justify-between gap-2">
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
                             <span
                                 class="text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
                             >
-                                Total
+                                Ready to Queue
                             </span>
-                            <FontAwesomeIcon
-                                :icon="faClipboardList"
-                                class="text-xs text-brand"
-                            />
+                            <span
+                                class="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 dark:text-brand"
+                            >
+                                View report
+                                <FontAwesomeIcon
+                                    :icon="faArrowRight"
+                                    class="text-[9px]"
+                                />
+                            </span>
                         </div>
-                        <div class="flex items-baseline justify-between gap-2">
+                        <div
+                            class="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-2 xl:flex-col xl:items-start xl:gap-1 2xl:flex-row 2xl:items-baseline 2xl:justify-between 2xl:gap-2"
+                        >
                             <span
                                 class="text-2xl leading-none font-semibold text-foreground tabular-nums"
                             >
@@ -693,7 +1077,10 @@ function formatEstimate(seconds: number | null): string {
                 </div>
 
                 <p
-                    v-if="dryRun.estimatedSeconds === null"
+                    v-if="
+                        dryRun.totalFiles > 0 &&
+                        dryRun.estimatedSeconds === null
+                    "
                     class="mb-4 text-xs text-muted-foreground"
                 >
                     Time estimates will appear automatically once you've
@@ -701,231 +1088,450 @@ function formatEstimate(seconds: number | null): string {
                 </p>
 
                 <div
-                    v-if="items.data.length === 0"
-                    class="rounded-[4px] bg-card p-8 text-center text-sm text-muted-foreground shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                    data-test="wanted-empty-filtered"
+                    class="mb-4 flex flex-wrap items-center justify-between gap-3"
+                    data-test="wanted-subbar"
                 >
-                    No files match the current filter.
+                    <form class="w-full sm:w-72" @submit.prevent="submitSearch">
+                        <div class="relative">
+                            <FontAwesomeIcon
+                                :icon="faMagnifyingGlass"
+                                class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground"
+                            />
+                            <input
+                                v-model="searchInput"
+                                type="search"
+                                placeholder="Filter titles…"
+                                aria-label="Filter titles"
+                                class="h-8 w-full rounded-[4px] border border-input bg-card pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                                data-test="wanted-search"
+                            />
+                            <button
+                                v-if="searchInput"
+                                type="button"
+                                class="absolute top-1/2 right-0 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-[4px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label="Clear search"
+                                @click="clearSearch"
+                            >
+                                <FontAwesomeIcon
+                                    :icon="faXmark"
+                                    class="text-xs"
+                                />
+                            </button>
+                        </div>
+                    </form>
+
+                    <div
+                        v-if="isFilterMenuActive"
+                        class="flex flex-wrap items-center gap-1.5"
+                        data-test="wanted-filter-chips"
+                    >
+                        <Badge
+                            v-if="type !== 'all'"
+                            variant="secondary"
+                            class="h-8 gap-1 py-0 pr-0 pl-2.5 text-xs font-normal"
+                        >
+                            <span>Media: {{ activeTypeLabel }}</span>
+                            <button
+                                type="button"
+                                class="inline-flex size-8 items-center justify-center rounded-r-full hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label="Clear media filter"
+                                @click="selectType('all')"
+                            >
+                                <FontAwesomeIcon
+                                    :icon="faXmark"
+                                    class="text-[10px]"
+                                />
+                            </button>
+                        </Badge>
+                        <Badge
+                            v-if="work !== 'all'"
+                            variant="secondary"
+                            class="h-8 gap-1 py-0 pr-0 pl-2.5 text-xs font-normal"
+                        >
+                            <span>Change type: {{ activeWorkLabel }}</span>
+                            <button
+                                type="button"
+                                class="inline-flex size-8 items-center justify-center rounded-r-full hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label="Clear change type filter"
+                                @click="selectWork('all')"
+                            >
+                                <FontAwesomeIcon
+                                    :icon="faXmark"
+                                    class="text-[10px]"
+                                />
+                            </button>
+                        </Badge>
+                        <button
+                            v-if="
+                                (type !== 'all' ? 1 : 0) +
+                                    (work !== 'all' ? 1 : 0) +
+                                    (search !== '' ? 1 : 0) >
+                                1
+                            "
+                            type="button"
+                            class="inline-flex h-8 items-center rounded px-2 text-xs text-link hover:text-link-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            data-test="wanted-clear-filters"
+                            @click="clearAllFilters"
+                        >
+                            Clear all
+                        </button>
+                    </div>
                 </div>
 
-                <div
-                    v-else
-                    class="overflow-x-auto rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                <EmptyState
+                    v-if="items.data.length === 0"
+                    :icon="faFilter"
+                    title="No files match the current filter"
+                    description="Try clearing or adjusting your active filters to see more files."
+                    data-test="wanted-empty-filtered"
                 >
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr
-                                class="border-b border-border/60 text-left text-xs text-muted-foreground"
-                            >
-                                <th class="w-10 px-3 py-2.5 text-center">
-                                    <Checkbox
-                                        :model-value="allVisibleSelected"
-                                        :disabled="selectableIds.length === 0"
-                                        aria-label="Select all"
-                                        @update:model-value="
-                                            (val) =>
-                                                toggleSelectAll(val === true)
-                                        "
-                                    />
-                                </th>
-                                <th class="px-3 py-2.5 font-medium">Title</th>
-                                <th class="w-40 px-3 py-2.5 font-medium">
-                                    Change
-                                </th>
-                                <th class="px-3 py-2.5 font-medium">
-                                    Why it needs work
-                                </th>
-                                <th class="w-24 px-3 py-2.5 font-medium">
-                                    Size
-                                </th>
-                                <th class="w-24 px-3 py-2.5 font-medium">
-                                    Est. Time
-                                </th>
-                                <th class="w-24 px-3 py-2.5 text-right" />
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr
-                                v-for="row in items.data"
-                                :key="row.id"
-                                class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
-                                data-test="wanted-row"
-                            >
-                                <td class="px-3 py-2.5 text-center">
-                                    <Checkbox
-                                        :model-value="
-                                            selectedIds.includes(row.id)
-                                        "
-                                        :disabled="
-                                            row.activeConversionStatus !== null
-                                        "
-                                        :aria-label="`Select ${row.title}`"
-                                        @update:model-value="
-                                            (val) =>
-                                                toggleSelectRow(
-                                                    row.id,
-                                                    val === true,
-                                                )
-                                        "
-                                    />
-                                </td>
-                                <td class="px-3 py-2.5">
-                                    <div class="flex items-start gap-2">
-                                        <FontAwesomeIcon
-                                            :icon="
-                                                row.mediaType === 'movie'
-                                                    ? faFilm
-                                                    : faTv
+                    <template #actions>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            @click="clearAllFilters"
+                        >
+                            Clear filters
+                        </Button>
+                    </template>
+                </EmptyState>
+
+                <template v-else>
+                    <div
+                        class="overflow-x-auto rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                    >
+                        <table class="w-full min-w-[760px] text-sm">
+                            <thead>
+                                <tr
+                                    class="border-b border-border/60 text-left text-xs text-muted-foreground"
+                                >
+                                    <th class="w-10 px-3 py-2.5 text-center">
+                                        <Checkbox
+                                            :model-value="allVisibleSelected"
+                                            :disabled="
+                                                selectableIds.length === 0
                                             "
-                                            class="mt-1 shrink-0 text-xs text-muted-foreground"
+                                            aria-label="Select all"
+                                            @update:model-value="
+                                                (val) =>
+                                                    toggleSelectAll(
+                                                        val === true,
+                                                    )
+                                            "
                                         />
-                                        <div class="min-w-0">
-                                            <Link
-                                                v-if="row.href"
-                                                :href="row.href"
-                                                class="font-medium text-link hover:text-link-hover hover:underline"
-                                            >
-                                                {{ row.title }}
-                                            </Link>
-                                            <span v-else class="font-medium">
-                                                {{ row.title }}
-                                            </span>
-                                            <div
-                                                v-if="row.subtitle"
-                                                class="text-xs text-muted-foreground"
-                                            >
-                                                {{ row.subtitle }}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </td>
-                                <td class="px-3 py-2.5 whitespace-nowrap">
-                                    <MediaStatusBadge
-                                        v-if="row.activeConversionStatus"
-                                        status="needs_work"
-                                        :active-conversion-status="
-                                            row.activeConversionStatus
-                                        "
-                                    />
-                                    <Badge
-                                        v-else
-                                        variant="outline"
-                                        :class="workBadgeClass(row.workType)"
-                                    >
-                                        {{ row.workLabel }}
-                                    </Badge>
-                                </td>
-                                <td
-                                    class="max-w-md px-3 py-2.5 text-xs text-muted-foreground"
-                                >
-                                    <div
-                                        v-if="row.reasons.length > 0"
-                                        class="space-y-0.5"
-                                    >
-                                        <div
-                                            v-for="(
-                                                reason, idx
-                                            ) in row.reasons.slice(0, 2)"
-                                            :key="idx"
-                                            class="truncate"
-                                            :title="reason"
-                                        >
-                                            {{ reason }}
-                                        </div>
-                                        <div
-                                            v-if="row.reasons.length > 2"
-                                            class="text-[11px] opacity-75"
-                                        >
-                                            +{{ row.reasons.length - 2 }} more
-                                        </div>
-                                    </div>
-                                    <span v-else>—</span>
-                                </td>
-                                <td
-                                    class="px-3 py-2.5 whitespace-nowrap text-muted-foreground tabular-nums"
-                                >
-                                    {{ formatBytes(row.size) }}
-                                </td>
-                                <td
-                                    class="px-3 py-2.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-                                >
-                                    {{ formatEstimate(row.estimatedSeconds) }}
-                                </td>
-                                <td
-                                    class="px-3 py-2.5 text-right whitespace-nowrap"
-                                >
-                                    <div
-                                        class="inline-flex items-center gap-1.5"
+                                    </th>
+                                    <th
+                                        class="min-w-[180px] px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('title')"
                                     >
                                         <button
                                             type="button"
-                                            class="inline-flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-primary disabled:opacity-35"
-                                            :disabled="
-                                                row.activeConversionStatus !==
-                                                    null ||
-                                                busyIds.includes(row.id)
-                                            "
-                                            title="Convert now"
-                                            aria-label="Convert now"
-                                            :data-test="`wanted-convert-${row.id}`"
-                                            @click="convertSingle(row)"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('title')"
                                         >
+                                            Title
                                             <FontAwesomeIcon
-                                                :icon="faPlay"
-                                                class="text-xs"
+                                                :icon="sortIcon('title')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'title'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
                                             />
                                         </button>
-                                        <ManagedToggleButton
-                                            :managed="true"
-                                            :loading="busyIds.includes(row.id)"
-                                            tooltip="Unmanage — leave this item alone and remove it from Needs Work."
-                                            :data-test="`wanted-unmanage-${row.id}`"
-                                            @toggle="unmanageRow(row)"
+                                    </th>
+                                    <th
+                                        class="w-40 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('work')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('work')"
+                                        >
+                                            Change type
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('work')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'work'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        class="min-w-[200px] px-3 py-2.5 font-medium"
+                                    >
+                                        Why it needs work
+                                    </th>
+                                    <th
+                                        class="w-24 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('size')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('size')"
+                                        >
+                                            Size
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('size')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'size'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        class="w-24 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('duration')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('duration')"
+                                        >
+                                            Est. Time
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('duration')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'duration'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        class="w-24 px-3 py-2.5 text-right font-medium"
+                                    >
+                                        <span class="sr-only">Actions</span>
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr
+                                    v-for="row in items.data"
+                                    :key="row.id"
+                                    class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
+                                    data-test="wanted-row"
+                                >
+                                    <td
+                                        class="px-3 py-2.5 text-center align-top"
+                                    >
+                                        <Checkbox
+                                            :model-value="
+                                                selectedIds.includes(row.id)
+                                            "
+                                            :disabled="
+                                                row.activeConversionStatus !==
+                                                null
+                                            "
+                                            :aria-label="`Select ${row.title}`"
+                                            @update:model-value="
+                                                (val) =>
+                                                    toggleSelectRow(
+                                                        row.id,
+                                                        val === true,
+                                                    )
+                                            "
                                         />
-                                    </div>
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div
-                    v-if="items.lastPage > 1"
-                    class="mt-4 flex items-center justify-between text-xs text-muted-foreground"
-                >
-                    <span>
-                        Showing {{ items.from ?? 0 }}–{{ items.to ?? 0 }} of
-                        {{ items.total }}
-                    </span>
-                    <div class="flex gap-2">
-                        <Button
-                            v-if="items.prevPageUrl"
-                            as-child
-                            variant="outline"
-                            size="sm"
-                        >
-                            <Link :href="items.prevPageUrl">Previous</Link>
-                        </Button>
-                        <Button
-                            v-if="items.nextPageUrl"
-                            as-child
-                            variant="outline"
-                            size="sm"
-                        >
-                            <Link :href="items.nextPageUrl">Next</Link>
-                        </Button>
+                                    </td>
+                                    <td class="px-3 py-2.5 align-top">
+                                        <div class="flex items-start gap-2">
+                                            <FontAwesomeIcon
+                                                :icon="
+                                                    row.mediaType === 'movie'
+                                                        ? faFilm
+                                                        : faTv
+                                                "
+                                                class="mt-1 shrink-0 text-xs text-muted-foreground"
+                                            />
+                                            <div class="min-w-0">
+                                                <Link
+                                                    v-if="row.href"
+                                                    :href="row.href"
+                                                    class="font-medium text-link hover:text-link-hover hover:underline"
+                                                >
+                                                    {{ row.title }}
+                                                </Link>
+                                                <span
+                                                    v-else
+                                                    class="font-medium"
+                                                >
+                                                    {{ row.title }}
+                                                </span>
+                                                <div
+                                                    v-if="row.subtitle"
+                                                    class="text-xs text-muted-foreground"
+                                                >
+                                                    {{ row.subtitle }}
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td
+                                        class="px-3 py-2.5 align-top whitespace-nowrap"
+                                    >
+                                        <MediaStatusBadge
+                                            v-if="row.activeConversionStatus"
+                                            status="needs_work"
+                                            :active-conversion-status="
+                                                row.activeConversionStatus
+                                            "
+                                            :href="activityQueue.url()"
+                                        />
+                                        <WorkTypeBadge
+                                            v-else
+                                            :work-type="row.workType"
+                                            :label="row.workLabel"
+                                        />
+                                    </td>
+                                    <td
+                                        class="max-w-md px-3 py-2.5 align-top text-xs text-muted-foreground"
+                                    >
+                                        <div
+                                            v-if="row.reasons.length > 0"
+                                            class="space-y-1"
+                                        >
+                                            <div
+                                                v-for="(
+                                                    reason, idx
+                                                ) in row.reasons.slice(0, 2)"
+                                                :key="idx"
+                                                class="line-clamp-2"
+                                                :title="reason"
+                                            >
+                                                {{ reason }}
+                                            </div>
+                                            <div
+                                                v-if="row.reasons.length > 2"
+                                                class="text-[11px] opacity-75"
+                                            >
+                                                +{{ row.reasons.length - 2 }}
+                                                more
+                                            </div>
+                                        </div>
+                                        <span v-else>—</span>
+                                    </td>
+                                    <td
+                                        class="px-3 py-2.5 align-top whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{ formatBytes(row.size) }}
+                                    </td>
+                                    <td
+                                        class="px-3 py-2.5 align-top text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{
+                                            formatEstimate(row.estimatedSeconds)
+                                        }}
+                                    </td>
+                                    <td
+                                        class="px-3 py-2.5 text-right align-top whitespace-nowrap"
+                                    >
+                                        <div
+                                            class="inline-flex items-center gap-2"
+                                        >
+                                            <button
+                                                type="button"
+                                                class="inline-flex size-8 items-center justify-center rounded text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent enabled:hover:text-primary disabled:cursor-not-allowed disabled:opacity-35"
+                                                :disabled="
+                                                    row.activeConversionStatus !==
+                                                        null ||
+                                                    convertingIds.includes(
+                                                        row.id,
+                                                    ) ||
+                                                    unmanagingIds.includes(
+                                                        row.id,
+                                                    )
+                                                "
+                                                :title="
+                                                    row.activeConversionStatus !==
+                                                    null
+                                                        ? 'Already in the conversion queue'
+                                                        : 'Convert now'
+                                                "
+                                                aria-label="Convert now"
+                                                :data-test="`wanted-convert-${row.id}`"
+                                                @click="convertSingle(row)"
+                                            >
+                                                <FontAwesomeIcon
+                                                    :icon="
+                                                        convertingIds.includes(
+                                                            row.id,
+                                                        )
+                                                            ? faSpinner
+                                                            : faPlay
+                                                    "
+                                                    :spin="
+                                                        convertingIds.includes(
+                                                            row.id,
+                                                        )
+                                                    "
+                                                    class="text-xs"
+                                                />
+                                            </button>
+                                            <ManagedToggleButton
+                                                :managed="true"
+                                                :loading="
+                                                    unmanagingIds.includes(
+                                                        row.id,
+                                                    )
+                                                "
+                                                :disabled="
+                                                    convertingIds.includes(
+                                                        row.id,
+                                                    )
+                                                "
+                                                tooltip="Unmanage — leave this item alone and remove it from Needs Work."
+                                                :data-test="`wanted-unmanage-${row.id}`"
+                                                @toggle="unmanageRow(row)"
+                                            />
+                                        </div>
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
                     </div>
-                </div>
+
+                    <PaginationBar
+                        class="mt-4"
+                        :current-page="items.currentPage"
+                        :last-page="items.lastPage"
+                        :total="items.total"
+                        :from="items.from"
+                        :to="items.to"
+                        item-label="files"
+                        @page="
+                            (page) =>
+                                visitWith({ page: page <= 1 ? null : page })
+                        "
+                    />
+                </template>
             </template>
         </PageContentBody>
+
+        <TableOptionsModal
+            v-model:open="isOptionsOpen"
+            :page-size="pageSize"
+            page-size-help-text="Number of files to show on each page."
+            @save="(size) => saveOptions(size)"
+        />
 
         <Dialog v-model:open="isDryRunOpen">
             <DialogContent class="sm:max-w-xl" data-test="dry-run-modal">
                 <DialogHeader>
                     <DialogTitle>Library Dry-Run Report</DialogTitle>
                     <DialogDescription>
-                        What Cidarr would do across your entire managed library,
-                        without changing any files.
+                        What Cidarr would do across your remaining managed files
+                        that need work, without changing any files.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -936,13 +1542,11 @@ function formatEstimate(seconds: number | null): string {
                         class="flex items-start justify-between gap-4 rounded border border-border/60 p-3"
                     >
                         <div class="min-w-0 space-y-1">
-                            <div class="flex items-center gap-2">
-                                <Badge
-                                    variant="outline"
-                                    :class="workBadgeClass(key)"
-                                >
-                                    {{ dryRun.categories[key].label }}
-                                </Badge>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <WorkTypeBadge
+                                    :work-type="key"
+                                    :label="dryRun.categories[key].label"
+                                />
                                 <span class="text-sm font-medium tabular-nums">
                                     {{ dryRun.categories[key].count }}
                                     {{
@@ -976,7 +1580,8 @@ function formatEstimate(seconds: number | null): string {
                         class="flex items-center justify-between rounded bg-muted/50 px-3 py-2.5 text-sm"
                     >
                         <span class="font-medium">
-                            Total ({{ dryRun.totalFiles }} files ·
+                            Total ({{ dryRun.totalFiles }}
+                            {{ dryRun.totalFiles === 1 ? 'file' : 'files' }} ·
                             {{ formatBytes(dryRun.totalSize) }})
                         </span>
                         <span class="font-semibold tabular-nums">
@@ -1009,42 +1614,37 @@ function formatEstimate(seconds: number | null): string {
             </DialogContent>
         </Dialog>
 
-        <Dialog v-model:open="isConfirmAllOpen">
-            <DialogContent class="sm:max-w-md" data-test="confirm-convert-all">
-                <DialogHeader>
-                    <DialogTitle>Convert all files needing work?</DialogTitle>
-                    <DialogDescription>
-                        This will queue {{ dryRun.totalFiles }} managed
-                        {{ dryRun.totalFiles === 1 ? 'file' : 'files' }}
-                        ({{ formatBytes(dryRun.totalSize)
-                        }}{{
-                            dryRun.estimatedSeconds !== null
-                                ? `, estimated ${formatEstimate(dryRun.estimatedSeconds)}`
-                                : ''
-                        }}) for conversion.
-                    </DialogDescription>
-                </DialogHeader>
-
+        <ConfirmDialog
+            v-model:open="isConfirmConvertOpen"
+            :title="confirmTitle"
+            :description="confirmDescription"
+            :confirm-label="`Queue ${confirmSummary.totalFiles} ${confirmSummary.totalFiles === 1 ? 'file' : 'files'}`"
+            :confirm-disabled="confirmSummary.totalFiles === 0"
+            :loading="isConvertingBulk"
+            @confirm="submitConfirmConvert"
+        >
+            <div class="space-y-3" data-test="confirm-convert-all">
                 <ul class="space-y-1 text-sm text-muted-foreground">
                     <li
                         v-for="key in CATEGORY_ORDER"
-                        v-show="dryRun.categories[key].count > 0"
+                        v-show="confirmSummary.categories[key].count > 0"
                         :key="key"
                         class="flex justify-between tabular-nums"
                     >
-                        <span>{{ dryRun.categories[key].label }}</span>
+                        <span>{{ confirmSummary.categories[key].label }}</span>
                         <span>
-                            {{ dryRun.categories[key].count }}
+                            {{ confirmSummary.categories[key].count }}
                             <template
                                 v-if="
-                                    dryRun.categories[key].estimatedSeconds !==
-                                    null
+                                    confirmSummary.categories[key]
+                                        .estimatedSeconds !== null
                                 "
                             >
                                 ·
                                 {{
                                     formatEstimate(
-                                        dryRun.categories[key].estimatedSeconds,
+                                        confirmSummary.categories[key]
+                                            .estimatedSeconds,
                                     )
                                 }}
                             </template>
@@ -1052,25 +1652,28 @@ function formatEstimate(seconds: number | null): string {
                     </li>
                 </ul>
 
-                <DialogFooter>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        @click="isConfirmAllOpen = false"
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        type="button"
-                        :disabled="isConvertingAll"
-                        data-test="confirm-convert-all-submit"
-                        @click="confirmConvertAll"
-                    >
-                        Queue {{ dryRun.totalFiles }}
-                        {{ dryRun.totalFiles === 1 ? 'file' : 'files' }}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+                <p
+                    class="text-xs text-muted-foreground"
+                    data-test="convert-recycle-note"
+                >
+                    <template v-if="recycleBinEnabled">
+                        Originals will be moved to
+                        <code class="font-mono">.cidarr-recycle</code>
+                        (restorable in Activity → History).
+                    </template>
+                    <template v-else>
+                        Originals will be replaced in place after verification.
+                        Enable Recycle Bin in
+                        <Link
+                            :href="mediaManagementEdit.url()"
+                            class="text-link hover:text-link-hover hover:underline"
+                        >
+                            Media Management
+                        </Link>
+                        to keep backups.
+                    </template>
+                </p>
+            </div>
+        </ConfirmDialog>
     </div>
 </template>

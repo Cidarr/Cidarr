@@ -58,7 +58,7 @@ withDefaults(
             class="border-success/50 text-success"
         >
             <FontAwesomeIcon :icon="faCircleCheck" class="mr-1 text-[10px]" />
-            Direct play
+            Direct Play
         </Badge>
 
         <Badge
@@ -70,7 +70,7 @@ withDefaults(
                 :icon="faTriangleExclamation"
                 class="mr-1 text-[10px]"
             />
-            Needs work{{ failedCheckCount > 0 ? ` (${failedCheckCount})` : '' }}
+            Needs Work{{ failedCheckCount > 0 ? ` (${failedCheckCount})` : '' }}
         </Badge>
 
         <Badge

@@ -7,7 +7,9 @@ use App\Actions\ListBackups;
 use App\Actions\RestoreBackup;
 use App\Data\BackupFile;
 use App\Enums\BackupType;
+use App\Enums\ConversionStatus;
 use App\Http\Controllers\Controller;
+use App\Models\Conversion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -23,6 +25,9 @@ class BackupController extends Controller
     {
         return Inertia::render('system/Backup', [
             'backupDirectory' => $listBackups->directory(),
+            'activeQueueCount' => Conversion::query()
+                ->whereIn('status', ConversionStatus::active())
+                ->count(),
             'backups' => $listBackups->handle()
                 ->map(fn (BackupFile $backup): array => $backup->toArray())
                 ->all(),

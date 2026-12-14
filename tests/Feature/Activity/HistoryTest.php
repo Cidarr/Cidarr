@@ -1,11 +1,17 @@
 <?php
 
+use App\Actions\ProcessConversion;
 use App\Enums\ConversionStatus;
 use App\Http\Integrations\Arr\Requests\TriggerCommand;
 use App\Models\ArrConnection;
 use App\Models\ArrPathMapping;
 use App\Models\Conversion;
+use App\Models\MediaFile;
+use App\Models\Movie;
 use App\Models\User;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Saloon\Http\Faking\MockResponse;
@@ -283,4 +289,231 @@ test('reports an error when the recycled backup is missing', function () {
         ->assertInertiaFlash('toast.type', 'error');
 
     Storage::assertExists('movies/Missing.mp4');
+});
+
+test('supports searching, sorting, work types, library links, and before/after file sizes in history', function () {
+    Storage::fake();
+    Storage::put('movies/Arrival.mp4', str_repeat('a', 400));
+    Storage::put('.cidarr-recycle/2026-12-07/movies/Arrival.mkv', str_repeat('b', 1000));
+
+    $radarr = ArrConnection::factory()->create();
+    $mediaFile = MediaFile::factory()->create(['arr_connection_id' => $radarr->id]);
+    $movie = Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $mediaFile->id,
+        'title' => 'Arrival',
+    ]);
+
+    $fast = Conversion::factory()->create([
+        'media_file_id' => $mediaFile->id,
+        'path' => Storage::path('movies/Arrival.mkv'),
+        'output_path' => Storage::path('movies/Arrival.mp4'),
+        'recycled_path' => Storage::path('.cidarr-recycle/2026-12-07/movies/Arrival.mkv'),
+        'status' => ConversionStatus::Done,
+        'steps' => ['Encode video #0 to H.264.'],
+        'started_at' => now()->subMinutes(10),
+        'finished_at' => now()->subMinutes(9),
+    ]);
+
+    $slow = Conversion::factory()->create([
+        'path' => Storage::path('movies/Zodiac.mkv'),
+        'status' => ConversionStatus::Done,
+        'steps' => ['Remux into MP4.'],
+        'started_at' => now()->subMinutes(20),
+        'finished_at' => now()->subMinutes(5),
+    ]);
+
+    $this->get(route('activity.history', ['search' => 'Arrival']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('search', 'Arrival')
+            ->has('conversions.data', 1)
+            ->where('conversions.data.0.id', $fast->id)
+            ->where('conversions.data.0.workType', 'video')
+            ->where('conversions.data.0.workTypeLabel', 'Video re-encode')
+            ->where('conversions.data.0.mediaUrl', route('movies.show', $movie, absolute: false))
+            ->where('conversions.data.0.sizeBefore', 1000)
+            ->where('conversions.data.0.sizeAfter', 400),
+        );
+
+    $this->get(route('activity.history', ['sort' => 'duration', 'direction' => 'desc']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('sort', 'duration')
+            ->where('direction', 'desc')
+            ->where('conversions.data.0.id', $slow->id)
+            ->where('conversions.data.1.id', $fast->id),
+        );
+
+    $this->get(route('activity.history', ['sort' => 'title', 'direction' => 'asc']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('sort', 'title')
+            ->where('direction', 'asc')
+            ->where('conversions.data.0.id', $fast->id)
+            ->where('conversions.data.1.id', $slow->id),
+        );
+});
+
+test('reads history page size from cookie when perPage query param is omitted', function () {
+    Conversion::factory()->count(12)->create([
+        'status' => ConversionStatus::Done,
+        'finished_at' => now(),
+    ]);
+
+    $this->withUnencryptedCookie('cidarr_page_size_history', '7')
+        ->get(route('activity.history'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 7)
+            ->has('conversions.data', 7),
+        );
+
+    $this->withUnencryptedCookie('cidarr_page_size_history', '7')
+        ->get(route('activity.history', ['perPage' => 10]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 10)
+            ->has('conversions.data', 10),
+        );
+});
+
+test('clamps out-of-range history page to last valid page when records exist', function () {
+    Conversion::factory()->count(8)->create([
+        'status' => ConversionStatus::Done,
+        'finished_at' => now(),
+    ]);
+
+    $this->get(route('activity.history', ['perPage' => 5, 'page' => 9]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions.currentPage', 2)
+            ->where('conversions.lastPage', 2)
+            ->where('conversions.total', 8)
+            ->has('conversions.data', 3),
+        );
+});
+
+test('sorts history by filename basename rather than parent directory prefix', function () {
+    $arrival = Conversion::factory()->create([
+        'path' => '/data/z-folder/Arrival.mkv',
+        'status' => ConversionStatus::Done,
+        'finished_at' => now()->subMinute(),
+    ]);
+
+    $zodiac = Conversion::factory()->create([
+        'path' => '/data/a-folder/Zodiac.mkv',
+        'status' => ConversionStatus::Done,
+        'finished_at' => now(),
+    ]);
+
+    $this->get(route('activity.history', ['sort' => 'title', 'direction' => 'asc']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions.data.0.id', $arrival->id)
+            ->where('conversions.data.1.id', $zodiac->id),
+        );
+
+    $this->get(route('activity.history', ['sort' => 'title', 'direction' => 'desc']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions.data.0.id', $zodiac->id)
+            ->where('conversions.data.1.id', $arrival->id),
+        );
+});
+
+test('records and exposes before/after file sizes on completion even without recycle bin', function () {
+    Storage::fake();
+    fakeMountPoints(Storage::path(''));
+
+    $originalContent = str_repeat('x', 1200);
+    $convertedContent = pack('N', 8).'moov'.pack('N', 8).'mdat'.str_repeat('y', 500);
+
+    Storage::put('movies/Interstellar.mkv', $originalContent);
+    $sourcePath = Storage::path('movies/Interstellar.mkv');
+
+    $sourceProbe = probeFixture('library/h264-aac-mkv');
+    $convertedProbe = $sourceProbe;
+    data_set($convertedProbe, 'format.format_name', 'mov,mp4,m4a,3gp,3g2,mj2');
+    data_set($convertedProbe, 'streams.1.profile', 'LC');
+    data_set($convertedProbe, 'streams.2.codec_name', 'mov_text');
+
+    Process::fake([
+        "'".config()->string('cidarr.ffprobe')."'*" => Process::sequence([
+            Process::result(output: collect($sourceProbe)->toJson()),
+            Process::result(output: collect($convertedProbe)->toJson()),
+        ]),
+        "'".config()->string('cidarr.ffmpeg')."'*" => function (PendingProcess $process) use ($convertedContent) {
+            File::put(collect($process->command)->last(), $convertedContent);
+
+            return Process::result(output: "progress=end\n");
+        },
+        "'findmnt'*" => Process::result(output: Storage::path('')."\n"),
+    ]);
+
+    $conversion = Conversion::factory()->create(['path' => $sourcePath]);
+    app(ProcessConversion::class)->handle($conversion);
+    $conversion->refresh();
+
+    expect($conversion->status)->toBe(ConversionStatus::Done)
+        ->and($conversion->recycled_path)->toBeNull()
+        ->and($conversion->size_before)->toBe(strlen($originalContent))
+        ->and($conversion->size_after)->toBe(strlen($convertedContent));
+
+    $this->get(route('activity.history'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions.data.0.id', $conversion->id)
+            ->where('conversions.data.0.sizeBefore', strlen($originalContent))
+            ->where('conversions.data.0.sizeAfter', strlen($convertedContent)),
+        );
+});
+
+test('searches history literally for filenames and titles containing underscores and percent signs', function () {
+    $underscore = Conversion::factory()->create([
+        'path' => '/media/My_Movie_1080p.mkv',
+        'status' => ConversionStatus::Done,
+        'finished_at' => now()->subMinutes(2),
+    ]);
+    $space = Conversion::factory()->create([
+        'path' => '/media/My Movie 1080p.mkv',
+        'status' => ConversionStatus::Done,
+        'finished_at' => now()->subMinute(),
+    ]);
+    $percent = Conversion::factory()->create([
+        'path' => '/media/100%_Match.mkv',
+        'status' => ConversionStatus::Done,
+        'finished_at' => now(),
+    ]);
+
+    $this->get(route('activity.history', ['search' => 'My_Movie']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('conversions.data', 1)
+            ->where('conversions.data.0.id', $underscore->id),
+        );
+
+    $this->get(route('activity.history', ['search' => '100%']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('conversions.data', 1)
+            ->where('conversions.data.0.id', $percent->id),
+        );
+
+    expect($space->id)->not->toBe($underscore->id);
+});
+
+test('sorts history by filename basename even for Windows backslash paths', function () {
+    $arrival = Conversion::factory()->create([
+        'path' => 'C:\\Z-Folder\\Arrival.mkv',
+        'status' => ConversionStatus::Done,
+        'finished_at' => now()->subMinute(),
+    ]);
+
+    $zebra = Conversion::factory()->create([
+        'path' => 'C:\\A-Folder\\Zebra.mkv',
+        'status' => ConversionStatus::Done,
+        'finished_at' => now(),
+    ]);
+
+    $this->get(route('activity.history', ['sort' => 'title', 'direction' => 'asc']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions.data.0.id', $arrival->id)
+            ->where('conversions.data.1.id', $zebra->id),
+        );
+
+    $this->get(route('activity.history', ['sort' => 'title', 'direction' => 'desc']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions.data.0.id', $zebra->id)
+            ->where('conversions.data.1.id', $arrival->id),
+        );
 });

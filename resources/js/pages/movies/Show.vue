@@ -20,6 +20,7 @@ import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
 import { Badge } from '@/components/ui/badge';
+import { useNavigationHistory } from '@/composables/useNavigationHistory';
 import { formatBytes } from '@/lib/formatBytes';
 import { index as moviesIndex } from '@/routes/movies';
 
@@ -46,6 +47,8 @@ const props = defineProps<{
     history: FileHistoryItem[];
 }>();
 
+const { goBackOrVisit } = useNavigationHistory();
+
 const isTogglingManaged = ref(false);
 const isConverting = ref(false);
 const isAnalysing = ref(false);
@@ -58,8 +61,28 @@ const canConvert = computed(
         props.movie.file.status !== 'missing',
 );
 
+const convertTooltip = computed(() => {
+    if (!props.movie.file) {
+        return 'No file available to convert.';
+    }
+
+    if (props.movie.file.activeConversion) {
+        return 'Already in the conversion queue.';
+    }
+
+    if (props.movie.file.status === 'direct_play') {
+        return 'Already Direct Play — no conversion needed.';
+    }
+
+    if (props.movie.file.status === 'missing') {
+        return 'File is missing on disk.';
+    }
+
+    return 'Queue this movie for conversion.';
+});
+
 function goBack(): void {
-    router.visit(moviesIndex.url());
+    goBackOrVisit(moviesIndex.url());
 }
 
 function toggleManaged(): void {
@@ -121,53 +144,107 @@ function reAnalyse(): void {
 
             <PageToolbarSeparator />
 
-            <PageToolbarButton
-                label="Convert Now"
-                :icon="faPlay"
-                :is-spinning="isConverting"
-                :is-disabled="!canConvert"
-                data-test="movie-convert"
-                @click="convertNow"
-            />
+            <span class="inline-flex items-stretch" :title="convertTooltip">
+                <PageToolbarButton
+                    label="Convert Now"
+                    :icon="faPlay"
+                    :is-spinning="isConverting"
+                    :is-disabled="!canConvert"
+                    data-test="movie-convert"
+                    @click="convertNow"
+                />
+            </span>
 
             <template #right>
-                <PageToolbarButton
-                    label="Re-analyse"
-                    :icon="faArrowsRotate"
-                    :is-spinning="isAnalysing"
-                    :is-disabled="!movie.file"
-                    data-test="movie-reanalyse"
-                    @click="reAnalyse"
-                />
+                <span
+                    class="inline-flex items-stretch"
+                    :title="
+                        movie.file
+                            ? 'Re-analyse file'
+                            : 'No file available to analyse'
+                    "
+                >
+                    <PageToolbarButton
+                        label="Re-analyse"
+                        :icon="faArrowsRotate"
+                        :is-spinning="isAnalysing"
+                        :is-disabled="!movie.file"
+                        data-test="movie-reanalyse"
+                        @click="reAnalyse"
+                    />
+                </span>
             </template>
         </PageToolbar>
 
         <PageContentBody>
             <div
-                class="mb-6 flex flex-col gap-5 rounded-[4px] bg-card p-5 shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] sm:flex-row"
+                class="mb-6 flex flex-col gap-4 rounded-[4px] bg-card p-4 shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] sm:flex-row sm:gap-5 sm:p-5"
             >
-                <div
-                    class="h-52 w-36 shrink-0 overflow-hidden rounded bg-muted"
-                >
-                    <img
-                        v-if="movie.posterUrl"
-                        :src="movie.posterUrl"
-                        :alt="movie.title"
-                        class="h-full w-full object-cover"
-                    />
+                <div class="flex items-start gap-4 sm:contents">
                     <div
-                        v-else
-                        class="flex h-full w-full items-center justify-center text-muted-foreground/40"
+                        class="h-28 w-20 shrink-0 overflow-hidden rounded bg-muted sm:h-52 sm:w-36"
                     >
-                        <FontAwesomeIcon :icon="faFilm" class="text-4xl" />
+                        <img
+                            v-if="movie.posterUrl"
+                            :src="movie.posterUrl"
+                            :alt="movie.title"
+                            class="h-full w-full object-cover"
+                        />
+                        <div
+                            v-else
+                            class="flex h-full w-full items-center justify-center text-muted-foreground/40"
+                        >
+                            <FontAwesomeIcon
+                                :icon="faFilm"
+                                class="text-2xl sm:text-4xl"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="flex min-w-0 flex-1 flex-col gap-2 sm:hidden">
+                        <div class="flex items-start gap-1.5">
+                            <ManagedToggleButton
+                                :managed="movie.managed"
+                                :loading="isTogglingManaged"
+                                entity-label="movie"
+                                @toggle="toggleManaged"
+                            />
+                            <h1
+                                class="text-xl leading-tight font-light text-foreground"
+                            >
+                                {{ movie.title }}
+                                <span
+                                    v-if="movie.year"
+                                    class="text-muted-foreground"
+                                >
+                                    ({{ movie.year }})
+                                </span>
+                            </h1>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <MediaStatusBadge
+                                :status="movie.file?.status ?? 'no_file'"
+                                :active-conversion-status="
+                                    movie.file?.activeConversion?.status ?? null
+                                "
+                            />
+                            <Badge
+                                v-if="!movie.managed"
+                                variant="outline"
+                                class="border-border text-muted-foreground"
+                            >
+                                Unmanaged
+                            </Badge>
+                        </div>
                     </div>
                 </div>
 
                 <div class="flex min-w-0 flex-1 flex-col gap-3">
-                    <div class="flex flex-wrap items-center gap-2">
+                    <div class="hidden flex-wrap items-center gap-2 sm:flex">
                         <ManagedToggleButton
                             :managed="movie.managed"
                             :loading="isTogglingManaged"
+                            entity-label="movie"
                             size="md"
                             @toggle="toggleManaged"
                         />
@@ -183,16 +260,18 @@ function reAnalyse(): void {
                     </div>
 
                     <div class="flex flex-wrap items-center gap-2">
-                        <MediaStatusBadge
-                            :status="movie.file?.status ?? 'no_file'"
-                            :active-conversion-status="
-                                movie.file?.activeConversion?.status ?? null
-                            "
-                        />
+                        <span class="hidden sm:inline-flex">
+                            <MediaStatusBadge
+                                :status="movie.file?.status ?? 'no_file'"
+                                :active-conversion-status="
+                                    movie.file?.activeConversion?.status ?? null
+                                "
+                            />
+                        </span>
                         <Badge
                             v-if="!movie.managed"
                             variant="outline"
-                            class="border-border text-muted-foreground"
+                            class="hidden border-border text-muted-foreground sm:inline-flex"
                         >
                             Unmanaged
                         </Badge>
@@ -211,6 +290,16 @@ function reAnalyse(): void {
                     </div>
 
                     <p
+                        v-if="!movie.managed"
+                        class="text-xs text-muted-foreground"
+                        data-test="movie-unmanaged-note"
+                    >
+                        This movie is unmanaged — Cidarr leaves it alone on new
+                        imports and hides it from Needs Work. Click the bookmark
+                        to manage it.
+                    </p>
+
+                    <p
                         v-if="movie.overview"
                         class="max-w-3xl text-sm leading-relaxed text-muted-foreground"
                     >
@@ -223,6 +312,7 @@ function reAnalyse(): void {
                 v-if="movie.file"
                 :file="movie.file"
                 :history="history"
+                arr-type="radarr"
             />
 
             <div

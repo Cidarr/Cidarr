@@ -408,3 +408,233 @@ test('mass edits selected series: manage, unmanage, convert needs work, and re-a
 
     Queue::assertPushed(AnalyseLibraryFileJob::class, 2);
 });
+
+test('gates managed counts and bulk convert on series.managed and returns adjacent episodes', function () {
+    Storage::fake();
+    Storage::put('tv/Unmanaged.S01E01.mkv', 'video-1');
+
+    $sonarr = ArrConnection::factory()->sonarr()->create();
+
+    $unmanagedSeries = Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'title' => 'Unmanaged Show',
+        'sort_title' => 'unmanaged show',
+        'managed' => false,
+    ]);
+
+    $needsWorkFile = MediaFile::factory()->needsWork()->create([
+        'arr_connection_id' => $sonarr->id,
+        'arr_path' => Storage::path('tv/Unmanaged.S01E01.mkv'),
+        'path' => Storage::path('tv/Unmanaged.S01E01.mkv'),
+    ]);
+    $directFile = MediaFile::factory()->directPlay()->create([
+        'arr_connection_id' => $sonarr->id,
+    ]);
+
+    $ep1 = Episode::factory()->create([
+        'series_id' => $unmanagedSeries->id,
+        'season_number' => 1,
+        'episode_number' => 1,
+        'title' => 'First',
+        'media_file_id' => $needsWorkFile->id,
+        'managed' => true,
+    ]);
+    $ep2 = Episode::factory()->create([
+        'series_id' => $unmanagedSeries->id,
+        'season_number' => 1,
+        'episode_number' => 2,
+        'title' => 'Second',
+        'media_file_id' => $directFile->id,
+        'managed' => true,
+    ]);
+    $ep3 = Episode::factory()->create([
+        'series_id' => $unmanagedSeries->id,
+        'season_number' => 2,
+        'episode_number' => 1,
+        'title' => 'Third',
+        'media_file_id' => null,
+        'managed' => true,
+    ]);
+
+    $this->get(route('series.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('series.data.0.fileCount', 2)
+            ->where('series.data.0.managedFileCount', 0)
+            ->where('series.data.0.directPlayCount', 0)
+            ->where('series.data.0.needsWorkCount', 0),
+        );
+
+    $this->get(route('series.show', $unmanagedSeries))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('series.managedFileCount', 0)
+            ->where('series.directPlayCount', 0)
+            ->where('series.needsWorkCount', 0)
+            ->where('seasons.1.managedFileCount', 0)
+            ->where('seasons.1.directPlayCount', 0),
+        );
+
+    $this->post(route('series.bulk'), [
+        'ids' => [$unmanagedSeries->id],
+        'action' => 'convert',
+    ])->assertRedirect();
+
+    expect(Conversion::query()->count())->toBe(0);
+
+    $this->get(route('series.episodes.show', [$unmanagedSeries, $ep2]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('previousEpisode.id', $ep1->id)
+            ->where('nextEpisode.id', $ep3->id),
+        );
+});
+
+test('reads page size from cookie and clamps out-of-range page for series', function () {
+    $sonarr = ArrConnection::factory()->sonarr()->create();
+
+    Series::factory()->count(7)->create([
+        'arr_connection_id' => $sonarr->id,
+        'managed' => true,
+    ]);
+
+    $this->withUnencryptedCookie('cidarr_page_size_series', '5')
+        ->get(route('series.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 5)
+            ->where('series.currentPage', 1)
+            ->where('series.lastPage', 2)
+            ->has('series.data', 5),
+        );
+
+    $this->withUnencryptedCookie('cidarr_page_size_series', '5')
+        ->get(route('series.index', ['page' => 5]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('series.currentPage', 2)
+            ->where('series.lastPage', 2)
+            ->where('series.total', 7)
+            ->has('series.data', 2),
+        );
+});
+
+test('excludes unmanaged active conversions from managed counts and exposes pending and issue counts on series show', function () {
+    $sonarr = ArrConnection::factory()->sonarr()->create();
+    $series = Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'title' => 'Silo',
+        'sort_title' => 'silo',
+        'managed' => true,
+    ]);
+
+    $managedNeedsWorkFile = MediaFile::factory()->needsWork()->create(['arr_connection_id' => $sonarr->id]);
+    $unmanagedConvertingFile = MediaFile::factory()->needsWork()->create(['arr_connection_id' => $sonarr->id]);
+    $pendingFile = MediaFile::factory()->create(['arr_connection_id' => $sonarr->id, 'status' => MediaFileStatus::Pending]);
+    $missingFile = MediaFile::factory()->create(['arr_connection_id' => $sonarr->id, 'status' => MediaFileStatus::Missing]);
+    $errorFile = MediaFile::factory()->create(['arr_connection_id' => $sonarr->id, 'status' => MediaFileStatus::Error]);
+
+    Episode::factory()->create([
+        'series_id' => $series->id,
+        'season_number' => 1,
+        'episode_number' => 1,
+        'media_file_id' => $managedNeedsWorkFile->id,
+        'managed' => true,
+    ]);
+    Episode::factory()->create([
+        'series_id' => $series->id,
+        'season_number' => 1,
+        'episode_number' => 2,
+        'media_file_id' => $unmanagedConvertingFile->id,
+        'managed' => false,
+    ]);
+    Episode::factory()->create([
+        'series_id' => $series->id,
+        'season_number' => 1,
+        'episode_number' => 3,
+        'media_file_id' => $pendingFile->id,
+        'managed' => true,
+    ]);
+    Episode::factory()->create([
+        'series_id' => $series->id,
+        'season_number' => 1,
+        'episode_number' => 4,
+        'media_file_id' => $missingFile->id,
+        'managed' => true,
+    ]);
+    Episode::factory()->create([
+        'series_id' => $series->id,
+        'season_number' => 1,
+        'episode_number' => 5,
+        'media_file_id' => $errorFile->id,
+        'managed' => true,
+    ]);
+
+    Conversion::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'media_file_id' => $unmanagedConvertingFile->id,
+        'path' => $unmanagedConvertingFile->path,
+        'status' => ConversionStatus::Converting,
+    ]);
+
+    $this->get(route('series.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('series.data.0.needsWorkCount', 1)
+            ->where('series.data.0.activeConversionCount', 0),
+        );
+
+    $this->get(route('series.show', $series))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('series.activeConversionCount', 0)
+            ->where('series.needsWorkCount', 1)
+            ->where('series.pendingCount', 1)
+            ->where('series.issueCount', 2)
+            ->where('seasons.0.activeConversionCount', 0)
+            ->where('seasons.0.needsWorkCount', 1)
+            ->where('seasons.0.pendingCount', 1)
+            ->where('seasons.0.issueCount', 2),
+        );
+});
+
+test('escapes wildcard characters in series search', function () {
+    $sonarr = ArrConnection::factory()->sonarr()->create();
+
+    Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'title' => 'Show_One',
+        'sort_title' => 'show_one',
+    ]);
+    Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'title' => 'Show One',
+        'sort_title' => 'show one',
+    ]);
+    Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'title' => '100% Real',
+        'sort_title' => '100% real',
+    ]);
+    Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'title' => '1000 Real',
+        'sort_title' => '1000 real',
+    ]);
+    Series::factory()->create([
+        'arr_connection_id' => $sonarr->id,
+        'title' => 'Path\\Show',
+        'sort_title' => 'path\\show',
+    ]);
+
+    $this->get(route('series.index', ['search' => 'Show_One']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('series.data', 1)
+            ->where('series.data.0.title', 'Show_One'),
+        );
+
+    $this->get(route('series.index', ['search' => '100%']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('series.data', 1)
+            ->where('series.data.0.title', '100% Real'),
+        );
+
+    $this->get(route('series.index', ['search' => '\\']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('series.data', 1)
+            ->where('series.data.0.title', 'Path\\Show'),
+        );
+});

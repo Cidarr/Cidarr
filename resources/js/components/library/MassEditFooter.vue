@@ -4,6 +4,8 @@ import {
     faArrowsRotate,
     faBookmark as faBookmarkSolid,
     faPlay,
+    faSpinner,
+    faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import { Button } from '@/components/ui/button';
@@ -19,15 +21,17 @@ defineProps<{
 
 defineEmits<{
     action: [action: BulkAction];
+    clear: [];
+    done: [];
 }>();
 </script>
 
 <template>
     <div
-        class="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-toolbar px-5 py-2.5 text-toolbar-foreground"
+        class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-toolbar px-2.5 py-2 text-toolbar-foreground md:px-5"
         data-test="mass-edit-footer"
     >
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <Button
                 type="button"
                 size="sm"
@@ -37,8 +41,11 @@ defineEmits<{
                 @click="$emit('action', 'manage')"
             >
                 <FontAwesomeIcon
-                    :icon="faBookmarkSolid"
-                    class="mr-1.5 text-xs text-brand"
+                    :icon="
+                        busyAction === 'manage' ? faSpinner : faBookmarkSolid
+                    "
+                    :spin="busyAction === 'manage'"
+                    class="mr-1.5 text-xs text-emerald-700 dark:text-brand"
                 />
                 Manage
             </Button>
@@ -52,7 +59,12 @@ defineEmits<{
                 @click="$emit('action', 'unmanage')"
             >
                 <FontAwesomeIcon
-                    :icon="faBookmarkRegular"
+                    :icon="
+                        busyAction === 'unmanage'
+                            ? faSpinner
+                            : faBookmarkRegular
+                    "
+                    :spin="busyAction === 'unmanage'"
                     class="mr-1.5 text-xs"
                 />
                 Unmanage
@@ -65,8 +77,12 @@ defineEmits<{
                 data-test="bulk-convert"
                 @click="$emit('action', 'convert')"
             >
-                <FontAwesomeIcon :icon="faPlay" class="mr-1.5 text-xs" />
-                Convert Needs Work
+                <FontAwesomeIcon
+                    :icon="busyAction === 'convert' ? faSpinner : faPlay"
+                    :spin="busyAction === 'convert'"
+                    class="mr-1.5 text-xs"
+                />
+                Convert Needing Work
             </Button>
 
             <Button
@@ -86,9 +102,35 @@ defineEmits<{
             </Button>
         </div>
 
-        <div class="text-xs text-toolbar-foreground/80 tabular-nums">
-            {{ selectedCount }}
-            {{ selectedCount === 1 ? singularLabel : pluralLabel }} selected
+        <div class="flex items-center gap-2">
+            <span class="text-xs text-toolbar-foreground/80 tabular-nums">
+                {{ selectedCount }}
+                {{ selectedCount === 1 ? singularLabel : pluralLabel }} selected
+            </span>
+            <Button
+                v-if="selectedCount > 0"
+                type="button"
+                size="sm"
+                variant="ghost"
+                class="h-8 px-2.5 text-xs text-toolbar-foreground/80 hover:bg-white/10 hover:text-toolbar-foreground"
+                :disabled="busyAction !== null"
+                data-test="bulk-clear"
+                @click="$emit('clear')"
+            >
+                Clear
+            </Button>
+            <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                class="h-8 px-2.5 text-xs text-toolbar-foreground/80 hover:bg-white/10 hover:text-toolbar-foreground"
+                :disabled="busyAction !== null"
+                data-test="bulk-done"
+                @click="$emit('done')"
+            >
+                <FontAwesomeIcon :icon="faXmark" class="mr-1 text-xs" />
+                Done
+            </Button>
         </div>
     </div>
 </template>

@@ -4,6 +4,8 @@ import {
     faArrowUpWideShort,
     faArrowsRotate,
     faCheckDouble,
+    faChevronDown,
+    faChevronUp,
     faEye,
     faFilter,
     faMagnifyingGlass,
@@ -14,11 +16,12 @@ import {
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { watchDebounced } from '@vueuse/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import SeriesController from '@/actions/App/Http/Controllers/Library/SeriesController';
-import FormGroup from '@/components/FormGroup.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import EmptyState from '@/components/EmptyState.vue';
 import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
 import MassEditFooter, {
     type BulkAction,
@@ -27,16 +30,11 @@ import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
+import PaginationBar from '@/components/PaginationBar.vue';
+import TableOptionsModal from '@/components/TableOptionsModal.vue';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -45,12 +43,13 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { useDateFormat } from '@/composables/useDateFormat';
+import { useNavigationHistory } from '@/composables/useNavigationHistory';
 import { useTablePageSize } from '@/composables/useTablePageSize';
 import { formatBytes } from '@/lib/formatBytes';
 import { index as seriesIndex, show as seriesShow } from '@/routes/series';
 import { index as arrIndex } from '@/routes/settings/arr';
+import { edit as mediaManagementEdit } from '@/routes/settings/media-management';
 
 type SeriesRow = {
     id: number;
@@ -92,8 +91,18 @@ type SeriesSummary = {
     needsWork: number;
     unmanaged: number;
     managed: number;
+    converting: number;
+    issues: number;
     totalFiles: number;
     totalSize: number;
+};
+
+type ProgressSegments = {
+    directPlay: number;
+    converting: number;
+    needsWork: number;
+    issues: number;
+    pending: number;
 };
 
 const props = defineProps<{
@@ -111,6 +120,17 @@ const props = defineProps<{
 const VIEW_STORAGE_KEY = 'cidarr:series:view';
 const COLUMNS_STORAGE_KEY = 'cidarr:series:columns';
 
+useNavigationHistory();
+
+const page = usePage<{
+    recycleBinEnabled?: boolean;
+    librarySync?: { syncing: string[] } | null;
+}>();
+const recycleBinEnabled = computed(() => Boolean(page.props.recycleBinEnabled));
+const isLibrarySyncing = computed(
+    () => (page.props.librarySync?.syncing.length ?? 0) > 0,
+);
+
 type ColumnKey =
     | 'year'
     | 'network'
@@ -124,7 +144,7 @@ const ALL_COLUMNS: Array<{ key: ColumnKey; label: string }> = [
     { key: 'year', label: 'Year' },
     { key: 'network', label: 'Network' },
     { key: 'seasons', label: 'Seasons' },
-    { key: 'progress', label: 'Episodes' },
+    { key: 'progress', label: 'Direct Play' },
     { key: 'size', label: 'Size' },
     { key: 'added', label: 'Added' },
     { key: 'instance', label: 'Sonarr' },
@@ -140,14 +160,14 @@ const DEFAULT_COLUMNS: ColumnKey[] = [
 
 const FILTERS = [
     { value: 'all', label: 'All' },
-    { value: 'needs_work', label: 'Needs work' },
-    { value: 'direct_play', label: 'Direct play' },
+    { value: 'needs_work', label: 'Needs Work' },
+    { value: 'direct_play', label: 'Direct Play' },
     { value: 'managed', label: 'Managed' },
     { value: 'unmanaged', label: 'Unmanaged' },
-    { value: 'pending', label: 'Pending analysis' },
+    { value: 'pending', label: 'Pending' },
     { value: 'missing', label: 'Missing' },
     { value: 'error', label: 'Error' },
-    { value: 'no_file', label: 'No files' },
+    { value: 'no_file', label: 'No file' },
 ];
 
 const SORTS = [
@@ -158,17 +178,18 @@ const SORTS = [
 ];
 
 const searchInput = ref(props.search);
+const lastRequestedSearch = ref(props.search);
 const viewMode = ref<'table' | 'posters'>('table');
 const visibleColumns = ref<ColumnKey[]>([...DEFAULT_COLUMNS]);
 const isSyncing = ref(false);
 const isOptionsOpen = ref(false);
-const draftPageSize = ref(props.pageSize);
-const draftColumns = ref<ColumnKey[]>([...DEFAULT_COLUMNS]);
+const isConfirmBulkConvertOpen = ref(false);
 const togglingIds = ref<number[]>([]);
 const isSelectMode = ref(false);
 const selectedIds = ref<number[]>([]);
 const lastSelectedIndex = ref<number | null>(null);
 const busyBulkAction = ref<BulkAction | null>(null);
+let lastCheckboxShiftKey = false;
 
 const { formatDateCell, formatDateTime } = useDateFormat();
 
@@ -216,6 +237,32 @@ const activeFilterLabel = computed(
         FILTERS.find((item) => item.value === props.filter)?.label ?? 'Filter',
 );
 
+const hasActiveFilters = computed(
+    () => props.filter !== 'all' || props.search !== '',
+);
+
+const isSortActive = computed(
+    () => props.sort !== 'title' || props.direction !== 'asc',
+);
+
+const selectedSeriesRows = computed(() => {
+    const idSet = new Set(selectedIds.value);
+
+    return props.series.data.filter((item) => idSet.has(item.id));
+});
+
+const selectedQueueableFileCount = computed(() =>
+    selectedSeriesRows.value.reduce((sum, item) => {
+        if (!item.managed) {
+            return sum;
+        }
+
+        return (
+            sum + Math.max(0, item.needsWorkCount - item.activeConversionCount)
+        );
+    }, 0),
+);
+
 function setView(mode: 'table' | 'posters'): void {
     viewMode.value = mode;
 
@@ -235,12 +282,28 @@ function visitWith(overrides: Record<string, string | number | null>): void {
 }
 
 function submitSearch(): void {
-    visitWith({ search: searchInput.value.trim() || null, page: null });
+    const trimmed = searchInput.value.trim();
+    lastRequestedSearch.value = trimmed;
+    visitWith({ search: trimmed || null, page: null });
+}
+
+function clearSearch(): void {
+    lastRequestedSearch.value = '';
+    searchInput.value = '';
+    visitWith({ search: null, page: null });
+}
+
+function clearFilters(): void {
+    lastRequestedSearch.value = '';
+    searchInput.value = '';
+    visitWith({ filter: null, search: null, page: null });
 }
 
 watch(
     () => props.search,
     (value) => {
+        lastRequestedSearch.value = value;
+
         if (value !== searchInput.value.trim()) {
             searchInput.value = value;
         }
@@ -252,9 +315,11 @@ watchDebounced(
     (value) => {
         const trimmed = value.trim();
 
-        if (trimmed === props.search) {
+        if (trimmed === props.search || trimmed === lastRequestedSearch.value) {
             return;
         }
+
+        lastRequestedSearch.value = trimmed;
 
         router.get(
             seriesIndex.url({
@@ -280,6 +345,22 @@ function selectSort(value: string): void {
         direction: nextDirection === 'asc' ? null : nextDirection,
         page: null,
     });
+}
+
+function sortIcon(column: string) {
+    if (props.sort !== column) {
+        return faSort;
+    }
+
+    return props.direction === 'desc' ? faChevronDown : faChevronUp;
+}
+
+function ariaSort(column: string): 'ascending' | 'descending' | 'none' {
+    if (props.sort !== column) {
+        return 'none';
+    }
+
+    return props.direction === 'desc' ? 'descending' : 'ascending';
 }
 
 function triggerSync(): void {
@@ -322,24 +403,10 @@ function toggleManaged(item: SeriesRow): void {
     );
 }
 
-function openOptions(): void {
-    draftPageSize.value = props.pageSize;
-    draftColumns.value = [...visibleColumns.value];
-    isOptionsOpen.value = true;
-}
-
-function toggleDraftColumn(key: ColumnKey, checked: boolean): void {
-    if (checked) {
-        if (!draftColumns.value.includes(key)) {
-            draftColumns.value = [...draftColumns.value, key];
-        }
-    } else {
-        draftColumns.value = draftColumns.value.filter((item) => item !== key);
-    }
-}
-
-function saveOptions(): void {
-    visibleColumns.value = [...draftColumns.value];
+function saveOptions(nextPageSize: number, nextColumns: string[]): void {
+    visibleColumns.value = nextColumns.filter((key): key is ColumnKey =>
+        ALL_COLUMNS.some((col) => col.key === key),
+    );
 
     try {
         window.localStorage.setItem(
@@ -347,13 +414,11 @@ function saveOptions(): void {
             JSON.stringify(visibleColumns.value),
         );
     } catch {
-        // ignore storage failures
+        void 0;
     }
 
-    isOptionsOpen.value = false;
-
-    if (draftPageSize.value !== props.pageSize) {
-        applyPageSize(draftPageSize.value);
+    if (nextPageSize !== props.pageSize) {
+        applyPageSize(nextPageSize);
     }
 }
 
@@ -361,63 +426,91 @@ function hasColumn(key: ColumnKey): boolean {
     return visibleColumns.value.includes(key);
 }
 
-function trackedFiles(item: SeriesRow): number {
-    return item.managedFileCount;
-}
+function progressSegments(item: SeriesRow): ProgressSegments {
+    const total = item.managedFileCount;
 
-function progressPercent(item: SeriesRow): number {
-    const tracked = trackedFiles(item);
-
-    if (tracked === 0) {
-        return 0;
+    if (!item.managed || total <= 0) {
+        return {
+            directPlay: 0,
+            converting: 0,
+            needsWork: 0,
+            issues: 0,
+            pending: 0,
+        };
     }
 
-    return Math.round((item.directPlayCount / tracked) * 100);
-}
+    const directPlayCount = Math.min(item.directPlayCount, total);
+    const convertingCount = Math.min(
+        item.activeConversionCount,
+        Math.max(0, total - directPlayCount),
+    );
+    const needsWorkCount = Math.min(
+        Math.max(0, item.needsWorkCount - convertingCount),
+        Math.max(0, total - directPlayCount - convertingCount),
+    );
+    const issuesCount = Math.min(
+        item.missingCount + item.errorCount,
+        Math.max(0, total - directPlayCount - convertingCount - needsWorkCount),
+    );
+    const pendingCount = Math.min(
+        item.pendingCount,
+        Math.max(
+            0,
+            total -
+                directPlayCount -
+                convertingCount -
+                needsWorkCount -
+                issuesCount,
+        ),
+    );
 
-function progressBarClass(item: SeriesRow): string {
-    if (item.activeConversionCount > 0) {
-        return 'bg-info';
-    }
-
-    if (!item.managed) {
-        return 'bg-muted-foreground/40';
-    }
-
-    if (item.missingCount > 0 || item.errorCount > 0) {
-        return 'bg-destructive';
-    }
-
-    if (item.needsWorkCount > 0) {
-        return 'bg-warning';
-    }
-
-    if (item.directPlayCount > 0 && item.pendingCount === 0) {
-        return 'bg-success';
-    }
-
-    return 'bg-muted-foreground/40';
+    return {
+        directPlay: (directPlayCount / total) * 100,
+        converting: (convertingCount / total) * 100,
+        needsWork: (needsWorkCount / total) * 100,
+        issues: (issuesCount / total) * 100,
+        pending: (pendingCount / total) * 100,
+    };
 }
 
 function progressTitle(item: SeriesRow): string {
     if (!item.managed) {
-        return `Unmanaged · ${item.fileCount} files`;
+        return `Unmanaged · ${item.fileCount} ${item.fileCount === 1 ? 'file' : 'files'}`;
     }
 
     if (item.fileCount === 0) {
         return 'No files on disk';
     }
 
-    const parts = [
-        `${item.directPlayCount} / ${trackedFiles(item)} direct play`,
-    ];
-
-    if (item.needsWorkCount > 0) {
-        parts.push(`${item.needsWorkCount} need work`);
+    if (item.managedFileCount === 0) {
+        return `No managed files (${item.fileCount} unmanaged)`;
     }
 
+    const parts = [
+        `${item.directPlayCount} / ${item.managedFileCount} Direct Play`,
+    ];
+
     if (item.activeConversionCount > 0) {
-        parts.push(`${item.activeConversionCount} converting`);
+        parts.push(`${item.activeConversionCount} Converting`);
+    }
+
+    const remainingNeedsWork = Math.max(
+        0,
+        item.needsWorkCount - item.activeConversionCount,
+    );
+
+    if (remainingNeedsWork > 0) {
+        parts.push(`${remainingNeedsWork} Needs Work`);
+    }
+
+    if (item.pendingCount > 0) {
+        parts.push(`${item.pendingCount} Pending`);
+    }
+
+    const issueCount = item.missingCount + item.errorCount;
+
+    if (issueCount > 0) {
+        parts.push(`${issueCount} Missing/Error`);
     }
 
     return parts.join(' · ');
@@ -447,6 +540,11 @@ function toggleSelectMode(): void {
         selectedIds.value = [];
         lastSelectedIndex.value = null;
     }
+}
+
+function clearSelection(): void {
+    selectedIds.value = [];
+    lastSelectedIndex.value = null;
 }
 
 function toggleSelectAll(): void {
@@ -491,7 +589,27 @@ function toggleSelectionAt(index: number, shiftKey = false): void {
     lastSelectedIndex.value = index;
 }
 
-function runBulkAction(action: BulkAction): void {
+function handleRowCheckboxUpdate(index: number): void {
+    const shiftKey = lastCheckboxShiftKey;
+    lastCheckboxShiftKey = false;
+    toggleSelectionAt(index, shiftKey);
+}
+
+function handleBulkAction(action: BulkAction): void {
+    if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
+        return;
+    }
+
+    if (action === 'convert') {
+        isConfirmBulkConvertOpen.value = true;
+
+        return;
+    }
+
+    executeBulkAction(action);
+}
+
+function executeBulkAction(action: BulkAction): void {
     if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
         return;
     }
@@ -503,6 +621,9 @@ function runBulkAction(action: BulkAction): void {
         { ids: selectedIds.value, action },
         {
             preserveScroll: true,
+            onSuccess: () => {
+                isConfirmBulkConvertOpen.value = false;
+            },
             onFinish: () => {
                 busyBulkAction.value = null;
             },
@@ -515,21 +636,36 @@ function runBulkAction(action: BulkAction): void {
     <div class="flex min-h-0 flex-1 flex-col">
         <Head title="Series" />
 
-        <PageToolbar>
-            <PageToolbarButton
-                label="Sync"
-                :icon="faArrowsRotate"
-                :is-spinning="isSyncing"
-                :is-disabled="!hasSonarrConnection"
-                data-test="sync-series"
-                @click="triggerSync"
-            />
+        <PageToolbar overflow-breakpoint="lg">
+            <div
+                :class="
+                    isSelectMode
+                        ? 'hidden items-stretch sm:flex'
+                        : 'flex items-stretch'
+                "
+            >
+                <PageToolbarButton
+                    label="Sync"
+                    :icon="faArrowsRotate"
+                    :is-spinning="
+                        isSyncing || (isLibrarySyncing && summary.total === 0)
+                    "
+                    :is-disabled="
+                        !hasSonarrConnection ||
+                        (isLibrarySyncing && summary.total === 0)
+                    "
+                    data-test="sync-series"
+                    @click="triggerSync"
+                />
 
-            <PageToolbarSeparator />
+                <PageToolbarSeparator />
+            </div>
 
             <PageToolbarButton
                 :label="isSelectMode ? 'Done' : 'Select Series'"
                 :icon="isSelectMode ? faXmark : faSquareCheck"
+                :is-active="isSelectMode"
+                :aria-pressed="isSelectMode"
                 :is-disabled="series.data.length === 0 && !isSelectMode"
                 data-test="series-select-mode"
                 @click="toggleSelectMode"
@@ -539,80 +675,65 @@ function runBulkAction(action: BulkAction): void {
                 v-if="isSelectMode"
                 :label="allVisibleSelected ? 'Unselect All' : 'Select All'"
                 :icon="faCheckDouble"
+                :aria-pressed="allVisibleSelected"
                 data-test="series-select-all"
                 @click="toggleSelectAll"
             />
 
-            <PageToolbarSeparator />
-
-            <form class="flex items-center px-2" @submit.prevent="submitSearch">
-                <div class="relative">
-                    <FontAwesomeIcon
-                        :icon="faMagnifyingGlass"
-                        class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-toolbar-foreground/60"
-                    />
-                    <input
-                        v-model="searchInput"
-                        type="search"
-                        placeholder="Filter series…"
-                        aria-label="Filter series"
-                        class="h-8 w-44 rounded border border-white/15 bg-black/20 pr-2.5 pl-7 text-xs text-toolbar-foreground placeholder:text-toolbar-foreground/60 focus:border-brand focus:outline-none sm:w-56"
-                        data-test="series-search"
-                    />
-                </div>
-            </form>
-
             <template #right>
-                <PageToolbarButton
-                    label="Options"
-                    :icon="faSliders"
-                    data-test="series-options"
-                    @click="openOptions"
-                />
+                <div class="hidden items-stretch lg:flex">
+                    <PageToolbarButton
+                        label="Options"
+                        :icon="faSliders"
+                        data-test="series-options"
+                        @click="isOptionsOpen = true"
+                    />
 
-                <PageToolbarSeparator />
+                    <PageToolbarSeparator />
 
-                <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
-                        <PageToolbarButton
-                            label="View"
-                            :icon="faEye"
-                            data-test="series-view-menu"
-                        />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                        <DropdownMenuLabel>View</DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem @click="setView('table')">
-                            <span
-                                :class="
-                                    viewMode === 'table'
-                                        ? 'font-semibold text-primary'
-                                        : ''
-                                "
-                            >
-                                Table
-                            </span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem @click="setView('posters')">
-                            <span
-                                :class="
-                                    viewMode === 'posters'
-                                        ? 'font-semibold text-primary'
-                                        : ''
-                                "
-                            >
-                                Posters
-                            </span>
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger as-child>
+                            <PageToolbarButton
+                                label="View"
+                                :icon="faEye"
+                                data-test="series-view-menu"
+                            />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            <DropdownMenuLabel>View</DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem @click="setView('table')">
+                                <span
+                                    :class="
+                                        viewMode === 'table'
+                                            ? 'font-semibold text-primary'
+                                            : ''
+                                    "
+                                >
+                                    Table
+                                </span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem @click="setView('posters')">
+                                <span
+                                    :class="
+                                        viewMode === 'posters'
+                                            ? 'font-semibold text-primary'
+                                            : ''
+                                    "
+                                >
+                                    Posters
+                                </span>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
 
                 <DropdownMenu>
                     <DropdownMenuTrigger as-child>
                         <PageToolbarButton
                             label="Sort"
                             :icon="faSort"
+                            :is-active="isSortActive"
                             data-test="series-sort-menu"
                         />
                     </DropdownMenuTrigger>
@@ -645,6 +766,7 @@ function runBulkAction(action: BulkAction): void {
                                 filter === 'all' ? 'Filter' : activeFilterLabel
                             "
                             :icon="faFilter"
+                            :is-active="filter !== 'all'"
                             data-test="series-filter-menu"
                         />
                     </DropdownMenuTrigger>
@@ -669,151 +791,575 @@ function runBulkAction(action: BulkAction): void {
                     </DropdownMenuContent>
                 </DropdownMenu>
             </template>
+
+            <template #overflow>
+                <DropdownMenuItem @click="isOptionsOpen = true">
+                    <FontAwesomeIcon
+                        :icon="faSliders"
+                        class="mr-2 size-3.5 text-muted-foreground"
+                    />
+                    Options
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>View</DropdownMenuLabel>
+                <DropdownMenuItem @click="setView('table')">
+                    <span
+                        :class="
+                            viewMode === 'table'
+                                ? 'font-semibold text-primary'
+                                : ''
+                        "
+                    >
+                        Table
+                    </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem @click="setView('posters')">
+                    <span
+                        :class="
+                            viewMode === 'posters'
+                                ? 'font-semibold text-primary'
+                                : ''
+                        "
+                    >
+                        Posters
+                    </span>
+                </DropdownMenuItem>
+            </template>
         </PageToolbar>
 
         <PageContentBody>
-            <div
+            <EmptyState
                 v-if="!hasSonarrConnection && summary.total === 0"
-                class="rounded-[4px] bg-card p-8 text-center shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                :icon="faTv"
+                title="No Sonarr connected yet"
+                description="Connect a Sonarr instance in Settings to sync your TV library, inspect which episodes already Direct Play, and convert the ones that need work."
                 data-test="series-no-connection"
             >
-                <FontAwesomeIcon
-                    :icon="faTv"
-                    class="mb-3 text-3xl text-muted-foreground"
-                />
-                <h2 class="text-lg font-medium">No Sonarr connected</h2>
-                <p class="mt-1 text-sm text-muted-foreground">
-                    Connect a Sonarr instance to sync your TV library and see
-                    which episodes already direct-play.
-                </p>
-                <div class="mt-4">
+                <template #actions>
                     <Button as-child>
-                        <Link :href="arrIndex('sonarr')">Connect Sonarr</Link>
+                        <Link :href="arrIndex.url('sonarr')">
+                            Connect Sonarr
+                        </Link>
                     </Button>
-                </div>
-            </div>
-
-            <div
-                v-else-if="series.data.length === 0"
-                class="rounded-[4px] bg-card p-8 text-center text-sm text-muted-foreground shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                data-test="series-empty"
-            >
-                <template v-if="summary.total === 0">
-                    No series synced yet. Click <strong>Sync</strong> to import
-                    your Sonarr library.
                 </template>
-                <template v-else>
-                    No series match the current filter.
-                </template>
-            </div>
+            </EmptyState>
 
             <template v-else>
                 <div
-                    v-if="viewMode === 'table'"
-                    class="overflow-x-auto rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                    v-if="summary.total > 0 || hasActiveFilters"
+                    class="mb-4 flex flex-wrap items-center justify-between gap-3"
+                    data-test="series-subbar"
                 >
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr
-                                class="border-b border-border/60 text-left text-xs text-muted-foreground"
+                    <form class="w-full sm:w-72" @submit.prevent="submitSearch">
+                        <div class="relative">
+                            <FontAwesomeIcon
+                                :icon="faMagnifyingGlass"
+                                class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground"
+                            />
+                            <input
+                                v-model="searchInput"
+                                type="search"
+                                placeholder="Filter series…"
+                                aria-label="Filter series"
+                                class="h-8 w-full rounded-[4px] border border-input bg-card pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                                data-test="series-search"
+                            />
+                            <button
+                                v-if="searchInput"
+                                type="button"
+                                class="absolute top-1/2 right-0 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-[4px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label="Clear search"
+                                @click="clearSearch"
                             >
-                                <th
-                                    v-if="isSelectMode"
-                                    class="w-10 px-3 py-2.5 text-center"
+                                <FontAwesomeIcon
+                                    :icon="faXmark"
+                                    class="text-xs"
+                                />
+                            </button>
+                        </div>
+                    </form>
+
+                    <div
+                        v-if="filter !== 'all'"
+                        class="flex flex-wrap items-center gap-1.5"
+                    >
+                        <Badge
+                            variant="secondary"
+                            class="h-8 gap-1 py-0 pr-0 pl-2.5 text-xs font-normal"
+                        >
+                            <span>Filter: {{ activeFilterLabel }}</span>
+                            <button
+                                type="button"
+                                class="inline-flex size-8 items-center justify-center rounded-r-full hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label="Clear filter"
+                                @click="selectFilter('all')"
+                            >
+                                <FontAwesomeIcon
+                                    :icon="faXmark"
+                                    class="text-[10px]"
+                                />
+                            </button>
+                        </Badge>
+                        <button
+                            v-if="search !== ''"
+                            type="button"
+                            class="inline-flex h-8 items-center rounded px-2 text-xs text-link hover:text-link-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            @click="clearFilters"
+                        >
+                            Clear all
+                        </button>
+                    </div>
+                </div>
+
+                <EmptyState
+                    v-if="series.data.length === 0"
+                    :icon="
+                        hasActiveFilters
+                            ? faFilter
+                            : isLibrarySyncing
+                              ? faArrowsRotate
+                              : faTv
+                    "
+                    :variant="
+                        !hasActiveFilters && isLibrarySyncing
+                            ? 'info'
+                            : 'default'
+                    "
+                    :class="
+                        !hasActiveFilters && isLibrarySyncing
+                            ? '[&>div:first-child_svg]:animate-spin'
+                            : undefined
+                    "
+                    :title="
+                        hasActiveFilters
+                            ? 'No series match the current filter'
+                            : isLibrarySyncing
+                              ? 'Syncing your library…'
+                              : 'No series synced yet'
+                    "
+                    :description="
+                        hasActiveFilters
+                            ? 'Try clearing or adjusting your search or filter criteria.'
+                            : isLibrarySyncing
+                              ? 'Cidarr is fetching your series from Sonarr and inspecting playback compatibility. They will appear here automatically.'
+                              : 'Sync your Sonarr library to inspect series and see which episodes need conversion.'
+                    "
+                    data-test="series-empty"
+                >
+                    <template #actions>
+                        <Button
+                            v-if="hasActiveFilters"
+                            type="button"
+                            variant="outline"
+                            @click="clearFilters"
+                        >
+                            Clear filters
+                        </Button>
+                        <Button
+                            v-else-if="hasSonarrConnection"
+                            type="button"
+                            :disabled="isSyncing || isLibrarySyncing"
+                            @click="triggerSync"
+                        >
+                            <FontAwesomeIcon
+                                :icon="faArrowsRotate"
+                                :spin="isSyncing || isLibrarySyncing"
+                                class="mr-1.5 text-xs"
+                            />
+                            {{ isLibrarySyncing ? 'Syncing…' : 'Sync now' }}
+                        </Button>
+                    </template>
+                </EmptyState>
+
+                <template v-else>
+                    <div
+                        v-if="viewMode === 'table'"
+                        class="overflow-x-auto rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                    >
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr
+                                    class="border-b border-border/60 text-left text-xs text-muted-foreground"
                                 >
-                                    <Checkbox
-                                        :model-value="allVisibleSelected"
-                                        aria-label="Select all series"
-                                        @update:model-value="toggleSelectAll"
-                                    />
-                                </th>
-                                <th class="w-10 px-3 py-2.5" />
-                                <th class="px-3 py-2.5 font-medium">
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 hover:text-foreground"
-                                        @click="selectSort('title')"
+                                    <th
+                                        v-if="isSelectMode"
+                                        class="w-10 px-3 py-2.5 text-center"
                                     >
-                                        Title
-                                        <FontAwesomeIcon
-                                            :icon="faSort"
-                                            class="text-[10px] opacity-60"
+                                        <Checkbox
+                                            :model-value="allVisibleSelected"
+                                            aria-label="Select all series"
+                                            @update:model-value="
+                                                toggleSelectAll
+                                            "
                                         />
-                                    </button>
-                                </th>
-                                <th
-                                    v-if="hasColumn('year')"
-                                    class="w-20 px-3 py-2.5 font-medium"
-                                >
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 hover:text-foreground"
-                                        @click="selectSort('year')"
+                                    </th>
+                                    <th class="w-10 px-3 py-2.5 font-medium">
+                                        <span class="sr-only">Managed</span>
+                                    </th>
+                                    <th
+                                        class="min-w-[180px] px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('title')"
                                     >
-                                        Year
-                                    </button>
-                                </th>
-                                <th
-                                    v-if="hasColumn('network')"
-                                    class="px-3 py-2.5 font-medium"
-                                >
-                                    Network
-                                </th>
-                                <th
-                                    v-if="hasColumn('seasons')"
-                                    class="w-24 px-3 py-2.5 font-medium"
-                                >
-                                    Seasons
-                                </th>
-                                <th
-                                    v-if="hasColumn('progress')"
-                                    class="w-44 px-3 py-2.5 font-medium"
-                                >
-                                    Direct Play
-                                </th>
-                                <th
-                                    v-if="hasColumn('size')"
-                                    class="w-28 px-3 py-2.5 font-medium"
-                                >
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 hover:text-foreground"
-                                        @click="selectSort('size')"
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('title')"
+                                        >
+                                            Title
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('title')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'title'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('year')"
+                                        class="w-20 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('year')"
                                     >
-                                        Size
-                                    </button>
-                                </th>
-                                <th
-                                    v-if="hasColumn('added')"
-                                    class="w-36 px-3 py-2.5 font-medium"
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('year')"
+                                        >
+                                            Year
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('year')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'year'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('network')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Network
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('seasons')"
+                                        class="w-24 px-3 py-2.5 font-medium"
+                                    >
+                                        Seasons
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('progress')"
+                                        class="w-48 px-3 py-2.5 font-medium"
+                                    >
+                                        Direct Play
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('size')"
+                                        class="w-28 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('size')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('size')"
+                                        >
+                                            Size
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('size')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'size'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('added')"
+                                        class="w-36 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('added')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('added')"
+                                        >
+                                            Added
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('added')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'added'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('instance')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Sonarr
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr
+                                    v-for="(item, index) in series.data"
+                                    :key="item.id"
+                                    class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
+                                    :class="
+                                        isSelectMode &&
+                                        selectedIds.includes(item.id)
+                                            ? 'bg-accent/40'
+                                            : ''
+                                    "
+                                    data-test="series-row"
                                 >
-                                    Added
-                                </th>
-                                <th
-                                    v-if="hasColumn('instance')"
-                                    class="px-3 py-2.5 font-medium"
-                                >
-                                    Sonarr
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr
-                                v-for="(item, index) in series.data"
-                                :key="item.id"
-                                class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
-                                :class="
+                                    <td
+                                        v-if="isSelectMode"
+                                        class="px-3 py-2 text-center"
+                                        @click="
+                                            (e: MouseEvent) =>
+                                                toggleSelectionAt(
+                                                    index,
+                                                    e.shiftKey,
+                                                )
+                                        "
+                                    >
+                                        <Checkbox
+                                            :model-value="
+                                                selectedIds.includes(item.id)
+                                            "
+                                            :aria-label="`Select ${item.title}`"
+                                            @click.stop="
+                                                (e: MouseEvent) => {
+                                                    lastCheckboxShiftKey =
+                                                        e.shiftKey;
+                                                }
+                                            "
+                                            @update:model-value="
+                                                handleRowCheckboxUpdate(index)
+                                            "
+                                        />
+                                    </td>
+                                    <td class="px-2 py-1.5 text-center">
+                                        <ManagedToggleButton
+                                            :managed="item.managed"
+                                            :loading="
+                                                togglingIds.includes(item.id)
+                                            "
+                                            entity-label="series"
+                                            @toggle="toggleManaged(item)"
+                                        />
+                                    </td>
+                                    <td class="px-3 py-2 font-medium">
+                                        <Link
+                                            :href="seriesShow.url(item.id)"
+                                            class="text-link hover:text-link-hover hover:underline"
+                                        >
+                                            {{ item.title }}
+                                        </Link>
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('year')"
+                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{ item.year ?? '—' }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('network')"
+                                        class="px-3 py-2 text-muted-foreground"
+                                    >
+                                        {{ item.network ?? '—' }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('seasons')"
+                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{ item.seasonCount }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('progress')"
+                                        class="px-3 py-2 whitespace-nowrap"
+                                        :title="progressTitle(item)"
+                                    >
+                                        <Badge
+                                            v-if="!item.managed"
+                                            variant="outline"
+                                            class="border-border text-muted-foreground"
+                                        >
+                                            Unmanaged
+                                        </Badge>
+                                        <span
+                                            v-else-if="
+                                                item.managedFileCount === 0
+                                            "
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            {{
+                                                item.fileCount > 0
+                                                    ? 'No managed files'
+                                                    : 'No files'
+                                            }}
+                                        </span>
+                                        <div
+                                            v-else
+                                            class="flex items-center gap-2"
+                                        >
+                                            <div
+                                                class="flex h-2.5 w-24 overflow-hidden rounded-full bg-muted"
+                                            >
+                                                <div
+                                                    v-if="
+                                                        progressSegments(item)
+                                                            .directPlay > 0
+                                                    "
+                                                    class="h-full bg-success transition-all"
+                                                    :style="{
+                                                        width: `${progressSegments(item).directPlay}%`,
+                                                    }"
+                                                />
+                                                <div
+                                                    v-if="
+                                                        progressSegments(item)
+                                                            .converting > 0
+                                                    "
+                                                    class="h-full bg-info transition-all"
+                                                    :style="{
+                                                        width: `${progressSegments(item).converting}%`,
+                                                    }"
+                                                />
+                                                <div
+                                                    v-if="
+                                                        progressSegments(item)
+                                                            .needsWork > 0
+                                                    "
+                                                    class="h-full bg-warning transition-all"
+                                                    :style="{
+                                                        width: `${progressSegments(item).needsWork}%`,
+                                                    }"
+                                                />
+                                                <div
+                                                    v-if="
+                                                        progressSegments(item)
+                                                            .issues > 0
+                                                    "
+                                                    class="h-full bg-destructive transition-all"
+                                                    :style="{
+                                                        width: `${progressSegments(item).issues}%`,
+                                                    }"
+                                                />
+                                                <div
+                                                    v-if="
+                                                        progressSegments(item)
+                                                            .pending > 0
+                                                    "
+                                                    class="h-full bg-info/60 transition-all"
+                                                    :style="{
+                                                        width: `${progressSegments(item).pending}%`,
+                                                    }"
+                                                />
+                                            </div>
+                                            <span
+                                                class="text-xs text-muted-foreground tabular-nums"
+                                            >
+                                                {{ item.directPlayCount }} /
+                                                {{ item.managedFileCount }}
+                                            </span>
+                                        </div>
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('size')"
+                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{
+                                            item.size > 0
+                                                ? formatBytes(item.size)
+                                                : '—'
+                                        }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('added')"
+                                        class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                                        :title="formatDateTime(item.addedAt)"
+                                    >
+                                        {{ formatDateCell(item.addedAt) }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('instance')"
+                                        class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                                    >
+                                        {{ item.connectionName ?? '—' }}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div
+                        v-else
+                        class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7"
+                        data-test="series-posters"
+                    >
+                        <div
+                            v-for="(item, index) in series.data"
+                            :key="item.id"
+                            class="group relative flex flex-col overflow-hidden rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                            :class="[
+                                isSelectMode ? 'cursor-pointer' : '',
+                                isSelectMode && selectedIds.includes(item.id)
+                                    ? 'ring-2 ring-emerald-700 dark:ring-brand'
+                                    : '',
+                            ]"
+                            @click="
+                                (e: MouseEvent) =>
                                     isSelectMode &&
-                                    selectedIds.includes(item.id)
-                                        ? 'bg-accent/40'
-                                        : ''
-                                "
-                                data-test="series-row"
-                            >
-                                <td
+                                    toggleSelectionAt(index, e.shiftKey)
+                            "
+                        >
+                            <div class="relative aspect-[2/3] bg-muted">
+                                <div class="h-full w-full">
+                                    <img
+                                        v-if="item.posterUrl"
+                                        :src="item.posterUrl"
+                                        :alt="item.title"
+                                        loading="lazy"
+                                        class="h-full w-full object-cover"
+                                    />
+                                    <div
+                                        v-else
+                                        class="flex h-full w-full items-center justify-center text-muted-foreground/40"
+                                    >
+                                        <FontAwesomeIcon
+                                            :icon="faTv"
+                                            class="text-4xl"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div
+                                    class="absolute top-1.5 left-1.5 z-10 rounded bg-black/65"
+                                >
+                                    <ManagedToggleButton
+                                        :managed="item.managed"
+                                        :loading="togglingIds.includes(item.id)"
+                                        entity-label="series"
+                                        :on-dark="true"
+                                        @toggle="toggleManaged(item)"
+                                    />
+                                </div>
+
+                                <div
                                     v-if="isSelectMode"
-                                    class="px-3 py-2 text-center"
-                                    @click="
+                                    class="absolute top-1.5 right-1.5 z-10 flex size-8 items-center justify-center rounded bg-black/65"
+                                    @click.stop="
                                         (e: MouseEvent) =>
                                             toggleSelectionAt(index, e.shiftKey)
                                     "
@@ -824,262 +1370,194 @@ function runBulkAction(action: BulkAction): void {
                                         "
                                         :aria-label="`Select ${item.title}`"
                                         @click.stop="
-                                            (e: MouseEvent) =>
-                                                toggleSelectionAt(
-                                                    index,
-                                                    e.shiftKey,
-                                                )
+                                            (e: MouseEvent) => {
+                                                lastCheckboxShiftKey =
+                                                    e.shiftKey;
+                                            }
+                                        "
+                                        @update:model-value="
+                                            handleRowCheckboxUpdate(index)
                                         "
                                     />
-                                </td>
-                                <td class="px-3 py-2 text-center">
-                                    <ManagedToggleButton
-                                        :managed="item.managed"
-                                        :loading="togglingIds.includes(item.id)"
-                                        @toggle="toggleManaged(item)"
-                                    />
-                                </td>
-                                <td class="px-3 py-2 font-medium">
-                                    <Link
-                                        :href="seriesShow.url(item.id)"
-                                        class="text-link hover:text-link-hover hover:underline"
-                                    >
-                                        {{ item.title }}
-                                    </Link>
-                                </td>
-                                <td
-                                    v-if="hasColumn('year')"
-                                    class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
-                                >
-                                    {{ item.year ?? '—' }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('network')"
-                                    class="px-3 py-2 text-muted-foreground"
-                                >
-                                    {{ item.network ?? '—' }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('seasons')"
-                                    class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
-                                >
-                                    {{ item.seasonCount }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('progress')"
-                                    class="px-3 py-2 whitespace-nowrap"
-                                    :title="progressTitle(item)"
-                                >
-                                    <div class="flex items-center gap-2">
-                                        <div
-                                            class="h-2.5 w-24 overflow-hidden rounded-full bg-muted"
-                                        >
-                                            <div
-                                                class="h-full transition-all"
-                                                :class="progressBarClass(item)"
-                                                :style="{
-                                                    width: `${item.fileCount > 0 ? Math.max(progressPercent(item), item.needsWorkCount > 0 ? 100 : 0) : 0}%`,
-                                                }"
-                                            />
-                                        </div>
-                                        <span
-                                            class="text-xs text-muted-foreground tabular-nums"
-                                        >
-                                            {{ item.directPlayCount }} /
-                                            {{ trackedFiles(item) }}
-                                        </span>
-                                    </div>
-                                </td>
-                                <td
-                                    v-if="hasColumn('size')"
-                                    class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
-                                >
-                                    {{
-                                        item.size > 0
-                                            ? formatBytes(item.size)
-                                            : '—'
-                                    }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('added')"
-                                    class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
-                                    :title="formatDateTime(item.addedAt)"
-                                >
-                                    {{ formatDateCell(item.addedAt) }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('instance')"
-                                    class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
-                                >
-                                    {{ item.connectionName ?? '—' }}
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div
-                    v-else
-                    class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7"
-                    data-test="series-posters"
-                >
-                    <div
-                        v-for="(item, index) in series.data"
-                        :key="item.id"
-                        class="group flex flex-col overflow-hidden rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                        :class="
-                            isSelectMode && selectedIds.includes(item.id)
-                                ? 'ring-2 ring-brand'
-                                : ''
-                        "
-                        @click="
-                            (e: MouseEvent) =>
-                                isSelectMode &&
-                                toggleSelectionAt(index, e.shiftKey)
-                        "
-                    >
-                        <div class="relative aspect-[2/3] bg-muted">
-                            <component
-                                :is="isSelectMode ? 'div' : Link"
-                                :href="
-                                    isSelectMode
-                                        ? undefined
-                                        : seriesShow.url(item.id)
-                                "
-                                class="block h-full w-full"
-                                :class="isSelectMode ? 'cursor-pointer' : ''"
-                            >
-                                <img
-                                    v-if="item.posterUrl"
-                                    :src="item.posterUrl"
-                                    :alt="item.title"
-                                    loading="lazy"
-                                    class="h-full w-full object-cover"
-                                />
-                                <div
-                                    v-else
-                                    class="flex h-full w-full items-center justify-center text-muted-foreground/40"
-                                >
-                                    <FontAwesomeIcon
-                                        :icon="faTv"
-                                        class="text-4xl"
-                                    />
                                 </div>
-                            </component>
-
-                            <div
-                                class="absolute top-1.5 left-1.5 rounded bg-black/65 p-0.5"
-                            >
-                                <ManagedToggleButton
-                                    :managed="item.managed"
-                                    :loading="togglingIds.includes(item.id)"
-                                    @toggle="toggleManaged(item)"
-                                />
                             </div>
 
                             <div
-                                v-if="isSelectMode"
-                                class="absolute top-1.5 right-1.5 rounded bg-black/65 p-1"
-                                @click.stop="
-                                    (e: MouseEvent) =>
-                                        toggleSelectionAt(index, e.shiftKey)
-                                "
+                                class="flex h-1.5 w-full overflow-hidden bg-muted"
+                                :title="progressTitle(item)"
                             >
-                                <Checkbox
-                                    :model-value="selectedIds.includes(item.id)"
-                                    :aria-label="`Select ${item.title}`"
+                                <div
+                                    v-if="
+                                        !item.managed ||
+                                        item.managedFileCount === 0
+                                    "
+                                    class="h-full w-full bg-muted-foreground/40"
                                 />
+                                <template v-else>
+                                    <div
+                                        v-if="
+                                            progressSegments(item).directPlay >
+                                            0
+                                        "
+                                        class="h-full bg-success"
+                                        :style="{
+                                            width: `${progressSegments(item).directPlay}%`,
+                                        }"
+                                    />
+                                    <div
+                                        v-if="
+                                            progressSegments(item).converting >
+                                            0
+                                        "
+                                        class="h-full bg-info"
+                                        :style="{
+                                            width: `${progressSegments(item).converting}%`,
+                                        }"
+                                    />
+                                    <div
+                                        v-if="
+                                            progressSegments(item).needsWork > 0
+                                        "
+                                        class="h-full bg-warning"
+                                        :style="{
+                                            width: `${progressSegments(item).needsWork}%`,
+                                        }"
+                                    />
+                                    <div
+                                        v-if="progressSegments(item).issues > 0"
+                                        class="h-full bg-destructive"
+                                        :style="{
+                                            width: `${progressSegments(item).issues}%`,
+                                        }"
+                                    />
+                                    <div
+                                        v-if="
+                                            progressSegments(item).pending > 0
+                                        "
+                                        class="h-full bg-info/60"
+                                        :style="{
+                                            width: `${progressSegments(item).pending}%`,
+                                        }"
+                                    />
+                                </template>
                             </div>
+
+                            <div class="flex flex-col gap-0.5 p-2 text-center">
+                                <span
+                                    v-if="isSelectMode"
+                                    class="truncate text-xs font-medium text-foreground"
+                                    :title="item.title"
+                                >
+                                    {{ item.title }}
+                                </span>
+                                <Link
+                                    v-else
+                                    :href="seriesShow.url(item.id)"
+                                    class="truncate text-xs font-medium text-foreground after:absolute after:inset-0 after:rounded-[4px] hover:text-link focus-visible:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+                                    :title="item.title"
+                                >
+                                    {{ item.title }}
+                                </Link>
+                                <span
+                                    class="text-[11px] text-muted-foreground tabular-nums"
+                                >
+                                    <template v-if="!item.managed">
+                                        Unmanaged
+                                    </template>
+                                    <template
+                                        v-else-if="item.managedFileCount === 0"
+                                    >
+                                        {{
+                                            item.fileCount > 0
+                                                ? 'No managed files'
+                                                : 'No files'
+                                        }}
+                                    </template>
+                                    <template v-else>
+                                        {{ item.directPlayCount }} /
+                                        {{ item.managedFileCount }} Direct Play
+                                    </template>
+                                </span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <PaginationBar
+                        class="mt-4"
+                        :current-page="series.currentPage"
+                        :last-page="series.lastPage"
+                        :total="series.total"
+                        :from="series.from"
+                        :to="series.to"
+                        item-label="series"
+                        @page="
+                            (page) =>
+                                visitWith({ page: page <= 1 ? null : page })
+                        "
+                    />
+
+                    <div
+                        class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[4px] bg-card px-4 py-3 text-xs text-muted-foreground shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                        data-test="series-footer"
+                    >
+                        <div class="flex flex-wrap items-center gap-4">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-success"
+                                />
+                                Direct Play ({{ summary.directPlay }})
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-warning"
+                                />
+                                Needs Work ({{ summary.needsWork }})
+                            </span>
+                            <span
+                                v-if="summary.converting > 0"
+                                class="inline-flex items-center gap-1.5"
+                            >
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-info"
+                                />
+                                Converting ({{ summary.converting }})
+                            </span>
+                            <span
+                                v-if="summary.issues > 0"
+                                class="inline-flex items-center gap-1.5"
+                            >
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-destructive"
+                                />
+                                Missing / Error ({{ summary.issues }})
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-muted-foreground/40"
+                                />
+                                Unmanaged ({{ summary.unmanaged }})
+                            </span>
                         </div>
 
                         <div
-                            class="h-1.5 w-full bg-muted"
-                            :title="progressTitle(item)"
+                            class="flex flex-wrap items-center gap-4 tabular-nums"
                         >
-                            <div
-                                class="h-full"
-                                :class="progressBarClass(item)"
-                                :style="{
-                                    width: `${item.fileCount > 0 ? Math.max(progressPercent(item), item.needsWorkCount > 0 ? 100 : 0) : 100}%`,
-                                }"
-                            />
-                        </div>
-
-                        <div class="flex flex-col gap-0.5 p-2 text-center">
-                            <Link
-                                :href="seriesShow.url(item.id)"
-                                class="truncate text-xs font-medium text-foreground hover:text-link"
-                                :title="item.title"
-                            >
-                                {{ item.title }}
-                            </Link>
+                            <span>Series: {{ summary.total }}</span>
                             <span
-                                class="text-[11px] text-muted-foreground tabular-nums"
+                                title="Managed is Cidarr-only and never changes whether a series is monitored in Sonarr."
                             >
-                                {{ item.directPlayCount }} /
-                                {{ trackedFiles(item) }} direct play
+                                Managed: {{ summary.managed }}
+                                <span class="text-muted-foreground/75"
+                                    >(Cidarr-only)</span
+                                >
+                            </span>
+                            <span>Files: {{ summary.totalFiles }}</span>
+                            <span>
+                                Total Size: {{ formatBytes(summary.totalSize) }}
                             </span>
                         </div>
                     </div>
-                </div>
-
-                <div
-                    v-if="series.lastPage > 1"
-                    class="mt-4 flex items-center justify-between text-xs text-muted-foreground"
-                >
-                    <span>
-                        Showing {{ series.from ?? 0 }}–{{ series.to ?? 0 }} of
-                        {{ series.total }}
-                    </span>
-                    <div class="flex gap-2">
-                        <Button
-                            v-if="series.prevPageUrl"
-                            as-child
-                            variant="outline"
-                            size="sm"
-                        >
-                            <Link :href="series.prevPageUrl">Previous</Link>
-                        </Button>
-                        <Button
-                            v-if="series.nextPageUrl"
-                            as-child
-                            variant="outline"
-                            size="sm"
-                        >
-                            <Link :href="series.nextPageUrl">Next</Link>
-                        </Button>
-                    </div>
-                </div>
-
-                <div
-                    class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[4px] bg-card px-4 py-3 text-xs text-muted-foreground shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                    data-test="series-footer"
-                >
-                    <div class="flex flex-wrap items-center gap-4">
-                        <span class="inline-flex items-center gap-1.5">
-                            <span class="h-2.5 w-2.5 rounded-full bg-success" />
-                            Direct play ({{ summary.directPlay }})
-                        </span>
-                        <span class="inline-flex items-center gap-1.5">
-                            <span class="h-2.5 w-2.5 rounded-full bg-warning" />
-                            Needs work ({{ summary.needsWork }})
-                        </span>
-                        <span class="inline-flex items-center gap-1.5">
-                            <span
-                                class="h-2.5 w-2.5 rounded-full bg-muted-foreground/40"
-                            />
-                            Unmanaged ({{ summary.unmanaged }})
-                        </span>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-4 tabular-nums">
-                        <span>Series: {{ summary.total }}</span>
-                        <span>Files: {{ summary.totalFiles }}</span>
-                        <span>
-                            Total Size: {{ formatBytes(summary.totalSize) }}
-                        </span>
-                    </div>
-                </div>
+                </template>
             </template>
         </PageContentBody>
 
@@ -1089,71 +1567,63 @@ function runBulkAction(action: BulkAction): void {
             singular-label="series"
             plural-label="series"
             :busy-action="busyBulkAction"
-            @action="runBulkAction"
+            @action="handleBulkAction"
+            @clear="clearSelection"
+            @done="toggleSelectMode"
         />
 
-        <Dialog v-model:open="isOptionsOpen">
-            <DialogContent class="sm:max-w-md" data-test="series-options-modal">
-                <DialogHeader>
-                    <DialogTitle>Table Options</DialogTitle>
-                    <DialogDescription class="sr-only">
-                        Choose visible columns and page size for Series.
-                    </DialogDescription>
-                </DialogHeader>
-
-                <form class="space-y-5" @submit.prevent="saveOptions">
-                    <FormGroup
-                        label="Page Size"
-                        for="series_page_size"
-                        help-text="Number of series to show on each page."
+        <ConfirmDialog
+            v-model:open="isConfirmBulkConvertOpen"
+            title="Convert managed episodes needing work?"
+            :description="
+                selectedQueueableFileCount > 0
+                    ? `This will queue ${selectedQueueableFileCount} managed episode ${selectedQueueableFileCount === 1 ? 'file' : 'files'} across ${selectedIds.length} selected series.`
+                    : `No managed episodes in the ${selectedIds.length} selected series need work.`
+            "
+            :confirm-label="
+                selectedQueueableFileCount > 0
+                    ? `Queue ${selectedQueueableFileCount} ${selectedQueueableFileCount === 1 ? 'file' : 'files'}`
+                    : 'Queue'
+            "
+            :confirm-disabled="selectedQueueableFileCount === 0"
+            :loading="busyBulkAction === 'convert'"
+            @confirm="executeBulkAction('convert')"
+        >
+            <p
+                class="text-xs text-muted-foreground"
+                data-test="convert-recycle-note"
+            >
+                <template v-if="recycleBinEnabled">
+                    Originals will be moved to
+                    <code class="font-mono">.cidarr-recycle</code> (restorable
+                    in Activity → History).
+                </template>
+                <template v-else>
+                    Originals will be replaced in place after verification.
+                    Enable Recycle Bin in
+                    <Link
+                        :href="mediaManagementEdit.url()"
+                        class="text-link hover:text-link-hover hover:underline"
                     >
-                        <Input
-                            id="series_page_size"
-                            v-model.number="draftPageSize"
-                            type="number"
-                            :min="5"
-                            :max="250"
-                            class="w-32"
-                        />
-                    </FormGroup>
+                        Media Management
+                    </Link>
+                    to keep backups.
+                </template>
+            </p>
+        </ConfirmDialog>
 
-                    <div class="space-y-2">
-                        <div class="text-sm font-medium">Columns</div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <label
-                                v-for="col in ALL_COLUMNS"
-                                :key="col.key"
-                                class="flex items-center gap-2 text-sm"
-                            >
-                                <Checkbox
-                                    :model-value="
-                                        draftColumns.includes(col.key)
-                                    "
-                                    @update:model-value="
-                                        (val) =>
-                                            toggleDraftColumn(
-                                                col.key,
-                                                val === true,
-                                            )
-                                    "
-                                />
-                                <span>{{ col.label }}</span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            @click="isOptionsOpen = false"
-                        >
-                            Close
-                        </Button>
-                        <Button type="submit">Save</Button>
-                    </DialogFooter>
-                </form>
-            </DialogContent>
-        </Dialog>
+        <TableOptionsModal
+            v-model:open="isOptionsOpen"
+            :page-size="pageSize"
+            page-size-help-text="Number of series to show on each page."
+            :columns="ALL_COLUMNS"
+            :selected-columns="visibleColumns"
+            :columns-hint="
+                viewMode === 'posters'
+                    ? 'Column visibility applies to Table view.'
+                    : undefined
+            "
+            @save="saveOptions"
+        />
     </div>
 </template>

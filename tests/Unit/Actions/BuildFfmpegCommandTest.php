@@ -61,7 +61,7 @@ test('numbers every track option by its output position, after dropped tracks ar
         ->and(option($command, '-c:s:0'))->toBe('mov_text')
         ->and(option($command, '-disposition:s:0'))->toBe('forced')
         ->and($command->arguments->contains('-c:s:1'))->toBeFalse()
-        ->and($command->steps->all())->toContain("Drop subtitle #2 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.");
+        ->and($command->steps->all())->toContain("Drop subtitle #2 (PGS): MP4 can't hold image subtitles.");
 });
 
 test('promotes an existing AAC stereo track to default and demotes the surround track', function () {
@@ -163,11 +163,11 @@ test('rewrites the H.264 level in place when level is the only video problem and
 })->with([
     '1080p level 5.1 with 4 refs' => [
         ['level' => 51, 'refs' => 4],
-        'Copy video #0 (h264 1920×1080) and rewrite H.264 level from 5.1 to 4.1.',
+        'Copy video #0 (H.264 1920×1080) and rewrite H.264 level from 5.1 to 4.1.',
     ],
     '720p level 5.0 with 9 refs' => [
         ['width' => 1280, 'height' => 720, 'level' => 50, 'refs' => 9],
-        'Copy video #0 (h264 1280×720) and rewrite H.264 level from 5 to 4.1.',
+        'Copy video #0 (H.264 1280×720) and rewrite H.264 level from 5 to 4.1.',
     ],
 ]);
 
@@ -214,12 +214,12 @@ test('strips embedded closed captions without re-encoding and combines with H.26
     'captions only' => [
         ['closed_captions' => 1],
         'filter_units=remove_types=6',
-        'Copy video #0 (h264 1920×1080) and strip embedded closed captions.',
+        'Copy video #0 (H.264 1920×1080) and strip embedded closed captions.',
     ],
     'level 5.1 and captions together' => [
         ['level' => 51, 'refs' => 4, 'closed_captions' => 1],
         'h264_metadata=level=4.1,filter_units=remove_types=6',
-        'Copy video #0 (h264 1920×1080), rewrite H.264 level from 5.1 to 4.1 and strip embedded closed captions.',
+        'Copy video #0 (H.264 1920×1080), rewrite H.264 level from 5.1 to 4.1 and strip embedded closed captions.',
     ],
 ]);
 

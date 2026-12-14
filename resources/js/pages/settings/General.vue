@@ -2,17 +2,19 @@
 import {
     faArrowsRotate,
     faCheck,
+    faCircleExclamation,
     faCopy,
     faFloppyDisk,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { useClipboard } from '@vueuse/core';
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import GeneralController from '@/actions/App/Http/Controllers/Settings/GeneralController';
 import RegenerateApiKeyController from '@/actions/App/Http/Controllers/Settings/RegenerateApiKeyController';
 import AdvancedSettingsButton from '@/components/AdvancedSettingsButton.vue';
 import AuthenticationRequiredSelect from '@/components/AuthenticationRequiredSelect.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import FieldSet from '@/components/FieldSet.vue';
 import FormGroup from '@/components/FormGroup.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
@@ -20,6 +22,7 @@ import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import PendingChangesModal from '@/components/PendingChangesModal.vue';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
@@ -32,6 +35,7 @@ import {
 } from '@/components/ui/select';
 import { useAdvancedSettings } from '@/composables/useAdvancedSettings';
 import { usePendingChanges } from '@/composables/usePendingChanges';
+import { index as arrIndex } from '@/routes/settings/arr';
 import type { SelectOption } from '@/types';
 
 const props = defineProps<{
@@ -80,11 +84,22 @@ const form = useForm({
     proxy_port: props.proxyPort,
     proxy_username: props.proxyUsername,
     proxy_password: '',
+    clear_proxy_password: false,
     proxy_bypass_filter: props.proxyBypassFilter,
     proxy_bypass_local_addresses: props.proxyBypassLocalAddresses,
 });
 
+const advancedFields = [
+    'instance_name',
+    'application_url',
+    'certificate_validation',
+    'trusted_networks',
+    'log_retention_days',
+] as const;
+
+const isRegenerateConfirmOpen = ref(false);
 const regeneratingApiKey = ref(false);
+const apiKeyJustRegenerated = ref(false);
 const applicationUrlPlaceholder = 'https://cidarr.example.com';
 
 const { copy, copied } = useClipboard({ legacy: true });
@@ -99,6 +114,82 @@ const usesCredentials = computed(
     () => form.authentication_required !== 'external',
 );
 
+const passwordRequirements = computed<string | null>(() => {
+    const minMatch = props.passwordRules.match(/minlength:\s*(\d+)/);
+    const requirements: string[] = [];
+
+    const hasLower = props.passwordRules.includes('required: lower');
+    const hasUpper = props.passwordRules.includes('required: upper');
+
+    if (hasLower && hasUpper) {
+        requirements.push('upper and lowercase letters');
+    } else if (hasLower) {
+        requirements.push('lowercase letters');
+    } else if (hasUpper) {
+        requirements.push('uppercase letters');
+    }
+
+    if (props.passwordRules.includes('required: digit')) {
+        requirements.push('a number');
+    }
+
+    if (props.passwordRules.includes('required: special')) {
+        requirements.push('a symbol');
+    }
+
+    if (!minMatch && requirements.length === 0) {
+        return null;
+    }
+
+    const minText = minMatch
+        ? `At least ${minMatch[1]} characters`
+        : 'Must include';
+
+    if (requirements.length === 0) {
+        return `${minText}.`;
+    }
+
+    const joined =
+        requirements.length === 1
+            ? requirements[0]
+            : `${requirements.slice(0, -1).join(', ')}, and ${requirements[requirements.length - 1]}`;
+
+    return minMatch
+        ? `${minText}, including ${joined}.`
+        : `${minText} ${joined}.`;
+});
+
+const passwordHelpText = computed<string | undefined>(() => {
+    if (props.username === null) {
+        return passwordRequirements.value ?? undefined;
+    }
+
+    return passwordRequirements.value
+        ? `Leave empty to keep the current password. ${passwordRequirements.value}`
+        : 'Leave empty to keep the current password.';
+});
+
+const proxyPasswordHelpText = computed(() => {
+    if (form.clear_proxy_password) {
+        return 'The saved password will be cleared when you save.';
+    }
+
+    if (props.hasProxyPassword) {
+        return 'Leave empty to keep the current password.';
+    }
+
+    return 'You only need to enter a username and password if one is required. Leave them blank otherwise.';
+});
+
+watch(
+    () => form.proxy_password,
+    (value) => {
+        if (value !== '') {
+            form.clear_proxy_password = false;
+        }
+    },
+);
+
 function selectAll(event: FocusEvent): void {
     (event.target as HTMLInputElement).select();
 }
@@ -107,22 +198,32 @@ function submit(): void {
     form.put(GeneralController.update.url(), {
         preserveScroll: true,
         onSuccess: () => {
-            form.reset('password', 'password_confirmation', 'proxy_password');
+            form.reset(
+                'password',
+                'password_confirmation',
+                'proxy_password',
+                'clear_proxy_password',
+            );
             form.defaults();
         },
-        onError: () => {
-            form.reset('password', 'password_confirmation', 'proxy_password');
+        onError: (errors) => {
+            if (advancedFields.some((field) => field in errors)) {
+                showAdvancedSettings.value = true;
+            }
+
+            if ('password' in errors || 'password_confirmation' in errors) {
+                form.reset('password', 'password_confirmation');
+            }
+
+            if ('proxy_password' in errors) {
+                form.reset('proxy_password');
+            }
         },
     });
 }
 
-function regenerateApiKey(): void {
-    if (
-        regeneratingApiKey.value ||
-        !window.confirm(
-            'Generate a new API key? Existing Sonarr and Radarr webhooks will need the new key.',
-        )
-    ) {
+function confirmRegenerateApiKey(): void {
+    if (regeneratingApiKey.value) {
         return;
     }
 
@@ -133,6 +234,10 @@ function regenerateApiKey(): void {
         {},
         {
             preserveScroll: true,
+            onSuccess: () => {
+                apiKeyJustRegenerated.value = true;
+                isRegenerateConfirmOpen.value = false;
+            },
             onFinish: () => {
                 regeneratingApiKey.value = false;
             },
@@ -142,9 +247,9 @@ function regenerateApiKey(): void {
 </script>
 
 <template>
-    <Head title="General Settings" />
-
     <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="submit">
+        <Head title="General Settings" />
+
         <PageToolbar>
             <AdvancedSettingsButton />
             <PageToolbarButton
@@ -158,42 +263,40 @@ function regenerateApiKey(): void {
         </PageToolbar>
 
         <PageContentBody>
-            <div v-show="showAdvancedSettings">
-                <FieldSet legend="Host">
-                    <FormGroup
-                        label="Instance Name"
-                        for="instance_name"
-                        help-text="Shown in the browser tab title to help tell multiple Cidarr instances apart."
-                        :error="form.errors.instance_name"
-                        is-advanced
-                    >
-                        <Input
-                            id="instance_name"
-                            v-model="form.instance_name"
-                            required
-                            :aria-invalid="Boolean(form.errors.instance_name)"
-                            data-test="instance-name-input"
-                        />
-                    </FormGroup>
+            <FieldSet v-if="showAdvancedSettings" legend="Host">
+                <FormGroup
+                    label="Instance Name"
+                    for="instance_name"
+                    help-text="Shown in the browser tab title to help tell multiple Cidarr instances apart."
+                    :error="form.errors.instance_name"
+                    is-advanced
+                >
+                    <Input
+                        id="instance_name"
+                        v-model="form.instance_name"
+                        required
+                        :aria-invalid="Boolean(form.errors.instance_name)"
+                        data-test="instance-name-input"
+                    />
+                </FormGroup>
 
-                    <FormGroup
-                        label="Application URL"
-                        for="application_url"
-                        help-text="Optional URL used to reach Cidarr (e.g. from Sonarr or Radarr). Prefilled as the default Cidarr URL when adding connections."
-                        :error="form.errors.application_url"
-                        is-advanced
-                    >
-                        <Input
-                            id="application_url"
-                            v-model="form.application_url"
-                            type="url"
-                            :placeholder="applicationUrlPlaceholder"
-                            :aria-invalid="Boolean(form.errors.application_url)"
-                            data-test="application-url-input"
-                        />
-                    </FormGroup>
-                </FieldSet>
-            </div>
+                <FormGroup
+                    label="Application URL"
+                    for="application_url"
+                    help-text="Optional URL used to reach Cidarr (e.g. from Sonarr or Radarr). Prefilled as the default Cidarr URL when adding connections."
+                    :error="form.errors.application_url"
+                    is-advanced
+                >
+                    <Input
+                        id="application_url"
+                        v-model="form.application_url"
+                        type="url"
+                        :placeholder="applicationUrlPlaceholder"
+                        :aria-invalid="Boolean(form.errors.application_url)"
+                        data-test="application-url-input"
+                    />
+                </FormGroup>
+            </FieldSet>
 
             <FieldSet legend="Security">
                 <FormGroup
@@ -209,7 +312,7 @@ function regenerateApiKey(): void {
                     />
                 </FormGroup>
 
-                <div v-show="usesCredentials">
+                <template v-if="usesCredentials">
                     <FormGroup
                         label="Username"
                         for="username"
@@ -218,7 +321,7 @@ function regenerateApiKey(): void {
                         <Input
                             id="username"
                             v-model="form.username"
-                            :required="usesCredentials"
+                            required
                             autocomplete="username"
                             :aria-invalid="Boolean(form.errors.username)"
                         />
@@ -227,17 +330,13 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Password"
                         for="password"
-                        :help-text="
-                            username === null
-                                ? undefined
-                                : 'Leave empty to keep the current password'
-                        "
+                        :help-text="passwordHelpText"
                         :error="form.errors.password"
                     >
                         <PasswordInput
                             id="password"
                             v-model="form.password"
-                            :required="usesCredentials && username === null"
+                            :required="username === null"
                             autocomplete="new-password"
                             :passwordrules="passwordRules"
                             :aria-invalid="Boolean(form.errors.password)"
@@ -252,7 +351,7 @@ function regenerateApiKey(): void {
                         <PasswordInput
                             id="password_confirmation"
                             v-model="form.password_confirmation"
-                            :required="usesCredentials && username === null"
+                            :required="username === null"
                             autocomplete="new-password"
                             :passwordrules="passwordRules"
                             :aria-invalid="
@@ -260,12 +359,12 @@ function regenerateApiKey(): void {
                             "
                         />
                     </FormGroup>
-                </div>
+                </template>
 
                 <FormGroup
                     label="API Key"
                     for="api_key"
-                    help-text="Used for webhooks and the API. Send it in the X-Api-Key header or as ?apikey=."
+                    help-text="Used for automatic Sonarr and Radarr webhooks and external API access (via X-Api-Key header or ?apikey=)."
                 >
                     <div class="flex gap-2">
                         <Input
@@ -280,6 +379,7 @@ function regenerateApiKey(): void {
                             type="button"
                             variant="outline"
                             aria-label="Copy API key"
+                            :title="copied ? 'Copied' : 'Copy API key'"
                             data-test="copy-api-key"
                             @click="copy(apiKey)"
                         >
@@ -291,9 +391,10 @@ function regenerateApiKey(): void {
                             type="button"
                             variant="destructive"
                             aria-label="Regenerate API key"
+                            title="Regenerate API key"
                             :disabled="regeneratingApiKey"
                             data-test="regenerate-api-key"
-                            @click="regenerateApiKey"
+                            @click="isRegenerateConfirmOpen = true"
                         >
                             <FontAwesomeIcon
                                 :icon="faArrowsRotate"
@@ -301,9 +402,37 @@ function regenerateApiKey(): void {
                             />
                         </Button>
                     </div>
+
+                    <Alert
+                        v-if="apiKeyJustRegenerated"
+                        class="mt-2 border-warning/50 bg-warning/10"
+                        data-test="api-key-regenerated-notice"
+                    >
+                        <FontAwesomeIcon
+                            :icon="faCircleExclamation"
+                            class="text-warning"
+                        />
+                        <AlertDescription class="inline">
+                            API key regenerated. Update webhooks in your
+                            <Link
+                                :href="arrIndex('sonarr')"
+                                class="text-link underline underline-offset-2 hover:text-link-hover"
+                            >
+                                Sonarr
+                            </Link>
+                            and
+                            <Link
+                                :href="arrIndex('radarr')"
+                                class="text-link underline underline-offset-2 hover:text-link-hover"
+                            >
+                                Radarr
+                            </Link>
+                            settings.
+                        </AlertDescription>
+                    </Alert>
                 </FormGroup>
 
-                <div v-show="showAdvancedSettings">
+                <template v-if="showAdvancedSettings">
                     <FormGroup
                         label="Certificate Validation"
                         for="certificate_validation"
@@ -336,7 +465,7 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Trusted Networks"
                         for="trusted_networks"
-                        help-text="Leave blank to trust private and Docker networks by default. Set a comma-separated list of reverse proxy IP addresses or CIDR ranges (e.g. 172.17.0.1, 10.0.0.0/8) to override the defaults."
+                        help-text='Reverse proxy IPs allowed to forward client addresses (used by "Disabled for Local Addresses"). Leave blank to trust private and Docker networks by default, enter a comma-separated list of IPs or CIDR ranges, or use * to trust all proxies.'
                         :error="form.errors.trusted_networks"
                         is-advanced
                     >
@@ -350,13 +479,14 @@ function regenerateApiKey(): void {
                             data-test="trusted-networks-input"
                         />
                     </FormGroup>
-                </div>
+                </template>
             </FieldSet>
 
             <FieldSet legend="Proxy">
                 <FormGroup
                     label="Use Proxy"
                     for="proxy_enabled"
+                    help-text="Route outbound HTTP requests (such as Sonarr, Radarr, and update checks) through a proxy server."
                     :error="form.errors.proxy_enabled"
                 >
                     <div class="pt-1.5">
@@ -445,11 +575,7 @@ function regenerateApiKey(): void {
                     <FormGroup
                         label="Password"
                         for="proxy_password"
-                        :help-text="
-                            hasProxyPassword
-                                ? 'Leave empty to keep the current password.'
-                                : 'You only need to enter a username and password if one is required. Leave them blank otherwise.'
-                        "
+                        :help-text="proxyPasswordHelpText"
                         :error="form.errors.proxy_password"
                     >
                         <PasswordInput
@@ -459,6 +585,24 @@ function regenerateApiKey(): void {
                             :aria-invalid="Boolean(form.errors.proxy_password)"
                             data-test="proxy-password-input"
                         />
+                        <div
+                            v-if="
+                                hasProxyPassword && form.proxy_password === ''
+                            "
+                            class="mt-2 flex items-center gap-2"
+                        >
+                            <Checkbox
+                                id="clear_proxy_password"
+                                v-model="form.clear_proxy_password"
+                                data-test="clear-proxy-password-checkbox"
+                            />
+                            <label
+                                for="clear_proxy_password"
+                                class="cursor-pointer text-xs text-muted-foreground select-none"
+                            >
+                                Clear saved password when saving
+                            </label>
+                        </div>
                     </FormGroup>
 
                     <FormGroup
@@ -521,91 +665,90 @@ function regenerateApiKey(): void {
                     </Select>
                 </FormGroup>
 
-                <div v-show="showAdvancedSettings">
-                    <FormGroup
-                        label="Log Retention"
-                        for="log_retention_days"
-                        help-text="Number of daily log files kept in /config/log before older files are rotated out."
-                        :error="form.errors.log_retention_days"
-                        is-advanced
-                    >
-                        <div class="flex items-center gap-2">
-                            <Input
-                                id="log_retention_days"
-                                v-model.number="form.log_retention_days"
-                                type="number"
-                                min="1"
-                                max="365"
-                                class="w-32"
-                                :aria-invalid="
-                                    Boolean(form.errors.log_retention_days)
-                                "
-                                data-test="log-retention-days-input"
-                            />
-                            <span class="text-sm text-muted-foreground"
-                                >days</span
-                            >
-                        </div>
-                    </FormGroup>
-                </div>
+                <FormGroup
+                    v-if="showAdvancedSettings"
+                    label="Log Retention"
+                    for="log_retention_days"
+                    help-text="Number of daily log files kept in /config/log before older files are rotated out."
+                    :error="form.errors.log_retention_days"
+                    is-advanced
+                >
+                    <div class="flex items-center gap-2">
+                        <Input
+                            id="log_retention_days"
+                            v-model.number="form.log_retention_days"
+                            type="number"
+                            min="1"
+                            max="365"
+                            class="w-32"
+                            :aria-invalid="
+                                Boolean(form.errors.log_retention_days)
+                            "
+                            data-test="log-retention-days-input"
+                        />
+                        <span class="text-sm text-muted-foreground">days</span>
+                    </div>
+                </FormGroup>
             </FieldSet>
 
-            <div v-show="showAdvancedSettings">
-                <FieldSet legend="Backups">
-                    <FormGroup
-                        label="Interval"
-                        for="backup_interval_days"
-                        help-text="How often Cidarr creates an automatic backup in /config/backups/scheduled."
-                        :error="form.errors.backup_interval_days"
-                        is-advanced
-                    >
-                        <div class="flex items-center gap-2">
-                            <Input
-                                id="backup_interval_days"
-                                v-model.number="form.backup_interval_days"
-                                type="number"
-                                min="1"
-                                max="7"
-                                class="w-32"
-                                :aria-invalid="
-                                    Boolean(form.errors.backup_interval_days)
-                                "
-                                data-test="backup-interval-days-input"
-                            />
-                            <span class="text-sm text-muted-foreground"
-                                >days</span
-                            >
-                        </div>
-                    </FormGroup>
+            <FieldSet legend="Backups">
+                <FormGroup
+                    label="Interval"
+                    for="backup_interval_days"
+                    help-text="How often Cidarr creates an automatic backup in /config/backups/scheduled."
+                    :error="form.errors.backup_interval_days"
+                >
+                    <div class="flex items-center gap-2">
+                        <Input
+                            id="backup_interval_days"
+                            v-model.number="form.backup_interval_days"
+                            type="number"
+                            min="1"
+                            max="7"
+                            class="w-32"
+                            :aria-invalid="
+                                Boolean(form.errors.backup_interval_days)
+                            "
+                            data-test="backup-interval-days-input"
+                        />
+                        <span class="text-sm text-muted-foreground">days</span>
+                    </div>
+                </FormGroup>
 
-                    <FormGroup
-                        label="Retention"
-                        for="backup_retention_days"
-                        help-text="Scheduled backups older than this are deleted automatically. Manual backups are kept until you delete them."
-                        :error="form.errors.backup_retention_days"
-                        is-advanced
-                    >
-                        <div class="flex items-center gap-2">
-                            <Input
-                                id="backup_retention_days"
-                                v-model.number="form.backup_retention_days"
-                                type="number"
-                                min="1"
-                                max="90"
-                                class="w-32"
-                                :aria-invalid="
-                                    Boolean(form.errors.backup_retention_days)
-                                "
-                                data-test="backup-retention-days-input"
-                            />
-                            <span class="text-sm text-muted-foreground"
-                                >days</span
-                            >
-                        </div>
-                    </FormGroup>
-                </FieldSet>
-            </div>
+                <FormGroup
+                    label="Retention"
+                    for="backup_retention_days"
+                    help-text="Scheduled backups older than this are deleted automatically. Manual backups are kept until you delete them."
+                    :error="form.errors.backup_retention_days"
+                >
+                    <div class="flex items-center gap-2">
+                        <Input
+                            id="backup_retention_days"
+                            v-model.number="form.backup_retention_days"
+                            type="number"
+                            min="1"
+                            max="90"
+                            class="w-32"
+                            :aria-invalid="
+                                Boolean(form.errors.backup_retention_days)
+                            "
+                            data-test="backup-retention-days-input"
+                        />
+                        <span class="text-sm text-muted-foreground">days</span>
+                    </div>
+                </FormGroup>
+            </FieldSet>
         </PageContentBody>
+
+        <ConfirmDialog
+            v-model:open="isRegenerateConfirmOpen"
+            title="Regenerate API Key"
+            description="Generate a new API key? Existing Sonarr and Radarr webhooks and any external integrations will stop working until you update them with the new key."
+            confirm-label="Regenerate API Key"
+            variant="destructive"
+            :loading="regeneratingApiKey"
+            @confirm="confirmRegenerateApiKey"
+        />
 
         <PendingChangesModal
             v-model:open="isPendingChangesOpen"

@@ -1,5 +1,7 @@
 <template>
     <div
-        class="mx-[5px] my-2.5 h-10 border-r border-[#e5e5e5] opacity-35 md:mx-5"
+        role="separator"
+        aria-orientation="vertical"
+        class="mx-1.5 my-2.5 h-10 shrink-0 border-r border-border/40 md:mx-3 dark:border-border"
     />
 </template>

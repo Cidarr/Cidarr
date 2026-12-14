@@ -1,6 +1,6 @@
-# Copy video #0 (h264 1920×1080) as it is.
-# Convert audio #1 (HE-AAC 2 ch) to AAC as the stereo track in English, the default track.
-# Keep subtitle #2 (subrip) as MP4 text.
+# Copy video #0 (H.264 1920×1080) as it is.
+# Convert audio #1 (HE-AAC Stereo) to AAC as the default stereo track in English.
+# Keep subtitle #2 (SRT) as MP4 text.
 -hide_banner
 -nostdin
 -i

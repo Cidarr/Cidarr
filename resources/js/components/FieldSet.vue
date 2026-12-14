@@ -7,7 +7,7 @@ defineProps<{
 <template>
     <fieldset class="mb-5 min-w-0">
         <legend
-            class="mb-[21px] block w-full border-b border-[#e5e5e5] text-[21px]"
+            class="mb-[21px] block w-full border-b border-border text-[21px]"
         >
             {{ legend }}
         </legend>

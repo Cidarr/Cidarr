@@ -1,6 +1,6 @@
-# Encode video #0 to H.264 1024×576 at CRF 22, peaks at most 3,000 kb/s: deinterlace and resize to 1024×576.
-# Convert audio #1 (ac3 2 ch) to AAC as the stereo track in English, the default track.
-# Drop subtitle #2 (dvd_subtitle): MP4 can't hold image subtitles.
+# Encode video #0 to H.264 1024×576 (high quality, up to 3 Mb/s): deinterlace and resize to 1024×576.
+# Convert audio #1 (AC-3 Stereo) to AAC as the default stereo track in English.
+# Drop subtitle #2 (VobSub): MP4 can't hold image subtitles.
 -hide_banner
 -nostdin
 -i

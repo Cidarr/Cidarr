@@ -30,6 +30,12 @@ export function updateTheme(value: Appearance): void {
     }
 }
 
+const validAppearances: Appearance[] = ['light', 'dark', 'system'];
+
+function isAppearance(value: string | null): value is Appearance {
+    return value !== null && validAppearances.includes(value as Appearance);
+}
+
 const setCookie = (name: string, value: string, days = 365) => {
     if (typeof document === 'undefined') {
         return;
@@ -37,7 +43,21 @@ const setCookie = (name: string, value: string, days = 365) => {
 
     const maxAge = days * 24 * 60 * 60;
 
-    document.cookie = `${name}=${value};path=/;max-age=${maxAge};SameSite=Lax`;
+    document.cookie = `${name}=${encodeURIComponent(value)};path=/;max-age=${maxAge};SameSite=Lax`;
+};
+
+const getCookie = (name: string): string | null => {
+    if (typeof document === 'undefined') {
+        return null;
+    }
+
+    const prefix = `${name}=`;
+    const match = document.cookie
+        .split(';')
+        .map((part) => part.trim())
+        .find((part) => part.startsWith(prefix));
+
+    return match ? decodeURIComponent(match.slice(prefix.length)) : null;
 };
 
 const mediaQuery = () => {
@@ -48,12 +68,40 @@ const mediaQuery = () => {
     return window.matchMedia('(prefers-color-scheme: dark)');
 };
 
-const getStoredAppearance = () => {
+const getStoredAppearance = (): Appearance | null => {
     if (typeof window === 'undefined') {
         return null;
     }
 
-    return localStorage.getItem('appearance') as Appearance | null;
+    const cookieAppearance = getCookie('appearance');
+
+    if (isAppearance(cookieAppearance)) {
+        return cookieAppearance;
+    }
+
+    try {
+        const localAppearance = window.localStorage.getItem('appearance');
+
+        if (isAppearance(localAppearance)) {
+            return localAppearance;
+        }
+    } catch {
+        return null;
+    }
+
+    return null;
+};
+
+const writeStoredAppearance = (value: Appearance): void => {
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    try {
+        window.localStorage.setItem('appearance', value);
+    } catch {
+        return;
+    }
 };
 
 const prefersDark = (): boolean => {
@@ -84,6 +132,7 @@ export function initializeTheme(): void {
 
     if (savedAppearance) {
         appearance.value = savedAppearance;
+        setCookie('appearance', savedAppearance);
     }
 
     updateTheme(savedAppearance || 'system');
@@ -95,9 +144,7 @@ const appearance = ref<Appearance>('system');
 
 export function useAppearance(): UseAppearanceReturn {
     onMounted(() => {
-        const savedAppearance = localStorage.getItem(
-            'appearance',
-        ) as Appearance | null;
+        const savedAppearance = getStoredAppearance();
 
         if (savedAppearance) {
             appearance.value = savedAppearance;
@@ -114,13 +161,8 @@ export function useAppearance(): UseAppearanceReturn {
 
     function updateAppearance(value: Appearance) {
         appearance.value = value;
-
-        // Store in localStorage for client-side persistence...
-        localStorage.setItem('appearance', value);
-
-        // Store in cookie for SSR...
+        writeStoredAppearance(value);
         setCookie('appearance', value);
-
         updateTheme(value);
     }
 

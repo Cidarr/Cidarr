@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
 use Database\Factories\MediaFileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -94,10 +95,9 @@ class MediaFile extends Model
     /**
      * @return Builder<self>
      */
-    public static function managedNeedsWorkQuery(): Builder
+    public static function managedQuery(): Builder
     {
         return self::query()
-            ->where('media_files.status', MediaFileStatus::NeedsWork->value)
             ->where(function (Builder $query): void {
                 $query
                     ->whereHas('movie', fn (Builder $movies): Builder => $movies->where('managed', true))
@@ -105,6 +105,25 @@ class MediaFile extends Model
                         ->where('managed', true)
                         ->whereHas('series', fn (Builder $series): Builder => $series->where('managed', true)));
             });
+    }
+
+    /**
+     * @return Builder<self>
+     */
+    public static function managedNeedsWorkQuery(): Builder
+    {
+        return self::managedQuery()
+            ->where('media_files.status', MediaFileStatus::NeedsWork->value);
+    }
+
+    /**
+     * @return Builder<self>
+     */
+    public static function managedQueueableNeedsWorkQuery(): Builder
+    {
+        return self::managedNeedsWorkQuery()
+            ->whereDoesntHave('conversions', fn (Builder $conversions): Builder => $conversions
+                ->whereIn('status', ConversionStatus::active()));
     }
 
     /**

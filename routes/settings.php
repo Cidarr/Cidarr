@@ -27,7 +27,7 @@ Route::middleware(RequireAuthentication::class)->group(function () {
 
     Route::get('settings/general', [GeneralController::class, 'edit'])->name('settings.general.edit');
     Route::put('settings/general', [GeneralController::class, 'update'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:15,1')
         ->name('settings.general.update');
     Route::post('settings/general/api-key', RegenerateApiKeyController::class)
         ->middleware('throttle:6,1')

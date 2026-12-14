@@ -30,6 +30,8 @@ class MovieController extends Controller
 
     private const int MAX_PAGE_SIZE = 250;
 
+    private const string PAGE_SIZE_COOKIE = 'cidarr_page_size_movies';
+
     private const array FILTERS = [
         'all',
         'managed',
@@ -46,7 +48,7 @@ class MovieController extends Controller
 
     public function index(Request $request): Response
     {
-        $search = trim($request->string('search')->toString());
+        $search = Str::trim($request->string('search')->toString());
         $filter = $request->string('filter')->toString();
 
         if (! in_array($filter, self::FILTERS, true)) {
@@ -68,13 +70,18 @@ class MovieController extends Controller
             ->with(['mediaFile', 'arrConnection']);
 
         if ($search !== '') {
-            $query->where('movies.title', 'like', "%{$search}%");
+            $escaped = Str::replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], Str::lower($search));
+            $query->whereRaw("LOWER(movies.title) LIKE ? ESCAPE '\\'", ["%{$escaped}%"]);
         }
 
         $this->applyFilter($query, $filter);
         $this->applySort($query, $sort, $direction);
 
-        $paginator = $query->paginate($pageSize)->withQueryString();
+        $paginator = (clone $query)->paginate($pageSize)->withQueryString();
+
+        if ($paginator->isEmpty() && $paginator->total() > 0 && $paginator->currentPage() > $paginator->lastPage()) {
+            $paginator = (clone $query)->paginate($pageSize, ['*'], 'page', $paginator->lastPage())->withQueryString();
+        }
 
         $fileIds = $paginator->getCollection()
             ->pluck('media_file_id')
@@ -318,7 +325,7 @@ class MovieController extends Controller
         foreach ($movies as $movie) {
             $file = $movie->mediaFile;
 
-            if ($file === null || $file->status !== MediaFileStatus::NeedsWork) {
+            if (! $movie->managed || $file === null || $file->status !== MediaFileStatus::NeedsWork) {
                 continue;
             }
 
@@ -361,7 +368,7 @@ class MovieController extends Controller
             'managed' => $query->where('movies.managed', true),
             'unmanaged' => $query->where('movies.managed', false),
             'needs_work' => $query->where('movies.managed', true)->where('media_files.status', MediaFileStatus::NeedsWork->value),
-            'direct_play' => $query->where('media_files.status', MediaFileStatus::DirectPlay->value),
+            'direct_play' => $query->where('movies.managed', true)->where('media_files.status', MediaFileStatus::DirectPlay->value),
             'pending' => $query->where('media_files.status', MediaFileStatus::Pending->value),
             'missing' => $query->where('media_files.status', MediaFileStatus::Missing->value),
             'error' => $query->where('media_files.status', MediaFileStatus::Error->value),
@@ -386,7 +393,7 @@ class MovieController extends Controller
     }
 
     /**
-     * @return array{total: int, directPlay: int, needsWork: int, unmanaged: int, pending: int, managed: int, totalSize: int}
+     * @return array{total: int, directPlay: int, needsWork: int, unmanaged: int, pending: int, managed: int, converting: int, issues: int, totalSize: int}
      */
     private function summary(): array
     {
@@ -398,8 +405,14 @@ class MovieController extends Controller
             ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status = ? THEN 1 ELSE 0 END) as direct_play', [MediaFileStatus::DirectPlay->value])
             ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status = ? THEN 1 ELSE 0 END) as needs_work', [MediaFileStatus::NeedsWork->value])
             ->selectRaw('SUM(CASE WHEN media_files.status = ? THEN 1 ELSE 0 END) as pending_count', [MediaFileStatus::Pending->value])
+            ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status IN (?, ?) THEN 1 ELSE 0 END) as issues_count', [MediaFileStatus::Missing->value, MediaFileStatus::Error->value])
             ->selectRaw('COALESCE(SUM(media_files.size), 0) as total_size')
             ->first();
+
+        $convertingCount = Movie::query()
+            ->whereNotNull('media_file_id')
+            ->whereHas('mediaFile.conversions', fn (Builder $query): Builder => $query->whereIn('status', ConversionStatus::active()))
+            ->count();
 
         return [
             'total' => (int) ($row?->getAttribute('total') ?? 0),
@@ -408,6 +421,8 @@ class MovieController extends Controller
             'unmanaged' => (int) ($row?->getAttribute('unmanaged_count') ?? 0),
             'pending' => (int) ($row?->getAttribute('pending_count') ?? 0),
             'managed' => (int) ($row?->getAttribute('managed_count') ?? 0),
+            'converting' => $convertingCount,
+            'issues' => (int) ($row?->getAttribute('issues_count') ?? 0),
             'totalSize' => (int) ($row?->getAttribute('total_size') ?? 0),
         ];
     }
@@ -442,10 +457,30 @@ class MovieController extends Controller
             'failedCheckCount' => $failedChecks->count(),
             'failedReasons' => $failedChecks->pluck('detail')->filter()->values()->all(),
             'videoSummary' => is_array($video)
-                ? trim(Str::upper((string) ($video['codec'] ?? '')).' '.($video['height'] ?? '').'p')
+                ? collect([
+                    filled($video['codec'] ?? null) ? Str::upper((string) $video['codec']) : null,
+                    is_numeric($video['height'] ?? null) && (int) $video['height'] > 0 ? ((int) $video['height']).'p' : null,
+                ])->filter()->implode(' ') ?: null
                 : null,
             'audioSummary' => is_array($audio)
-                ? trim(Str::upper((string) ($audio['codec'] ?? '')).' '.($audio['channels'] ?? '').'ch')
+                ? collect([
+                    filled($audio['codec'] ?? null) ? Str::upper((string) $audio['codec']) : null,
+                    is_numeric($audio['channels'] ?? null) && (int) $audio['channels'] > 0 ? ((int) $audio['channels']).'ch' : null,
+                ])->filter()->implode(' ') ?: null
+                : null,
+            'video' => is_array($video)
+                ? [
+                    'codec' => filled($video['codec'] ?? null) ? (string) $video['codec'] : null,
+                    'width' => is_numeric($video['width'] ?? null) ? (int) $video['width'] : null,
+                    'height' => is_numeric($video['height'] ?? null) ? (int) $video['height'] : null,
+                ]
+                : null,
+            'audio' => is_array($audio)
+                ? [
+                    'codec' => filled($audio['codec'] ?? null) ? (string) $audio['codec'] : null,
+                    'channels' => is_numeric($audio['channels'] ?? null) ? (int) $audio['channels'] : null,
+                    'channelLayout' => filled($audio['channelLayout'] ?? null) ? (string) $audio['channelLayout'] : null,
+                ]
                 : null,
         ];
     }
@@ -481,8 +516,16 @@ class MovieController extends Controller
 
     private function resolvePageSize(Request $request): int
     {
-        $requested = $request->integer('perPage', self::DEFAULT_PAGE_SIZE);
+        $raw = $request->query('perPage');
 
-        return max(self::MIN_PAGE_SIZE, min(self::MAX_PAGE_SIZE, $requested));
+        if ($raw === null || $raw === '') {
+            $raw = $request->cookie(self::PAGE_SIZE_COOKIE);
+        }
+
+        if (! is_numeric($raw)) {
+            return self::DEFAULT_PAGE_SIZE;
+        }
+
+        return max(self::MIN_PAGE_SIZE, min(self::MAX_PAGE_SIZE, (int) $raw));
     }
 }

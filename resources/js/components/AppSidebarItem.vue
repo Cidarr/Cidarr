@@ -9,18 +9,32 @@ const props = defineProps<{
     item: NavItem;
 }>();
 
-const { isCurrentUrl } = useCurrentUrl();
+const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
 
 const badgeClasses: Record<NonNullable<NavItem['badgeKind']>, string> = {
     primary: 'bg-primary text-primary-foreground',
-    warning: 'bg-warning text-white',
-    danger: 'bg-danger text-white',
+    warning: 'bg-warning text-white dark:text-neutral-950',
+    danger: 'bg-destructive-surface text-destructive-foreground',
 };
+
+const isSelfActive = computed(() =>
+    props.item.children?.length
+        ? isCurrentUrl(props.item.href)
+        : isCurrentOrParentUrl(props.item.href),
+);
 
 const isActive = computed(
     () =>
-        isCurrentUrl(props.item.href) ||
-        (props.item.children ?? []).some((child) => isCurrentUrl(child.href)),
+        isSelfActive.value ||
+        (props.item.children ?? []).some((child) =>
+            isCurrentOrParentUrl(child.href),
+        ),
+);
+
+const showParentBadge = computed(
+    () =>
+        (!isActive.value || !props.item.children?.length) &&
+        Boolean(props.item.badge && props.item.badge > 0),
 );
 </script>
 
@@ -31,11 +45,10 @@ const isActive = computed(
     >
         <Link
             :href="item.href"
-            class="flex items-center justify-between px-6 py-3 hover:text-brand focus:text-brand"
+            :aria-current="isSelfActive ? 'page' : undefined"
+            class="flex items-center justify-between px-6 py-3 hover:text-brand focus:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none focus-visible:ring-inset"
             :class="[
-                isCurrentUrl(item.href)
-                    ? 'text-brand'
-                    : 'text-sidebar-foreground',
+                isSelfActive ? 'text-brand' : 'text-sidebar-foreground',
                 { 'bg-sidebar-accent': isActive },
             ]"
         >
@@ -46,7 +59,7 @@ const isActive = computed(
                 {{ item.title }}
             </span>
             <span
-                v-if="!isActive && item.badge && item.badge > 0"
+                v-if="showParentBadge"
                 class="rounded-full px-1.5 py-0.5 text-[11px] leading-none font-medium"
                 :class="badgeClasses[item.badgeKind ?? 'primary']"
             >
@@ -59,9 +72,12 @@ const isActive = computed(
                 v-for="child in item.children"
                 :key="child.title"
                 :href="child.href"
-                class="flex items-center justify-between py-2.5 pr-6 pl-[35px] hover:text-brand focus:text-brand"
+                :aria-current="
+                    isCurrentOrParentUrl(child.href) ? 'page' : undefined
+                "
+                class="flex items-center justify-between py-2.5 pr-6 pl-[35px] hover:text-brand focus:text-brand focus-visible:ring-2 focus-visible:ring-brand focus-visible:outline-none focus-visible:ring-inset"
                 :class="
-                    isCurrentUrl(child.href)
+                    isCurrentOrParentUrl(child.href)
                         ? 'text-brand'
                         : 'text-sidebar-foreground'
                 "

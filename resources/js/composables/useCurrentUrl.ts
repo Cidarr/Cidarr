@@ -23,15 +23,27 @@ export type UseCurrentUrlReturn = {
 };
 
 const page = usePage();
-const currentUrlReactive = computed(
-    () =>
-        new URL(
-            page.url,
+
+function normalizePath(path: string): string {
+    const trimmed = path.replace(/\/+$/, '');
+
+    return trimmed === '' ? '/' : trimmed;
+}
+
+function extractPathname(urlString: string): string | null {
+    try {
+        const origin =
             typeof window !== 'undefined'
                 ? window.location.origin
-                : 'http://localhost',
-        ).pathname,
-);
+                : 'http://localhost';
+
+        return normalizePath(new URL(urlString, origin).pathname);
+    } catch {
+        return null;
+    }
+}
+
+const currentUrlReactive = computed(() => extractPathname(page.url) ?? '/');
 
 export function useCurrentUrl(): UseCurrentUrlReturn {
     function isCurrentUrl(
@@ -39,23 +51,27 @@ export function useCurrentUrl(): UseCurrentUrlReturn {
         currentUrl?: string,
         startsWith: boolean = false,
     ) {
-        const urlToCompare = currentUrl ?? currentUrlReactive.value;
-        const urlString = toUrl(urlToCheck);
+        const urlToCompare = currentUrl
+            ? (extractPathname(currentUrl) ?? normalizePath(currentUrl))
+            : currentUrlReactive.value;
+        const targetPath = extractPathname(toUrl(urlToCheck));
 
-        const comparePath = (path: string): boolean =>
-            startsWith ? urlToCompare.startsWith(path) : path === urlToCompare;
-
-        if (!urlString.startsWith('http')) {
-            return comparePath(urlString);
-        }
-
-        try {
-            const absoluteUrl = new URL(urlString);
-
-            return comparePath(absoluteUrl.pathname);
-        } catch {
+        if (targetPath === null) {
             return false;
         }
+
+        if (!startsWith) {
+            return urlToCompare === targetPath;
+        }
+
+        if (targetPath === '/') {
+            return urlToCompare === '/';
+        }
+
+        return (
+            urlToCompare === targetPath ||
+            urlToCompare.startsWith(`${targetPath}/`)
+        );
     }
 
     function isCurrentOrParentUrl(

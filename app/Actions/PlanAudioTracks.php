@@ -5,6 +5,7 @@ namespace App\Actions;
 use App\Data\AudioStream;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
+use App\Support\MediaLabel;
 use Illuminate\Support\Collection;
 
 final class PlanAudioTracks
@@ -45,15 +46,15 @@ final class PlanAudioTracks
             && ! $stream->isSecondary()
             && $stream->language === $main->language);
         $disposition = $isDefault ? 'default' : '0';
-        $language = $main->language === null ? '(no language)' : 'in '.PickMainAudioTracks::languageName($main->language);
-        $default = $isDefault ? ', the default track' : '';
+        $languageSuffix = $main->language === null ? '' : ' in '.PickMainAudioTracks::languageName($main->language);
+        $trackPrefix = $isDefault ? 'the default ' : 'the ';
 
         if ($existing !== null) {
             return new PlannedTrack(
                 type: 'a',
                 source: $existing->index,
                 options: ['-c:{track}', 'copy', ...PlannedTrack::titleOptions($existing->title), '-disposition:{track}', $disposition],
-                step: "Copy audio {$existing->describe()} as the AAC stereo track {$language}{$default}.",
+                step: "Copy audio {$existing->describe()} as {$trackPrefix}AAC stereo track{$languageSuffix}.",
                 replacesSource: true,
             );
         }
@@ -72,8 +73,8 @@ final class PlanAudioTracks
                 '-disposition:{track}', $disposition,
             ],
             step: $stereoSource
-                ? "Convert audio {$main->describe()} to AAC as the stereo track {$language}{$default}."
-                : "Make an AAC stereo track {$language} from audio {$main->describe()}{$default}.",
+                ? "Convert audio {$main->describe()} to AAC as {$trackPrefix}stereo track{$languageSuffix}."
+                : ($isDefault ? 'Make a default AAC stereo track' : 'Make an AAC stereo track')."{$languageSuffix} from audio {$main->describe()}.",
             replacesSource: $stereoSource,
         );
     }
@@ -103,7 +104,7 @@ final class PlanAudioTracks
                 ...PlannedTrack::titleOptions($stream->title),
                 '-disposition:{track}', $stream->disposition->forAudio(),
             ],
-            step: "Convert audio {$stream->describe()} to ".($surround ? 'AC3 '.min($stream->channels, 6).' ch' : 'AAC').'.',
+            step: "Convert audio {$stream->describe()} to ".($surround ? 'AC-3 '.MediaLabel::channels(min($stream->channels, 6)) : 'AAC').'.',
         );
     }
 

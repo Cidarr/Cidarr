@@ -41,7 +41,13 @@ final class TestArrConnection
             $rootFoldersRequest = new GetRootFolders($apiInfo->current);
             $rootFolders = $rootFoldersRequest->createDtoFromResponse($connector->send($rootFoldersRequest));
         } catch (FatalRequestException $exception) {
-            throw new ArrConnectionFailed("Can't reach {$url}: {$this->reason($exception)}", previous: $exception);
+            $message = "Can't reach {$url}: {$this->reason($exception)}";
+
+            if (Str::contains($url, ['://localhost', '://127.0.0.1'])) {
+                $message .= " If Cidarr runs in Docker, replace localhost with the container name (such as {$type->defaultUrl()}) or host IP.";
+            }
+
+            throw new ArrConnectionFailed($message, previous: $exception);
         } catch (UnauthorizedException $exception) {
             throw new ArrConnectionFailed("{$type->label()} rejected the API key. Copy it from {$type->label()}'s Settings → General → Security.", previous: $exception);
         } catch (NotFoundException $exception) {

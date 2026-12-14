@@ -95,7 +95,7 @@ test('warns when no Sonarr or Radarr connection is enabled', function () {
     expect(healthChecks())->toBe([[
         'type' => 'warning',
         'message' => 'No Sonarr or Radarr connection is enabled. Cidarr converts files when Sonarr or Radarr imports them, so add one in Settings → Sonarr or Settings → Radarr.',
-        'link' => '/settings/sonarr',
+        'link' => '/settings',
     ]]);
 });
 
@@ -276,7 +276,7 @@ test('reports low disk space when free space is below the configured minimum and
     ]);
 
     $checks = app(CheckSystemHealth::class)->handle()->checks;
-    $diskError = $checks->firstWhere('link', '/settings/mediamanagement');
+    $diskError = $checks->firstWhere('link', '/settings/mediamanagement?advanced=1');
 
     expect($diskError?->type->value)->toBe('error')
         ->and($diskError?->message)->toContain(Storage::path('config'), 'below the configured minimum')
@@ -284,7 +284,7 @@ test('reports low disk space when free space is below the configured minimum and
 
     Setting::write(MediaManagementSettings::SKIP_FREE_SPACE_CHECK, '1');
 
-    expect(app(CheckSystemHealth::class)->handle()->checks->firstWhere('link', '/settings/mediamanagement'))->toBeNull();
+    expect(app(CheckSystemHealth::class)->handle()->checks->firstWhere('link', '/settings/mediamanagement?advanced=1'))->toBeNull();
 });
 
 test('reports when the encoder is not running while queued conversions are waiting', function () {

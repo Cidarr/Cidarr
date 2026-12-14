@@ -1,48 +1,48 @@
-# Encode video #0 to H.264 1920×960 at CRF 22, peaks at most 6,000 kb/s.
-# Make an AAC stereo track in English from audio #1 (HE-AAC 6 ch), the default track.
-# Copy audio #1 (HE-AAC 6 ch) as it is.
-# Keep subtitle #2 (subrip) as MP4 text.
-# Keep subtitle #3 (subrip) as MP4 text.
-# Keep subtitle #4 (subrip) as MP4 text.
-# Keep subtitle #5 (subrip) as MP4 text.
-# Keep subtitle #6 (subrip) as MP4 text.
-# Keep subtitle #7 (subrip) as MP4 text.
-# Keep subtitle #8 (subrip) as MP4 text.
-# Keep subtitle #9 (subrip) as MP4 text.
-# Keep subtitle #10 (subrip) as MP4 text.
-# Keep subtitle #11 (subrip) as MP4 text.
-# Keep subtitle #12 (subrip) as MP4 text.
-# Keep subtitle #13 (subrip) as MP4 text.
-# Keep subtitle #14 (subrip) as MP4 text.
-# Keep subtitle #15 (subrip) as MP4 text.
-# Keep subtitle #16 (subrip) as MP4 text.
-# Keep subtitle #17 (subrip) as MP4 text.
-# Keep subtitle #18 (subrip) as MP4 text.
-# Keep subtitle #19 (subrip) as MP4 text.
-# Keep subtitle #20 (subrip) as MP4 text.
-# Keep subtitle #21 (subrip) as MP4 text.
-# Keep subtitle #22 (subrip) as MP4 text.
-# Keep subtitle #23 (subrip) as MP4 text.
-# Keep subtitle #24 (subrip) as MP4 text.
-# Keep subtitle #25 (subrip) as MP4 text.
-# Keep subtitle #26 (subrip) as MP4 text.
-# Keep subtitle #27 (subrip) as MP4 text.
-# Keep subtitle #28 (subrip) as MP4 text.
-# Keep subtitle #29 (subrip) as MP4 text.
-# Keep subtitle #30 (subrip) as MP4 text.
-# Keep subtitle #31 (subrip) as MP4 text.
-# Keep subtitle #32 (subrip) as MP4 text.
-# Keep subtitle #33 (subrip) as MP4 text.
-# Keep subtitle #34 (subrip) as MP4 text.
-# Keep subtitle #35 (subrip) as MP4 text.
-# Keep subtitle #36 (subrip) as MP4 text.
-# Keep subtitle #37 (subrip) as MP4 text.
-# Keep subtitle #38 (subrip) as MP4 text.
-# Keep subtitle #39 (subrip) as MP4 text.
-# Keep subtitle #40 (subrip) as MP4 text.
-# Keep subtitle #41 (subrip) as MP4 text.
-# Keep subtitle #42 (subrip) as MP4 text.
-# Keep subtitle #43 (subrip) as MP4 text.
+# Encode video #0 to H.264 1920×960 (high quality, up to 6 Mb/s).
+# Make a default AAC stereo track in English from audio #1 (HE-AAC 5.1).
+# Copy audio #1 (HE-AAC 5.1) as it is.
+# Keep subtitle #2 (SRT) as MP4 text.
+# Keep subtitle #3 (SRT) as MP4 text.
+# Keep subtitle #4 (SRT) as MP4 text.
+# Keep subtitle #5 (SRT) as MP4 text.
+# Keep subtitle #6 (SRT) as MP4 text.
+# Keep subtitle #7 (SRT) as MP4 text.
+# Keep subtitle #8 (SRT) as MP4 text.
+# Keep subtitle #9 (SRT) as MP4 text.
+# Keep subtitle #10 (SRT) as MP4 text.
+# Keep subtitle #11 (SRT) as MP4 text.
+# Keep subtitle #12 (SRT) as MP4 text.
+# Keep subtitle #13 (SRT) as MP4 text.
+# Keep subtitle #14 (SRT) as MP4 text.
+# Keep subtitle #15 (SRT) as MP4 text.
+# Keep subtitle #16 (SRT) as MP4 text.
+# Keep subtitle #17 (SRT) as MP4 text.
+# Keep subtitle #18 (SRT) as MP4 text.
+# Keep subtitle #19 (SRT) as MP4 text.
+# Keep subtitle #20 (SRT) as MP4 text.
+# Keep subtitle #21 (SRT) as MP4 text.
+# Keep subtitle #22 (SRT) as MP4 text.
+# Keep subtitle #23 (SRT) as MP4 text.
+# Keep subtitle #24 (SRT) as MP4 text.
+# Keep subtitle #25 (SRT) as MP4 text.
+# Keep subtitle #26 (SRT) as MP4 text.
+# Keep subtitle #27 (SRT) as MP4 text.
+# Keep subtitle #28 (SRT) as MP4 text.
+# Keep subtitle #29 (SRT) as MP4 text.
+# Keep subtitle #30 (SRT) as MP4 text.
+# Keep subtitle #31 (SRT) as MP4 text.
+# Keep subtitle #32 (SRT) as MP4 text.
+# Keep subtitle #33 (SRT) as MP4 text.
+# Keep subtitle #34 (SRT) as MP4 text.
+# Keep subtitle #35 (SRT) as MP4 text.
+# Keep subtitle #36 (SRT) as MP4 text.
+# Keep subtitle #37 (SRT) as MP4 text.
+# Keep subtitle #38 (SRT) as MP4 text.
+# Keep subtitle #39 (SRT) as MP4 text.
+# Keep subtitle #40 (SRT) as MP4 text.
+# Keep subtitle #41 (SRT) as MP4 text.
+# Keep subtitle #42 (SRT) as MP4 text.
+# Keep subtitle #43 (SRT) as MP4 text.
 -hide_banner
 -nostdin
 -i

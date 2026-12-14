@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers\Activity;
 
+use App\Console\Commands\RunEncoder;
 use App\Enums\ConversionStatus;
+use App\Enums\ConversionWorkType;
 use App\Http\Controllers\Controller;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -17,36 +20,44 @@ class QueueController extends Controller
     {
         return Inertia::render('activity/Queue', [
             'hasArrConnections' => ArrConnection::query()->where('enabled', true)->exists(),
+            'encoderRunning' => Cache::has(RunEncoder::HEARTBEAT_CACHE_KEY),
             'conversions' => Conversion::query()
-                ->with('arrConnection')
+                ->with(['arrConnection', 'mediaFile.movie', 'mediaFile.episodes'])
                 ->whereIn('status', ConversionStatus::active())
                 ->orderBy('id')
                 ->get()
-                ->map(fn (Conversion $conversion): array => [
-                    'id' => $conversion->id,
-                    'fileName' => $conversion->fileName(),
-                    'directory' => File::dirname($conversion->path),
-                    'path' => $conversion->path,
-                    'status' => $conversion->status->value,
-                    'statusLabel' => $conversion->status->label(),
-                    'source' => $conversion->arrConnection !== null
-                        ? [
-                            'name' => $conversion->arrConnection->name,
-                            'type' => $conversion->arrConnection->type->value,
-                        ]
-                        : null,
-                    'percent' => $this->percent($conversion),
-                    'duration' => $conversion->duration,
-                    'secondsDone' => $conversion->status === ConversionStatus::Converting ? $conversion->seconds_done : null,
-                    'speed' => $conversion->status === ConversionStatus::Converting ? $conversion->speed : null,
-                    'secondsLeft' => $conversion->status === ConversionStatus::Converting ? $conversion->secondsLeft() : null,
-                    'steps' => $conversion->steps ?? [],
-                    'checks' => $conversion->checks ?? [],
-                    'command' => $conversion->command,
-                    'createdAt' => $conversion->created_at?->toIso8601String(),
-                    'startedAt' => $conversion->started_at?->toIso8601String(),
-                    'cancelRequested' => $conversion->cancel_requested,
-                ]),
+                ->map(function (Conversion $conversion): array {
+                    $workType = $this->workType($conversion);
+
+                    return [
+                        'id' => $conversion->id,
+                        'fileName' => $conversion->fileName(),
+                        'directory' => File::dirname($conversion->path),
+                        'path' => $conversion->path,
+                        'mediaUrl' => $this->mediaUrl($conversion),
+                        'status' => $conversion->status->value,
+                        'statusLabel' => $conversion->status->label(),
+                        'workType' => $workType?->value,
+                        'workTypeLabel' => $workType?->label(),
+                        'source' => $conversion->arrConnection !== null
+                            ? [
+                                'name' => $conversion->arrConnection->name,
+                                'type' => $conversion->arrConnection->type->value,
+                            ]
+                            : null,
+                        'percent' => $this->percent($conversion),
+                        'duration' => $conversion->duration,
+                        'secondsDone' => $conversion->status === ConversionStatus::Converting ? $conversion->seconds_done : null,
+                        'speed' => $conversion->status === ConversionStatus::Converting ? $conversion->speed : null,
+                        'secondsLeft' => $conversion->status === ConversionStatus::Converting ? $conversion->secondsLeft() : null,
+                        'steps' => $conversion->steps ?? [],
+                        'checks' => $conversion->checks ?? [],
+                        'command' => $conversion->command,
+                        'createdAt' => $conversion->created_at?->toIso8601String(),
+                        'startedAt' => $conversion->started_at?->toIso8601String(),
+                        'cancelRequested' => $conversion->cancel_requested,
+                    ];
+                }),
         ]);
     }
 
@@ -84,6 +95,43 @@ class QueueController extends Controller
             : ['type' => 'info', 'message' => __(':file is no longer in the queue.', ['file' => $conversion->fileName()])]);
 
         return back();
+    }
+
+    private function workType(Conversion $conversion): ?ConversionWorkType
+    {
+        if (! empty($conversion->steps)) {
+            return ConversionWorkType::fromConversion($conversion);
+        }
+
+        if ($conversion->mediaFile !== null && ! empty($conversion->mediaFile->planned_steps)) {
+            return ConversionWorkType::fromMediaFile($conversion->mediaFile);
+        }
+
+        return null;
+    }
+
+    private function mediaUrl(Conversion $conversion): ?string
+    {
+        $mediaFile = $conversion->mediaFile;
+
+        if ($mediaFile === null) {
+            return null;
+        }
+
+        if ($mediaFile->movie !== null) {
+            return route('movies.show', $mediaFile->movie, absolute: false);
+        }
+
+        $episode = $mediaFile->episodes->first();
+
+        if ($episode !== null) {
+            return route('series.episodes.show', [
+                'series' => $episode->series_id,
+                'episode' => $episode->id,
+            ], absolute: false);
+        }
+
+        return null;
     }
 
     private function percent(Conversion $conversion): ?float

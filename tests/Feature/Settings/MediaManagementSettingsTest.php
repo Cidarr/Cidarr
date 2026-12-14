@@ -29,7 +29,49 @@ test('validates octal chmod file mode and POSIX group name format', function () 
             'chmod_file' => '999',
             'chown_group' => 'bad group!',
         ])
-        ->assertSessionHasErrors(['chmod_file', 'chown_group']);
+        ->assertSessionHasErrors([
+            'chmod_file' => 'Enter a 3- or 4-digit octal mode like 0664.',
+            'chown_group',
+        ]);
+});
+
+test('skips validation and preserves saved values for disabled conditional fields', function () {
+    $user = User::factory()->create();
+
+    new MediaManagementSettings(
+        recycleBin: true,
+        recycleBinCleanupDays: 14,
+        skipFreeSpaceCheck: false,
+        minimumFreeSpaceMb: 250,
+        preserveFileDate: false,
+        setPermissions: true,
+        chmodFile: '0660',
+        chownGroup: 'media',
+    )->save();
+
+    $this->actingAs($user)
+        ->put(route('settings.media-management.update'), [
+            'require_approval' => false,
+            'recycle_bin' => false,
+            'recycle_bin_cleanup_days' => '',
+            'skip_free_space_check' => true,
+            'minimum_free_space_mb' => '',
+            'preserve_file_date' => true,
+            'set_permissions' => false,
+            'chmod_file' => 'invalid',
+            'chown_group' => 'bad group!',
+        ])
+        ->assertSessionHasNoErrors();
+
+    $saved = MediaManagementSettings::current();
+    expect($saved->recycleBin)->toBeFalse()
+        ->and($saved->recycleBinCleanupDays)->toBe(14)
+        ->and($saved->skipFreeSpaceCheck)->toBeTrue()
+        ->and($saved->minimumFreeSpaceMb)->toBe(250)
+        ->and($saved->preserveFileDate)->toBeTrue()
+        ->and($saved->setPermissions)->toBeFalse()
+        ->and($saved->chmodFile)->toBe('0660')
+        ->and($saved->chownGroup)->toBe('media');
 });
 
 test('saves require approval mode for new imports', function () {

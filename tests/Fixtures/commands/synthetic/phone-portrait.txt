@@ -1,7 +1,7 @@
-# Encode video #0 to H.264 1080×1920 at CRF 22, peaks at most 6,000 kb/s.
-# Copy audio #1 (aac 2 ch) as the AAC stereo track (no language), the default track.
-# Copy audio #2 (aac 2 ch) as it is.
-# Keep subtitle #3 (mov_text) as MP4 text.
+# Encode video #0 to H.264 1080×1920 (high quality, up to 6 Mb/s).
+# Copy audio #1 (AAC Stereo) as the default AAC stereo track.
+# Copy audio #2 (AAC Stereo) as it is.
+# Keep subtitle #3 (MP4 Text) as MP4 text.
 -hide_banner
 -nostdin
 -i

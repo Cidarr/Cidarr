@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1280×720 at CRF 22, peaks at most 3,000 kb/s.
+# Encode video #0 to H.264 1280×720 (high quality, up to 3 Mb/s).
 -hide_banner
 -nostdin
 -fflags

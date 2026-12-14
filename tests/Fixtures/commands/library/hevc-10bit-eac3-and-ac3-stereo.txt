@@ -1,17 +1,17 @@
-# Encode video #0 to H.264 1920×816 at CRF 22, peaks at most 6,000 kb/s.
-# Make an AAC stereo track in English from audio #1 (eac3 6 ch), the default track.
-# Copy audio #1 (eac3 6 ch) as it is.
-# Copy audio #2 (ac3 2 ch) as it is.
-# Drop subtitle #3 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #4 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #5 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #6 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #7 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #8 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #9 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #10 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #11 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #12 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
+# Encode video #0 to H.264 1920×816 (high quality, up to 6 Mb/s).
+# Make a default AAC stereo track in English from audio #1 (E-AC-3 5.1).
+# Copy audio #1 (E-AC-3 5.1) as it is.
+# Copy audio #2 (AC-3 Stereo) as it is.
+# Drop subtitle #3 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #4 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #5 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #6 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #7 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #8 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #9 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #10 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #11 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #12 (PGS): MP4 can't hold image subtitles.
 -hide_banner
 -nostdin
 -i

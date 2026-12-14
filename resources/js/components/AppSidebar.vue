@@ -8,6 +8,7 @@ import {
     faTv,
 } from '@fortawesome/free-solid-svg-icons';
 import { usePage } from '@inertiajs/vue3';
+import { useMediaQuery } from '@vueuse/core';
 import { computed } from 'vue';
 import AppSidebarItem from '@/components/AppSidebarItem.vue';
 import AppSidebarMessages from '@/components/AppSidebarMessages.vue';
@@ -24,9 +25,12 @@ import { backup, events, status, tasks, updates } from '@/routes/system';
 import { files as logFiles } from '@/routes/system/logs';
 import type { NavItem } from '@/types';
 
-defineProps<{
+const props = defineProps<{
     isVisible: boolean;
 }>();
+
+const isMobileViewport = useMediaQuery('(max-width: 767px)');
+const isInert = computed(() => isMobileViewport.value && !props.isVisible);
 
 const page = usePage<{
     queueCount?: number;
@@ -77,11 +81,11 @@ const items = computed<NavItem[]>(() => [
         href: settings(),
         icon: faGears,
         children: [
-            { title: 'General', href: editGeneral() },
             { title: 'Media Management', href: editMediaManagement() },
-            { title: 'UI', href: editUi() },
             { title: 'Sonarr', href: arrIndex('sonarr') },
             { title: 'Radarr', href: arrIndex('radarr') },
+            { title: 'General', href: editGeneral() },
+            { title: 'UI', href: editUi() },
         ],
     },
     {
@@ -124,7 +128,9 @@ const items = computed<NavItem[]>(() => [
 
 <template>
     <nav
-        class="fixed top-15 bottom-0 left-0 z-20 flex w-[210px] shrink-0 flex-col overflow-y-auto bg-sidebar transition-transform duration-300 ease-in-out md:static md:translate-x-0"
+        id="app-sidebar"
+        :inert="isInert || undefined"
+        class="fixed top-15 bottom-0 left-0 z-20 flex w-[210px] shrink-0 flex-col overflow-y-auto border-r border-sidebar-border bg-sidebar shadow-xl transition-transform duration-300 ease-in-out md:static md:translate-x-0 md:border-r-0 md:shadow-none"
         :class="isVisible ? 'translate-x-0' : '-translate-x-full'"
         aria-label="Main"
     >

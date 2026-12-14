@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { faFloppyDisk } from '@fortawesome/free-solid-svg-icons';
-import { Head, useForm } from '@inertiajs/vue3';
+import { Head, useForm, usePage } from '@inertiajs/vue3';
+import { onMounted, watch } from 'vue';
 import MediaManagementController from '@/actions/App/Http/Controllers/Settings/MediaManagementController';
 import AdvancedSettingsButton from '@/components/AdvancedSettingsButton.vue';
 import FieldSet from '@/components/FieldSet.vue';
@@ -38,12 +39,40 @@ const form = useForm({
     chown_group: props.chownGroup,
 });
 
+const page = usePage();
 const { showAdvancedSettings } = useAdvancedSettings();
+
+function revealAdvancedFromQuery(): void {
+    const queryString = page.url.split('?')[1] ?? '';
+
+    if (new URLSearchParams(queryString).get('advanced') === '1') {
+        showAdvancedSettings.value = true;
+    }
+}
+
+onMounted(() => {
+    revealAdvancedFromQuery();
+});
+
+watch(
+    () => page.url,
+    () => {
+        revealAdvancedFromQuery();
+    },
+);
 const {
     isModalOpen: isPendingChangesOpen,
     stay: stayOnPage,
     discardAndLeave,
 } = usePendingChanges(() => form.isDirty);
+
+const advancedFields = [
+    'skip_free_space_check',
+    'minimum_free_space_mb',
+    'set_permissions',
+    'chmod_file',
+    'chown_group',
+] as const;
 
 function submit(): void {
     form.put(MediaManagementController.update.url(), {
@@ -51,14 +80,19 @@ function submit(): void {
         onSuccess: () => {
             form.defaults();
         },
+        onError: (errors) => {
+            if (advancedFields.some((field) => field in errors)) {
+                showAdvancedSettings.value = true;
+            }
+        },
     });
 }
 </script>
 
 <template>
-    <Head title="Media Management" />
-
     <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="submit">
+        <Head title="Media Management" />
+
         <PageToolbar>
             <AdvancedSettingsButton />
             <PageToolbarButton
@@ -91,7 +125,7 @@ function submit(): void {
 
             <FieldSet legend="File Management">
                 <FormGroup
-                    label="Recycling Bin"
+                    label="Recycle Bin"
                     for="recycle_bin"
                     help-text="Move original files into a hidden .cidarr-recycle folder on the same volume instead of deleting them, so they stay out of your media library and can be restored from Activity → History."
                     :error="form.errors.recycle_bin"
@@ -107,7 +141,7 @@ function submit(): void {
 
                 <FormGroup
                     v-if="form.recycle_bin"
-                    label="Recycling Bin Cleanup"
+                    label="Recycle Bin Cleanup"
                     for="recycle_bin_cleanup_days"
                     help-text="Files in the recycle bin older than the selected number of days will be cleaned up automatically. Set to 0 to disable automatic cleanup."
                     :error="form.errors.recycle_bin_cleanup_days"
@@ -130,12 +164,10 @@ function submit(): void {
                 </FormGroup>
 
                 <FormGroup
-                    v-if="showAdvancedSettings"
                     label="Preserve File Date"
                     for="preserve_file_date"
-                    help-text="Keep the original file's modification timestamp on the converted file so media servers do not treat older titles as recently added."
+                    help-text="Keep the original file's modification date on converted files so Plex and Jellyfin don't flood Recently Added with older titles."
                     :error="form.errors.preserve_file_date"
-                    is-advanced
                 >
                     <div class="pt-1.5">
                         <Checkbox
@@ -165,9 +197,10 @@ function submit(): void {
                 </FormGroup>
 
                 <FormGroup
+                    v-if="!form.skip_free_space_check"
                     label="Minimum Free Space"
                     for="minimum_free_space_mb"
-                    help-text="Conversion will fail before starting ffmpeg if less than the source file size plus this buffer is available on disk."
+                    help-text="Conversion will fail before starting if less than the source file size plus this buffer is available on disk."
                     :error="form.errors.minimum_free_space_mb"
                     is-advanced
                 >
@@ -179,7 +212,6 @@ function submit(): void {
                             min="0"
                             max="1048576"
                             class="w-32"
-                            :disabled="form.skip_free_space_check"
                             :aria-invalid="
                                 Boolean(form.errors.minimum_free_space_mb)
                             "

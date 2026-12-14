@@ -18,6 +18,8 @@ class EventsController extends Controller
 
     private const int MAX_PAGE_SIZE = 250;
 
+    private const string PAGE_SIZE_COOKIE = 'cidarr_page_size_events';
+
     public function index(Request $request): Response
     {
         $levelFilter = SystemEventLevel::tryFrom($request->string('level')->toString());
@@ -31,11 +33,18 @@ class EventsController extends Controller
         }
 
         $pageSize = $this->resolvePageSize($request);
-        $paginator = $query->paginate($pageSize)->withQueryString();
+        $paginator = (clone $query)->paginate($pageSize)->withQueryString();
+
+        if ($paginator->isEmpty() && $paginator->total() > 0 && $paginator->currentPage() > $paginator->lastPage()) {
+            $paginator = (clone $query)
+                ->paginate($pageSize, ['*'], 'page', $paginator->lastPage())
+                ->withQueryString();
+        }
 
         return Inertia::render('system/Events', [
             'levelFilter' => $levelFilter?->value,
             'pageSize' => $pageSize,
+            'totalEvents' => SystemEvent::query()->count(),
             'events' => [
                 'data' => $paginator->getCollection()->map(fn (SystemEvent $event): array => [
                     'id' => $event->id,
@@ -69,7 +78,7 @@ class EventsController extends Controller
 
     private function resolvePageSize(Request $request): int
     {
-        $raw = $request->query('perPage');
+        $raw = $request->query('perPage') ?? $request->cookie(self::PAGE_SIZE_COOKIE);
 
         if (! is_numeric($raw)) {
             return self::DEFAULT_PAGE_SIZE;

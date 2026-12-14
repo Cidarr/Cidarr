@@ -4,6 +4,8 @@ import {
     faArrowUpWideShort,
     faArrowsRotate,
     faCheckDouble,
+    faChevronDown,
+    faChevronUp,
     faEye,
     faFilm,
     faFilter,
@@ -14,11 +16,12 @@ import {
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { watchDebounced } from '@vueuse/core';
 import { computed, onMounted, ref, watch } from 'vue';
 import MovieController from '@/actions/App/Http/Controllers/Library/MovieController';
-import FormGroup from '@/components/FormGroup.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import EmptyState from '@/components/EmptyState.vue';
 import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
 import MassEditFooter, {
     type BulkAction,
@@ -28,16 +31,11 @@ import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
+import PaginationBar from '@/components/PaginationBar.vue';
+import TableOptionsModal from '@/components/TableOptionsModal.vue';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-    Dialog,
-    DialogContent,
-    DialogDescription,
-    DialogFooter,
-    DialogHeader,
-    DialogTitle,
-} from '@/components/ui/dialog';
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -46,12 +44,18 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Input } from '@/components/ui/input';
 import { useDateFormat } from '@/composables/useDateFormat';
+import { useNavigationHistory } from '@/composables/useNavigationHistory';
 import { useTablePageSize } from '@/composables/useTablePageSize';
 import { formatBytes } from '@/lib/formatBytes';
+import {
+    formatChannelLayout,
+    formatCodec,
+    formatResolution,
+} from '@/lib/formatMedia';
 import { index as moviesIndex, show as movieShow } from '@/routes/movies';
 import { index as arrIndex } from '@/routes/settings/arr';
+import { edit as mediaManagementEdit } from '@/routes/settings/media-management';
 
 type MovieRow = {
     id: number;
@@ -72,6 +76,16 @@ type MovieRow = {
     failedReasons: string[];
     videoSummary: string | null;
     audioSummary: string | null;
+    video?: {
+        codec: string | null;
+        width: number | null;
+        height: number | null;
+    } | null;
+    audio?: {
+        codec: string | null;
+        channels: number | null;
+        channelLayout: string | null;
+    } | null;
 };
 
 type PaginatedMovies = {
@@ -92,6 +106,8 @@ type LibrarySummary = {
     unmanaged: number;
     pending: number;
     managed: number;
+    converting: number;
+    issues: number;
     totalSize: number;
 };
 
@@ -127,8 +143,8 @@ const DEFAULT_COLUMNS: ColumnKey[] = [
 
 const FILTERS = [
     { value: 'all', label: 'All' },
-    { value: 'needs_work', label: 'Needs work' },
-    { value: 'direct_play', label: 'Direct play' },
+    { value: 'needs_work', label: 'Needs Work' },
+    { value: 'direct_play', label: 'Direct Play' },
     { value: 'managed', label: 'Managed' },
     { value: 'unmanaged', label: 'Unmanaged' },
     { value: 'pending', label: 'Pending' },
@@ -157,21 +173,35 @@ const props = defineProps<{
     movies: PaginatedMovies;
 }>();
 
-const VIEW_STORAGE_KEY = 'cidarr.movies.view';
-const COLUMNS_STORAGE_KEY = 'cidarr.movies.columns';
+const VIEW_STORAGE_KEY = 'cidarr:movies:view';
+const LEGACY_VIEW_STORAGE_KEY = 'cidarr.movies.view';
+const COLUMNS_STORAGE_KEY = 'cidarr:movies:columns';
+const LEGACY_COLUMNS_STORAGE_KEY = 'cidarr.movies.columns';
+
+useNavigationHistory();
+
+const page = usePage<{
+    recycleBinEnabled?: boolean;
+    librarySync?: { syncing: string[] } | null;
+}>();
+const recycleBinEnabled = computed(() => Boolean(page.props.recycleBinEnabled));
+const isLibrarySyncing = computed(
+    () => (page.props.librarySync?.syncing.length ?? 0) > 0,
+);
 
 const viewMode = ref<'table' | 'posters'>('table');
 const visibleColumns = ref<ColumnKey[]>([...DEFAULT_COLUMNS]);
 const searchInput = ref(props.search);
+const lastRequestedSearch = ref(props.search);
 const isSyncing = ref(false);
 const isOptionsOpen = ref(false);
-const draftPageSize = ref(props.pageSize);
-const draftColumns = ref<ColumnKey[]>([...DEFAULT_COLUMNS]);
+const isConfirmBulkConvertOpen = ref(false);
 const togglingIds = ref<number[]>([]);
 const isSelectMode = ref(false);
 const selectedIds = ref<number[]>([]);
 const lastSelectedIndex = ref<number | null>(null);
 const busyBulkAction = ref<BulkAction | null>(null);
+let lastCheckboxShiftKey = false;
 
 const { formatDateCell, formatDateTime } = useDateFormat();
 
@@ -190,13 +220,17 @@ const { applyPageSize, buildQuery } = useTablePageSize(
 
 onMounted(() => {
     try {
-        const savedView = window.localStorage.getItem(VIEW_STORAGE_KEY);
+        const savedView =
+            window.localStorage.getItem(VIEW_STORAGE_KEY) ??
+            window.localStorage.getItem(LEGACY_VIEW_STORAGE_KEY);
 
         if (savedView === 'table' || savedView === 'posters') {
             viewMode.value = savedView;
         }
 
-        const savedColumns = window.localStorage.getItem(COLUMNS_STORAGE_KEY);
+        const savedColumns =
+            window.localStorage.getItem(COLUMNS_STORAGE_KEY) ??
+            window.localStorage.getItem(LEGACY_COLUMNS_STORAGE_KEY);
 
         if (savedColumns) {
             const parsed = JSON.parse(savedColumns);
@@ -219,6 +253,30 @@ const activeFilterLabel = computed(
         FILTERS.find((item) => item.value === props.filter)?.label ?? 'Filter',
 );
 
+const hasActiveFilters = computed(
+    () => props.filter !== 'all' || props.search !== '',
+);
+
+const isSortActive = computed(
+    () => props.sort !== 'title' || props.direction !== 'asc',
+);
+
+const selectedMovies = computed(() => {
+    const idSet = new Set(selectedIds.value);
+
+    return props.movies.data.filter((movie) => idSet.has(movie.id));
+});
+
+const selectedQueueableCount = computed(
+    () =>
+        selectedMovies.value.filter(
+            (movie) =>
+                movie.managed &&
+                movie.status === 'needs_work' &&
+                movie.activeConversionStatus === null,
+        ).length,
+);
+
 function setView(mode: 'table' | 'posters'): void {
     viewMode.value = mode;
 
@@ -238,12 +296,28 @@ function visitWith(overrides: Record<string, string | number | null>): void {
 }
 
 function submitSearch(): void {
-    visitWith({ search: searchInput.value.trim() || null, page: null });
+    const trimmed = searchInput.value.trim();
+    lastRequestedSearch.value = trimmed;
+    visitWith({ search: trimmed || null, page: null });
+}
+
+function clearSearch(): void {
+    lastRequestedSearch.value = '';
+    searchInput.value = '';
+    visitWith({ search: null, page: null });
+}
+
+function clearFilters(): void {
+    lastRequestedSearch.value = '';
+    searchInput.value = '';
+    visitWith({ filter: null, search: null, page: null });
 }
 
 watch(
     () => props.search,
     (value) => {
+        lastRequestedSearch.value = value;
+
         if (value !== searchInput.value.trim()) {
             searchInput.value = value;
         }
@@ -255,9 +329,11 @@ watchDebounced(
     (value) => {
         const trimmed = value.trim();
 
-        if (trimmed === props.search) {
+        if (trimmed === props.search || trimmed === lastRequestedSearch.value) {
             return;
         }
+
+        lastRequestedSearch.value = trimmed;
 
         router.get(
             moviesIndex.url({
@@ -283,6 +359,22 @@ function selectSort(value: string): void {
         direction: nextDirection === 'asc' ? null : nextDirection,
         page: null,
     });
+}
+
+function sortIcon(column: string) {
+    if (props.sort !== column) {
+        return faSort;
+    }
+
+    return props.direction === 'desc' ? faChevronDown : faChevronUp;
+}
+
+function ariaSort(column: string): 'ascending' | 'descending' | 'none' {
+    if (props.sort !== column) {
+        return 'none';
+    }
+
+    return props.direction === 'desc' ? 'descending' : 'ascending';
 }
 
 function triggerSync(): void {
@@ -325,24 +417,10 @@ function toggleManaged(movie: MovieRow): void {
     );
 }
 
-function openOptions(): void {
-    draftPageSize.value = props.pageSize;
-    draftColumns.value = [...visibleColumns.value];
-    isOptionsOpen.value = true;
-}
-
-function toggleDraftColumn(key: ColumnKey, checked: boolean): void {
-    if (checked) {
-        if (!draftColumns.value.includes(key)) {
-            draftColumns.value = [...draftColumns.value, key];
-        }
-    } else {
-        draftColumns.value = draftColumns.value.filter((item) => item !== key);
-    }
-}
-
-function saveOptions(): void {
-    visibleColumns.value = [...draftColumns.value];
+function saveOptions(nextPageSize: number, nextColumns: string[]): void {
+    visibleColumns.value = nextColumns.filter((key): key is ColumnKey =>
+        ALL_COLUMNS.some((col) => col.key === key),
+    );
 
     try {
         window.localStorage.setItem(
@@ -350,18 +428,53 @@ function saveOptions(): void {
             JSON.stringify(visibleColumns.value),
         );
     } catch {
-        // ignore storage failures
+        void 0;
     }
 
-    isOptionsOpen.value = false;
-
-    if (draftPageSize.value !== props.pageSize) {
-        applyPageSize(draftPageSize.value);
+    if (nextPageSize !== props.pageSize) {
+        applyPageSize(nextPageSize);
     }
 }
 
 function hasColumn(key: ColumnKey): boolean {
     return visibleColumns.value.includes(key);
+}
+
+function formatMediaSummary(movie: MovieRow): string {
+    const parts: string[] = [];
+
+    if (movie.video) {
+        const videoParts = [
+            movie.video.codec ? formatCodec(movie.video.codec) : null,
+            formatResolution(movie.video.width, movie.video.height),
+        ].filter(Boolean);
+
+        if (videoParts.length > 0) {
+            parts.push(videoParts.join(' '));
+        }
+    } else if (movie.videoSummary) {
+        parts.push(movie.videoSummary);
+    }
+
+    if (movie.audio) {
+        const audioParts = [
+            movie.audio.codec ? formatCodec(movie.audio.codec) : null,
+            movie.audio.channelLayout || movie.audio.channels
+                ? formatChannelLayout(
+                      movie.audio.channelLayout,
+                      movie.audio.channels,
+                  )
+                : null,
+        ].filter((part) => part && part !== '—');
+
+        if (audioParts.length > 0) {
+            parts.push(audioParts.join(' '));
+        }
+    } else if (movie.audioSummary) {
+        parts.push(movie.audioSummary);
+    }
+
+    return parts.length > 0 ? parts.join(' · ') : '—';
 }
 
 function posterBarClass(movie: MovieRow): string {
@@ -379,6 +492,10 @@ function posterBarClass(movie: MovieRow): string {
 
     if (movie.status === 'needs_work') {
         return 'bg-warning';
+    }
+
+    if (movie.status === 'pending') {
+        return 'bg-info/60';
     }
 
     if (movie.status === 'missing' || movie.status === 'error') {
@@ -414,6 +531,11 @@ function toggleSelectMode(): void {
         selectedIds.value = [];
         lastSelectedIndex.value = null;
     }
+}
+
+function clearSelection(): void {
+    selectedIds.value = [];
+    lastSelectedIndex.value = null;
 }
 
 function toggleSelectAll(): void {
@@ -458,7 +580,27 @@ function toggleSelectionAt(index: number, shiftKey = false): void {
     lastSelectedIndex.value = index;
 }
 
-function runBulkAction(action: BulkAction): void {
+function handleRowCheckboxUpdate(index: number): void {
+    const shiftKey = lastCheckboxShiftKey;
+    lastCheckboxShiftKey = false;
+    toggleSelectionAt(index, shiftKey);
+}
+
+function handleBulkAction(action: BulkAction): void {
+    if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
+        return;
+    }
+
+    if (action === 'convert') {
+        isConfirmBulkConvertOpen.value = true;
+
+        return;
+    }
+
+    executeBulkAction(action);
+}
+
+function executeBulkAction(action: BulkAction): void {
     if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
         return;
     }
@@ -470,6 +612,9 @@ function runBulkAction(action: BulkAction): void {
         { ids: selectedIds.value, action },
         {
             preserveScroll: true,
+            onSuccess: () => {
+                isConfirmBulkConvertOpen.value = false;
+            },
             onFinish: () => {
                 busyBulkAction.value = null;
             },
@@ -482,21 +627,36 @@ function runBulkAction(action: BulkAction): void {
     <div class="flex min-h-0 flex-1 flex-col">
         <Head title="Movies" />
 
-        <PageToolbar>
-            <PageToolbarButton
-                label="Sync"
-                :icon="faArrowsRotate"
-                :is-spinning="isSyncing"
-                :is-disabled="!hasRadarrConnection"
-                data-test="sync-movies"
-                @click="triggerSync"
-            />
+        <PageToolbar overflow-breakpoint="lg">
+            <div
+                :class="
+                    isSelectMode
+                        ? 'hidden items-stretch sm:flex'
+                        : 'flex items-stretch'
+                "
+            >
+                <PageToolbarButton
+                    label="Sync"
+                    :icon="faArrowsRotate"
+                    :is-spinning="
+                        isSyncing || (isLibrarySyncing && summary.total === 0)
+                    "
+                    :is-disabled="
+                        !hasRadarrConnection ||
+                        (isLibrarySyncing && summary.total === 0)
+                    "
+                    data-test="sync-movies"
+                    @click="triggerSync"
+                />
 
-            <PageToolbarSeparator />
+                <PageToolbarSeparator />
+            </div>
 
             <PageToolbarButton
                 :label="isSelectMode ? 'Done' : 'Select Movies'"
                 :icon="isSelectMode ? faXmark : faSquareCheck"
+                :is-active="isSelectMode"
+                :aria-pressed="isSelectMode"
                 :is-disabled="movies.data.length === 0 && !isSelectMode"
                 data-test="movies-select-mode"
                 @click="toggleSelectMode"
@@ -506,80 +666,65 @@ function runBulkAction(action: BulkAction): void {
                 v-if="isSelectMode"
                 :label="allVisibleSelected ? 'Unselect All' : 'Select All'"
                 :icon="faCheckDouble"
+                :aria-pressed="allVisibleSelected"
                 data-test="movies-select-all"
                 @click="toggleSelectAll"
             />
 
-            <PageToolbarSeparator />
-
-            <form class="flex items-center px-2" @submit.prevent="submitSearch">
-                <div class="relative">
-                    <FontAwesomeIcon
-                        :icon="faMagnifyingGlass"
-                        class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-toolbar-foreground/60"
-                    />
-                    <input
-                        v-model="searchInput"
-                        type="search"
-                        placeholder="Filter movies…"
-                        aria-label="Filter movies"
-                        class="h-8 w-44 rounded border border-white/15 bg-black/20 pr-2.5 pl-7 text-xs text-toolbar-foreground placeholder:text-toolbar-foreground/60 focus:border-brand focus:outline-none sm:w-56"
-                        data-test="movies-search"
-                    />
-                </div>
-            </form>
-
             <template #right>
-                <PageToolbarButton
-                    label="Options"
-                    :icon="faSliders"
-                    data-test="movies-options"
-                    @click="openOptions"
-                />
+                <div class="hidden items-stretch lg:flex">
+                    <PageToolbarButton
+                        label="Options"
+                        :icon="faSliders"
+                        data-test="movies-options"
+                        @click="isOptionsOpen = true"
+                    />
 
-                <PageToolbarSeparator />
+                    <PageToolbarSeparator />
 
-                <DropdownMenu>
-                    <DropdownMenuTrigger as-child>
-                        <PageToolbarButton
-                            label="View"
-                            :icon="faEye"
-                            data-test="movies-view-menu"
-                        />
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                        <DropdownMenuLabel>View</DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem @click="setView('table')">
-                            <span
-                                :class="
-                                    viewMode === 'table'
-                                        ? 'font-semibold text-primary'
-                                        : ''
-                                "
-                            >
-                                Table
-                            </span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem @click="setView('posters')">
-                            <span
-                                :class="
-                                    viewMode === 'posters'
-                                        ? 'font-semibold text-primary'
-                                        : ''
-                                "
-                            >
-                                Posters
-                            </span>
-                        </DropdownMenuItem>
-                    </DropdownMenuContent>
-                </DropdownMenu>
+                    <DropdownMenu>
+                        <DropdownMenuTrigger as-child>
+                            <PageToolbarButton
+                                label="View"
+                                :icon="faEye"
+                                data-test="movies-view-menu"
+                            />
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            <DropdownMenuLabel>View</DropdownMenuLabel>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem @click="setView('table')">
+                                <span
+                                    :class="
+                                        viewMode === 'table'
+                                            ? 'font-semibold text-primary'
+                                            : ''
+                                    "
+                                >
+                                    Table
+                                </span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem @click="setView('posters')">
+                                <span
+                                    :class="
+                                        viewMode === 'posters'
+                                            ? 'font-semibold text-primary'
+                                            : ''
+                                    "
+                                >
+                                    Posters
+                                </span>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                </div>
 
                 <DropdownMenu>
                     <DropdownMenuTrigger as-child>
                         <PageToolbarButton
                             label="Sort"
                             :icon="faSort"
+                            :is-active="isSortActive"
                             data-test="movies-sort-menu"
                         />
                     </DropdownMenuTrigger>
@@ -612,6 +757,7 @@ function runBulkAction(action: BulkAction): void {
                                 filter === 'all' ? 'Filter' : activeFilterLabel
                             "
                             :icon="faFilter"
+                            :is-active="filter !== 'all'"
                             data-test="movies-filter-menu"
                         />
                     </DropdownMenuTrigger>
@@ -636,157 +782,546 @@ function runBulkAction(action: BulkAction): void {
                     </DropdownMenuContent>
                 </DropdownMenu>
             </template>
+
+            <template #overflow>
+                <DropdownMenuItem @click="isOptionsOpen = true">
+                    <FontAwesomeIcon
+                        :icon="faSliders"
+                        class="mr-2 size-3.5 text-muted-foreground"
+                    />
+                    Options
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel>View</DropdownMenuLabel>
+                <DropdownMenuItem @click="setView('table')">
+                    <span
+                        :class="
+                            viewMode === 'table'
+                                ? 'font-semibold text-primary'
+                                : ''
+                        "
+                    >
+                        Table
+                    </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem @click="setView('posters')">
+                    <span
+                        :class="
+                            viewMode === 'posters'
+                                ? 'font-semibold text-primary'
+                                : ''
+                        "
+                    >
+                        Posters
+                    </span>
+                </DropdownMenuItem>
+            </template>
         </PageToolbar>
 
         <PageContentBody>
-            <div
-                v-if="!hasRadarrConnection"
-                class="flex flex-col items-center justify-center rounded-[4px] bg-card px-6 py-14 text-center shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+            <EmptyState
+                v-if="!hasRadarrConnection && summary.total === 0"
+                :icon="faFilm"
+                title="No Radarr connected yet"
+                description="Connect Radarr in Settings to sync your movies, inspect which files already Direct Play, and convert the ones that need work."
                 data-test="movies-no-radarr"
             >
-                <FontAwesomeIcon
-                    :icon="faFilm"
-                    class="mb-3 text-4xl text-muted-foreground/50"
-                />
-                <h2 class="text-base font-medium">No Radarr connected yet</h2>
-                <p class="mt-1 max-w-md text-sm text-muted-foreground">
-                    Connect Radarr in Settings to sync your movies, inspect
-                    which files already direct-play, and convert the ones that
-                    need work.
-                </p>
-                <Button as-child class="mt-4">
-                    <Link :href="arrIndex.url('radarr')">Connect Radarr</Link>
-                </Button>
-            </div>
-
-            <div
-                v-else-if="movies.data.length === 0"
-                class="rounded-[4px] bg-card px-6 py-12 text-center shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                data-test="movies-empty"
-            >
-                <p class="text-sm text-muted-foreground">
-                    {{
-                        search || filter !== 'all'
-                            ? 'No movies match the current filter.'
-                            : 'No movies synced yet. Click Sync to import from Radarr.'
-                    }}
-                </p>
-            </div>
+                <template #actions>
+                    <Button as-child>
+                        <Link :href="arrIndex.url('radarr')">
+                            Connect Radarr
+                        </Link>
+                    </Button>
+                </template>
+            </EmptyState>
 
             <template v-else>
                 <div
-                    v-if="viewMode === 'table'"
-                    class="overflow-x-auto rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                    data-test="movies-table"
+                    v-if="summary.total > 0 || hasActiveFilters"
+                    class="mb-4 flex flex-wrap items-center justify-between gap-3"
+                    data-test="movies-subbar"
                 >
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr
-                                class="border-b border-border/60 text-left text-xs text-muted-foreground"
+                    <form class="w-full sm:w-72" @submit.prevent="submitSearch">
+                        <div class="relative">
+                            <FontAwesomeIcon
+                                :icon="faMagnifyingGlass"
+                                class="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-xs text-muted-foreground"
+                            />
+                            <input
+                                v-model="searchInput"
+                                type="search"
+                                placeholder="Filter movies…"
+                                aria-label="Filter movies"
+                                class="h-8 w-full rounded-[4px] border border-input bg-card pr-8 pl-8 text-xs text-foreground placeholder:text-muted-foreground focus:border-ring focus:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                                data-test="movies-search"
+                            />
+                            <button
+                                v-if="searchInput"
+                                type="button"
+                                class="absolute top-1/2 right-0 inline-flex size-8 -translate-y-1/2 items-center justify-center rounded-[4px] text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label="Clear search"
+                                @click="clearSearch"
                             >
-                                <th
-                                    v-if="isSelectMode"
-                                    class="w-10 px-3 py-2.5 text-center"
+                                <FontAwesomeIcon
+                                    :icon="faXmark"
+                                    class="text-xs"
+                                />
+                            </button>
+                        </div>
+                    </form>
+
+                    <div
+                        v-if="filter !== 'all'"
+                        class="flex flex-wrap items-center gap-1.5"
+                    >
+                        <Badge
+                            variant="secondary"
+                            class="h-8 gap-1 py-0 pr-0 pl-2.5 text-xs font-normal"
+                        >
+                            <span>Filter: {{ activeFilterLabel }}</span>
+                            <button
+                                type="button"
+                                class="inline-flex size-8 items-center justify-center rounded-r-full hover:bg-foreground/10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                aria-label="Clear filter"
+                                @click="selectFilter('all')"
+                            >
+                                <FontAwesomeIcon
+                                    :icon="faXmark"
+                                    class="text-[10px]"
+                                />
+                            </button>
+                        </Badge>
+                        <button
+                            v-if="search !== ''"
+                            type="button"
+                            class="inline-flex h-8 items-center rounded px-2 text-xs text-link hover:text-link-hover hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            @click="clearFilters"
+                        >
+                            Clear all
+                        </button>
+                    </div>
+                </div>
+
+                <EmptyState
+                    v-if="movies.data.length === 0"
+                    :icon="
+                        hasActiveFilters
+                            ? faFilter
+                            : isLibrarySyncing
+                              ? faArrowsRotate
+                              : faFilm
+                    "
+                    :variant="
+                        !hasActiveFilters && isLibrarySyncing
+                            ? 'info'
+                            : 'default'
+                    "
+                    :class="
+                        !hasActiveFilters && isLibrarySyncing
+                            ? '[&>div:first-child_svg]:animate-spin'
+                            : undefined
+                    "
+                    :title="
+                        hasActiveFilters
+                            ? 'No movies match the current filter'
+                            : isLibrarySyncing
+                              ? 'Syncing your library…'
+                              : 'No movies synced yet'
+                    "
+                    :description="
+                        hasActiveFilters
+                            ? 'Try clearing or adjusting your search or filter criteria.'
+                            : isLibrarySyncing
+                              ? 'Cidarr is fetching your movies from Radarr and inspecting playback compatibility. They will appear here automatically.'
+                              : 'Sync your Radarr library to inspect movies and see which files need conversion.'
+                    "
+                    data-test="movies-empty"
+                >
+                    <template #actions>
+                        <Button
+                            v-if="hasActiveFilters"
+                            type="button"
+                            variant="outline"
+                            @click="clearFilters"
+                        >
+                            Clear filters
+                        </Button>
+                        <Button
+                            v-else-if="hasRadarrConnection"
+                            type="button"
+                            :disabled="isSyncing || isLibrarySyncing"
+                            @click="triggerSync"
+                        >
+                            <FontAwesomeIcon
+                                :icon="faArrowsRotate"
+                                :spin="isSyncing || isLibrarySyncing"
+                                class="mr-1.5 text-xs"
+                            />
+                            {{ isLibrarySyncing ? 'Syncing…' : 'Sync now' }}
+                        </Button>
+                    </template>
+                </EmptyState>
+
+                <template v-else>
+                    <div
+                        v-if="viewMode === 'table'"
+                        class="overflow-x-auto rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                        data-test="movies-table"
+                    >
+                        <table class="w-full text-sm">
+                            <thead>
+                                <tr
+                                    class="border-b border-border/60 text-left text-xs text-muted-foreground"
                                 >
-                                    <Checkbox
-                                        :model-value="allVisibleSelected"
-                                        aria-label="Select all movies"
-                                        @update:model-value="toggleSelectAll"
-                                    />
-                                </th>
-                                <th class="w-10 px-3 py-2.5" />
-                                <th class="px-3 py-2.5 font-medium">
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 hover:text-foreground"
-                                        @click="selectSort('title')"
+                                    <th
+                                        v-if="isSelectMode"
+                                        class="w-10 px-3 py-2.5 text-center"
                                     >
-                                        Title
-                                        <FontAwesomeIcon
-                                            :icon="faSort"
-                                            class="text-[10px] opacity-60"
+                                        <Checkbox
+                                            :model-value="allVisibleSelected"
+                                            aria-label="Select all movies"
+                                            @update:model-value="
+                                                toggleSelectAll
+                                            "
                                         />
-                                    </button>
-                                </th>
-                                <th
-                                    v-if="hasColumn('year')"
-                                    class="w-20 px-3 py-2.5 font-medium"
-                                >
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 hover:text-foreground"
-                                        @click="selectSort('year')"
+                                    </th>
+                                    <th class="w-10 px-3 py-2.5 font-medium">
+                                        <span class="sr-only">Managed</span>
+                                    </th>
+                                    <th
+                                        class="min-w-[180px] px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('title')"
                                     >
-                                        Year
-                                    </button>
-                                </th>
-                                <th
-                                    v-if="hasColumn('studio')"
-                                    class="px-3 py-2.5 font-medium"
-                                >
-                                    Studio
-                                </th>
-                                <th
-                                    v-if="hasColumn('quality')"
-                                    class="px-3 py-2.5 font-medium"
-                                >
-                                    Quality
-                                </th>
-                                <th
-                                    v-if="hasColumn('media')"
-                                    class="px-3 py-2.5 font-medium"
-                                >
-                                    Video / Audio
-                                </th>
-                                <th
-                                    v-if="hasColumn('size')"
-                                    class="w-28 px-3 py-2.5 font-medium"
-                                >
-                                    <button
-                                        type="button"
-                                        class="inline-flex items-center gap-1 hover:text-foreground"
-                                        @click="selectSort('size')"
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('title')"
+                                        >
+                                            Title
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('title')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'title'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('year')"
+                                        class="w-20 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('year')"
                                     >
-                                        Size
-                                    </button>
-                                </th>
-                                <th
-                                    v-if="hasColumn('status')"
-                                    class="w-40 px-3 py-2.5 font-medium"
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('year')"
+                                        >
+                                            Year
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('year')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'year'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('studio')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Studio
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('quality')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Quality
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('media')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Video / Audio
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('size')"
+                                        class="w-28 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('size')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('size')"
+                                        >
+                                            Size
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('size')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'size'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('status')"
+                                        class="w-40 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('status')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('status')"
+                                        >
+                                            Status
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('status')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'status'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('added')"
+                                        class="w-36 px-3 py-2.5 font-medium"
+                                        :aria-sort="ariaSort('added')"
+                                    >
+                                        <button
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            @click="selectSort('added')"
+                                        >
+                                            Added
+                                            <FontAwesomeIcon
+                                                :icon="sortIcon('added')"
+                                                class="text-[10px]"
+                                                :class="
+                                                    sort === 'added'
+                                                        ? 'text-primary'
+                                                        : 'opacity-40'
+                                                "
+                                            />
+                                        </button>
+                                    </th>
+                                    <th
+                                        v-if="hasColumn('instance')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Radarr
+                                    </th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr
+                                    v-for="(movie, index) in movies.data"
+                                    :key="movie.id"
+                                    class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
+                                    :class="[
+                                        isSelectMode &&
+                                        selectedIds.includes(movie.id)
+                                            ? 'bg-accent/40'
+                                            : '',
+                                        !movie.managed ? 'opacity-65' : '',
+                                    ]"
+                                    data-test="movie-row"
                                 >
-                                    Status
-                                </th>
-                                <th
-                                    v-if="hasColumn('added')"
-                                    class="w-36 px-3 py-2.5 font-medium"
-                                >
-                                    Added
-                                </th>
-                                <th
-                                    v-if="hasColumn('instance')"
-                                    class="px-3 py-2.5 font-medium"
-                                >
-                                    Radarr
-                                </th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr
-                                v-for="(movie, index) in movies.data"
-                                :key="movie.id"
-                                class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
-                                :class="
+                                    <td
+                                        v-if="isSelectMode"
+                                        class="px-3 py-2 text-center"
+                                        @click="
+                                            (e: MouseEvent) =>
+                                                toggleSelectionAt(
+                                                    index,
+                                                    e.shiftKey,
+                                                )
+                                        "
+                                    >
+                                        <Checkbox
+                                            :model-value="
+                                                selectedIds.includes(movie.id)
+                                            "
+                                            :aria-label="`Select ${movie.title}`"
+                                            @click.stop="
+                                                (e: MouseEvent) => {
+                                                    lastCheckboxShiftKey =
+                                                        e.shiftKey;
+                                                }
+                                            "
+                                            @update:model-value="
+                                                handleRowCheckboxUpdate(index)
+                                            "
+                                        />
+                                    </td>
+                                    <td class="px-2 py-1.5 text-center">
+                                        <ManagedToggleButton
+                                            :managed="movie.managed"
+                                            :loading="
+                                                togglingIds.includes(movie.id)
+                                            "
+                                            entity-label="movie"
+                                            @toggle="toggleManaged(movie)"
+                                        />
+                                    </td>
+                                    <td class="px-3 py-2 font-medium">
+                                        <Link
+                                            :href="movieShow.url(movie.id)"
+                                            class="text-link hover:text-link-hover hover:underline"
+                                        >
+                                            {{ movie.title }}
+                                        </Link>
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('year')"
+                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{ movie.year ?? '—' }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('studio')"
+                                        class="px-3 py-2 text-muted-foreground"
+                                    >
+                                        {{ movie.studio ?? '—' }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('quality')"
+                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground"
+                                    >
+                                        {{ movie.quality ?? '—' }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('media')"
+                                        class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                                    >
+                                        {{ formatMediaSummary(movie) }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('size')"
+                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
+                                    >
+                                        {{ formatBytes(movie.size) }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('status')"
+                                        class="px-3 py-2 whitespace-nowrap"
+                                    >
+                                        <Badge
+                                            v-if="
+                                                !movie.managed &&
+                                                !movie.activeConversionStatus
+                                            "
+                                            variant="outline"
+                                            class="border-border text-muted-foreground"
+                                        >
+                                            Unmanaged
+                                        </Badge>
+                                        <MediaStatusBadge
+                                            v-else
+                                            :status="movie.status"
+                                            :active-conversion-status="
+                                                movie.activeConversionStatus
+                                            "
+                                            :failed-check-count="
+                                                movie.failedCheckCount
+                                            "
+                                            :href="movieShow.url(movie.id)"
+                                            :tooltip="
+                                                movie.failedReasons.length > 0
+                                                    ? movie.failedReasons.join(
+                                                          '\n',
+                                                      )
+                                                    : undefined
+                                            "
+                                        />
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('added')"
+                                        class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                                        :title="formatDateTime(movie.addedAt)"
+                                    >
+                                        {{ formatDateCell(movie.addedAt) }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('instance')"
+                                        class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                                    >
+                                        {{ movie.connectionName ?? '—' }}
+                                    </td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div
+                        v-else
+                        class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7"
+                        data-test="movies-posters"
+                    >
+                        <div
+                            v-for="(movie, index) in movies.data"
+                            :key="movie.id"
+                            class="group relative flex flex-col overflow-hidden rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                            :class="[
+                                isSelectMode ? 'cursor-pointer' : '',
+                                isSelectMode && selectedIds.includes(movie.id)
+                                    ? 'ring-2 ring-emerald-700 dark:ring-brand'
+                                    : '',
+                            ]"
+                            @click="
+                                (e: MouseEvent) =>
                                     isSelectMode &&
-                                    selectedIds.includes(movie.id)
-                                        ? 'bg-accent/40'
-                                        : ''
-                                "
-                                data-test="movie-row"
-                            >
-                                <td
+                                    toggleSelectionAt(index, e.shiftKey)
+                            "
+                        >
+                            <div class="relative aspect-[2/3] bg-muted">
+                                <div class="h-full w-full">
+                                    <img
+                                        v-if="movie.posterUrl"
+                                        :src="movie.posterUrl"
+                                        :alt="movie.title"
+                                        loading="lazy"
+                                        class="h-full w-full object-cover"
+                                    />
+                                    <div
+                                        v-else
+                                        class="flex h-full w-full items-center justify-center text-muted-foreground/40"
+                                    >
+                                        <FontAwesomeIcon
+                                            :icon="faFilm"
+                                            class="text-4xl"
+                                        />
+                                    </div>
+                                </div>
+
+                                <div
+                                    class="absolute top-1.5 left-1.5 z-10 rounded bg-black/65"
+                                >
+                                    <ManagedToggleButton
+                                        :managed="movie.managed"
+                                        :loading="
+                                            togglingIds.includes(movie.id)
+                                        "
+                                        entity-label="movie"
+                                        :on-dark="true"
+                                        @toggle="toggleManaged(movie)"
+                                    />
+                                </div>
+
+                                <div
                                     v-if="isSelectMode"
-                                    class="px-3 py-2 text-center"
-                                    @click="
+                                    class="absolute top-1.5 right-1.5 z-10 flex size-8 items-center justify-center rounded bg-black/65"
+                                    @click.stop="
                                         (e: MouseEvent) =>
                                             toggleSelectionAt(index, e.shiftKey)
                                     "
@@ -797,270 +1332,128 @@ function runBulkAction(action: BulkAction): void {
                                         "
                                         :aria-label="`Select ${movie.title}`"
                                         @click.stop="
-                                            (e: MouseEvent) =>
-                                                toggleSelectionAt(
-                                                    index,
-                                                    e.shiftKey,
-                                                )
+                                            (e: MouseEvent) => {
+                                                lastCheckboxShiftKey =
+                                                    e.shiftKey;
+                                            }
                                         "
-                                    />
-                                </td>
-                                <td class="px-3 py-2 text-center">
-                                    <ManagedToggleButton
-                                        :managed="movie.managed"
-                                        :loading="
-                                            togglingIds.includes(movie.id)
+                                        @update:model-value="
+                                            handleRowCheckboxUpdate(index)
                                         "
-                                        @toggle="toggleManaged(movie)"
-                                    />
-                                </td>
-                                <td class="px-3 py-2 font-medium">
-                                    <Link
-                                        :href="movieShow.url(movie.id)"
-                                        class="text-link hover:text-link-hover hover:underline"
-                                    >
-                                        {{ movie.title }}
-                                    </Link>
-                                </td>
-                                <td
-                                    v-if="hasColumn('year')"
-                                    class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
-                                >
-                                    {{ movie.year ?? '—' }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('studio')"
-                                    class="px-3 py-2 text-muted-foreground"
-                                >
-                                    {{ movie.studio ?? '—' }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('quality')"
-                                    class="px-3 py-2 whitespace-nowrap text-muted-foreground"
-                                >
-                                    {{ movie.quality ?? '—' }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('media')"
-                                    class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
-                                >
-                                    <template
-                                        v-if="
-                                            movie.videoSummary ||
-                                            movie.audioSummary
-                                        "
-                                    >
-                                        {{
-                                            [
-                                                movie.videoSummary,
-                                                movie.audioSummary,
-                                            ]
-                                                .filter(Boolean)
-                                                .join(' · ')
-                                        }}
-                                    </template>
-                                    <template v-else>—</template>
-                                </td>
-                                <td
-                                    v-if="hasColumn('size')"
-                                    class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
-                                >
-                                    {{ formatBytes(movie.size) }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('status')"
-                                    class="px-3 py-2 whitespace-nowrap"
-                                >
-                                    <MediaStatusBadge
-                                        :status="movie.status"
-                                        :active-conversion-status="
-                                            movie.activeConversionStatus
-                                        "
-                                        :failed-check-count="
-                                            movie.failedCheckCount
-                                        "
-                                        :href="movieShow.url(movie.id)"
-                                        :tooltip="
-                                            movie.failedReasons.length > 0
-                                                ? movie.failedReasons.join('\n')
-                                                : undefined
-                                        "
-                                    />
-                                </td>
-                                <td
-                                    v-if="hasColumn('added')"
-                                    class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
-                                    :title="formatDateTime(movie.addedAt)"
-                                >
-                                    {{ formatDateCell(movie.addedAt) }}
-                                </td>
-                                <td
-                                    v-if="hasColumn('instance')"
-                                    class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
-                                >
-                                    {{ movie.connectionName ?? '—' }}
-                                </td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
-
-                <div
-                    v-else
-                    class="grid grid-cols-2 gap-4 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7"
-                    data-test="movies-posters"
-                >
-                    <div
-                        v-for="(movie, index) in movies.data"
-                        :key="movie.id"
-                        class="group flex flex-col overflow-hidden rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                        :class="
-                            isSelectMode && selectedIds.includes(movie.id)
-                                ? 'ring-2 ring-brand'
-                                : ''
-                        "
-                        @click="
-                            (e: MouseEvent) =>
-                                isSelectMode &&
-                                toggleSelectionAt(index, e.shiftKey)
-                        "
-                    >
-                        <div class="relative aspect-[2/3] bg-muted">
-                            <component
-                                :is="isSelectMode ? 'div' : Link"
-                                :href="
-                                    isSelectMode
-                                        ? undefined
-                                        : movieShow.url(movie.id)
-                                "
-                                class="block h-full w-full"
-                                :class="isSelectMode ? 'cursor-pointer' : ''"
-                            >
-                                <img
-                                    v-if="movie.posterUrl"
-                                    :src="movie.posterUrl"
-                                    :alt="movie.title"
-                                    loading="lazy"
-                                    class="h-full w-full object-cover"
-                                />
-                                <div
-                                    v-else
-                                    class="flex h-full w-full items-center justify-center text-muted-foreground/40"
-                                >
-                                    <FontAwesomeIcon
-                                        :icon="faFilm"
-                                        class="text-4xl"
                                     />
                                 </div>
-                            </component>
-
-                            <div
-                                class="absolute top-1.5 left-1.5 rounded bg-black/65 p-0.5"
-                            >
-                                <ManagedToggleButton
-                                    :managed="movie.managed"
-                                    :loading="togglingIds.includes(movie.id)"
-                                    @toggle="toggleManaged(movie)"
-                                />
                             </div>
 
                             <div
-                                v-if="isSelectMode"
-                                class="absolute top-1.5 right-1.5 rounded bg-black/65 p-1"
-                                @click.stop="
-                                    (e: MouseEvent) =>
-                                        toggleSelectionAt(index, e.shiftKey)
+                                class="h-1.5 w-full"
+                                :class="posterBarClass(movie)"
+                                :title="
+                                    movie.managed
+                                        ? movie.statusLabel
+                                        : 'Unmanaged'
                                 "
-                            >
-                                <Checkbox
-                                    :model-value="
-                                        selectedIds.includes(movie.id)
-                                    "
-                                    :aria-label="`Select ${movie.title}`"
-                                />
+                            />
+
+                            <div class="flex flex-col gap-0.5 p-2 text-center">
+                                <span
+                                    v-if="isSelectMode"
+                                    class="truncate text-xs font-medium text-foreground"
+                                    :title="movie.title"
+                                >
+                                    {{ movie.title }}
+                                </span>
+                                <Link
+                                    v-else
+                                    :href="movieShow.url(movie.id)"
+                                    class="truncate text-xs font-medium text-foreground after:absolute after:inset-0 after:rounded-[4px] hover:text-link focus-visible:underline focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+                                    :title="movie.title"
+                                >
+                                    {{ movie.title }}
+                                </Link>
+                                <span
+                                    class="text-[11px] text-muted-foreground tabular-nums"
+                                >
+                                    {{ movie.year ?? '—' }}
+                                </span>
                             </div>
+                        </div>
+                    </div>
+
+                    <PaginationBar
+                        class="mt-4"
+                        :current-page="movies.currentPage"
+                        :last-page="movies.lastPage"
+                        :total="movies.total"
+                        :from="movies.from"
+                        :to="movies.to"
+                        item-label="movies"
+                        @page="
+                            (page) =>
+                                visitWith({ page: page <= 1 ? null : page })
+                        "
+                    />
+
+                    <div
+                        class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[4px] bg-card px-4 py-3 text-xs text-muted-foreground shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
+                        data-test="movies-footer"
+                    >
+                        <div class="flex flex-wrap items-center gap-4">
+                            <span class="inline-flex items-center gap-1.5">
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-success"
+                                />
+                                Direct Play ({{ summary.directPlay }})
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-warning"
+                                />
+                                Needs Work ({{ summary.needsWork }})
+                            </span>
+                            <span
+                                v-if="summary.converting > 0"
+                                class="inline-flex items-center gap-1.5"
+                            >
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-info"
+                                />
+                                Converting ({{ summary.converting }})
+                            </span>
+                            <span
+                                v-if="summary.issues > 0"
+                                class="inline-flex items-center gap-1.5"
+                            >
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-destructive"
+                                />
+                                Missing / Error ({{ summary.issues }})
+                            </span>
+                            <span class="inline-flex items-center gap-1.5">
+                                <span
+                                    class="h-2.5 w-2.5 rounded-full bg-muted-foreground/40"
+                                />
+                                Unmanaged ({{ summary.unmanaged }})
+                            </span>
                         </div>
 
                         <div
-                            class="h-1.5 w-full"
-                            :class="posterBarClass(movie)"
-                            :title="movie.statusLabel"
-                        />
-
-                        <div class="flex flex-col gap-0.5 p-2 text-center">
-                            <Link
-                                :href="movieShow.url(movie.id)"
-                                class="truncate text-xs font-medium text-foreground hover:text-link"
-                                :title="movie.title"
-                            >
-                                {{ movie.title }}
-                            </Link>
+                            class="flex flex-wrap items-center gap-4 tabular-nums"
+                        >
+                            <span>Movies: {{ summary.total }}</span>
                             <span
-                                class="text-[11px] text-muted-foreground tabular-nums"
+                                title="Managed is Cidarr-only and never changes whether a movie is monitored in Radarr."
                             >
-                                {{ movie.year ?? '—' }}
+                                Managed: {{ summary.managed }}
+                                <span class="text-muted-foreground/75"
+                                    >(Cidarr-only)</span
+                                >
+                            </span>
+                            <span>
+                                Total Size: {{ formatBytes(summary.totalSize) }}
                             </span>
                         </div>
                     </div>
-                </div>
-
-                <div
-                    v-if="movies.lastPage > 1"
-                    class="mt-4 flex items-center justify-between text-xs text-muted-foreground"
-                >
-                    <span>
-                        Showing {{ movies.from ?? 0 }}–{{ movies.to ?? 0 }} of
-                        {{ movies.total }}
-                    </span>
-                    <div class="flex gap-2">
-                        <Button
-                            v-if="movies.prevPageUrl"
-                            as-child
-                            variant="outline"
-                            size="sm"
-                        >
-                            <Link :href="movies.prevPageUrl">Previous</Link>
-                        </Button>
-                        <Button
-                            v-if="movies.nextPageUrl"
-                            as-child
-                            variant="outline"
-                            size="sm"
-                        >
-                            <Link :href="movies.nextPageUrl">Next</Link>
-                        </Button>
-                    </div>
-                </div>
-
-                <div
-                    class="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-[4px] bg-card px-4 py-3 text-xs text-muted-foreground shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
-                    data-test="movies-footer"
-                >
-                    <div class="flex flex-wrap items-center gap-4">
-                        <span class="inline-flex items-center gap-1.5">
-                            <span class="h-2.5 w-2.5 rounded-full bg-success" />
-                            Direct play ({{ summary.directPlay }})
-                        </span>
-                        <span class="inline-flex items-center gap-1.5">
-                            <span class="h-2.5 w-2.5 rounded-full bg-warning" />
-                            Needs work ({{ summary.needsWork }})
-                        </span>
-                        <span class="inline-flex items-center gap-1.5">
-                            <span
-                                class="h-2.5 w-2.5 rounded-full bg-muted-foreground/40"
-                            />
-                            Unmanaged ({{ summary.unmanaged }})
-                        </span>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-4 tabular-nums">
-                        <span>Movies: {{ summary.total }}</span>
-                        <span>Managed: {{ summary.managed }}</span>
-                        <span>
-                            Total Size: {{ formatBytes(summary.totalSize) }}
-                        </span>
-                    </div>
-                </div>
+                </template>
             </template>
         </PageContentBody>
 
@@ -1070,71 +1463,63 @@ function runBulkAction(action: BulkAction): void {
             singular-label="movie"
             plural-label="movies"
             :busy-action="busyBulkAction"
-            @action="runBulkAction"
+            @action="handleBulkAction"
+            @clear="clearSelection"
+            @done="toggleSelectMode"
         />
 
-        <Dialog v-model:open="isOptionsOpen">
-            <DialogContent class="sm:max-w-md" data-test="movies-options-modal">
-                <DialogHeader>
-                    <DialogTitle>Table Options</DialogTitle>
-                    <DialogDescription class="sr-only">
-                        Choose visible columns and page size for Movies.
-                    </DialogDescription>
-                </DialogHeader>
-
-                <form class="space-y-5" @submit.prevent="saveOptions">
-                    <FormGroup
-                        label="Page Size"
-                        for="movies_page_size"
-                        help-text="Number of movies to show on each page."
+        <ConfirmDialog
+            v-model:open="isConfirmBulkConvertOpen"
+            title="Convert selected movies needing work?"
+            :description="
+                selectedQueueableCount > 0
+                    ? `This will queue ${selectedQueueableCount} managed ${selectedQueueableCount === 1 ? 'movie' : 'movies'} that need work from your ${selectedIds.length} selected ${selectedIds.length === 1 ? 'movie' : 'movies'}.`
+                    : `None of the ${selectedIds.length} selected ${selectedIds.length === 1 ? 'movie is' : 'movies are'} managed and needing work.`
+            "
+            :confirm-label="
+                selectedQueueableCount > 0
+                    ? `Queue ${selectedQueueableCount} ${selectedQueueableCount === 1 ? 'movie' : 'movies'}`
+                    : 'Queue'
+            "
+            :confirm-disabled="selectedQueueableCount === 0"
+            :loading="busyBulkAction === 'convert'"
+            @confirm="executeBulkAction('convert')"
+        >
+            <p
+                class="text-xs text-muted-foreground"
+                data-test="convert-recycle-note"
+            >
+                <template v-if="recycleBinEnabled">
+                    Originals will be moved to
+                    <code class="font-mono">.cidarr-recycle</code> (restorable
+                    in Activity → History).
+                </template>
+                <template v-else>
+                    Originals will be replaced in place after verification.
+                    Enable Recycle Bin in
+                    <Link
+                        :href="mediaManagementEdit.url()"
+                        class="text-link hover:text-link-hover hover:underline"
                     >
-                        <Input
-                            id="movies_page_size"
-                            v-model.number="draftPageSize"
-                            type="number"
-                            :min="5"
-                            :max="250"
-                            class="w-32"
-                        />
-                    </FormGroup>
+                        Media Management
+                    </Link>
+                    to keep backups.
+                </template>
+            </p>
+        </ConfirmDialog>
 
-                    <div class="space-y-2">
-                        <div class="text-sm font-medium">Columns</div>
-                        <div class="grid grid-cols-2 gap-2">
-                            <label
-                                v-for="col in ALL_COLUMNS"
-                                :key="col.key"
-                                class="flex items-center gap-2 text-sm"
-                            >
-                                <Checkbox
-                                    :model-value="
-                                        draftColumns.includes(col.key)
-                                    "
-                                    @update:model-value="
-                                        (val) =>
-                                            toggleDraftColumn(
-                                                col.key,
-                                                val === true,
-                                            )
-                                    "
-                                />
-                                <span>{{ col.label }}</span>
-                            </label>
-                        </div>
-                    </div>
-
-                    <DialogFooter>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            @click="isOptionsOpen = false"
-                        >
-                            Close
-                        </Button>
-                        <Button type="submit">Save</Button>
-                    </DialogFooter>
-                </form>
-            </DialogContent>
-        </Dialog>
+        <TableOptionsModal
+            v-model:open="isOptionsOpen"
+            :page-size="pageSize"
+            page-size-help-text="Number of movies to show on each page."
+            :columns="ALL_COLUMNS"
+            :selected-columns="visibleColumns"
+            :columns-hint="
+                viewMode === 'posters'
+                    ? 'Column visibility applies to Table view.'
+                    : undefined
+            "
+            @save="saveOptions"
+        />
     </div>
 </template>

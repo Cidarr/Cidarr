@@ -1,9 +1,9 @@
-# Encode video #0 to H.264 1918×800 at CRF 22, peaks at most 6,000 kb/s.
-# Make an AAC stereo track in English from audio #1 (truehd 6 ch), the default track.
-# Convert audio #1 (truehd 6 ch) to AC3 6 ch.
-# Copy audio #2 (ac3 6 ch) as it is.
-# Drop subtitle #3 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
-# Drop subtitle #4 (hdmv_pgs_subtitle): MP4 can't hold image subtitles.
+# Encode video #0 to H.264 1918×800 (high quality, up to 6 Mb/s).
+# Make a default AAC stereo track in English from audio #1 (TrueHD 5.1).
+# Convert audio #1 (TrueHD 5.1) to AC-3 5.1.
+# Copy audio #2 (AC-3 5.1) as it is.
+# Drop subtitle #3 (PGS): MP4 can't hold image subtitles.
+# Drop subtitle #4 (PGS): MP4 can't hold image subtitles.
 -hide_banner
 -nostdin
 -i

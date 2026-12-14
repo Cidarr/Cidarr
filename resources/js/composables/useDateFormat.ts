@@ -69,6 +69,20 @@ function parseDate(iso: string | null | undefined): Date | null {
     return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+function startOfLocalDay(date: Date): number {
+    return new Date(
+        date.getFullYear(),
+        date.getMonth(),
+        date.getDate(),
+    ).getTime();
+}
+
+function calendarDayDiff(date: Date, reference: Date): number {
+    return Math.round(
+        (startOfLocalDay(reference) - startOfLocalDay(date)) / 86_400_000,
+    );
+}
+
 export function useDateFormat() {
     const page = usePage<{ uiSettings?: UiSettingsProps }>();
     const settings = computed<UiSettingsProps>(
@@ -169,10 +183,22 @@ export function useDateFormat() {
             return `${formatShortDate(iso)} ${formatTime(iso)}`;
         }
 
-        const diffSeconds = Math.max(
-            0,
-            Math.floor((nowMs - date.getTime()) / 1000),
-        );
+        const now = new Date(nowMs);
+        const dayDiff = calendarDayDiff(date, now);
+
+        if (date.getTime() > nowMs) {
+            if (dayDiff === 0) {
+                return 'Today';
+            }
+
+            if (dayDiff === -1) {
+                return 'Tomorrow';
+            }
+
+            return formatShortDate(iso);
+        }
+
+        const diffSeconds = Math.floor((nowMs - date.getTime()) / 1000);
 
         if (diffSeconds < 60) {
             return 'just now';
@@ -186,14 +212,16 @@ export function useDateFormat() {
 
         const diffHours = Math.floor(diffMinutes / 60);
 
-        if (diffHours < 24) {
-            return `${diffHours}h ago`;
+        if (dayDiff === 0) {
+            return diffHours < 6 ? `${diffHours}h ago` : 'Today';
         }
 
-        const diffDays = Math.floor(diffHours / 24);
+        if (dayDiff === 1) {
+            return 'Yesterday';
+        }
 
-        if (diffDays <= 7) {
-            return `${diffDays}d ago`;
+        if (dayDiff <= 7) {
+            return `${dayDiff}d ago`;
         }
 
         return formatShortDate(iso);
@@ -231,9 +259,19 @@ export function useDateFormat() {
             return `in ${diffHours}h`;
         }
 
+        const dayDiff = calendarDayDiff(new Date(nowMs), date);
+
+        if (dayDiff === 1) {
+            return 'Tomorrow';
+        }
+
         const diffDays = Math.round(diffHours / 24);
 
-        return `in ${diffDays}d`;
+        if (diffDays <= 7) {
+            return `in ${diffDays}d`;
+        }
+
+        return formatShortDate(iso);
     }
 
     return {

@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
 import PageContentBody from '@/components/PageContentBody.vue';
-import PageToolbar from '@/components/PageToolbar.vue';
 import { index as arrIndex } from '@/routes/settings/arr';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
@@ -12,7 +11,7 @@ const sections = [
         title: 'Media Management',
         href: editMediaManagement(),
         summary:
-            'Recycle bin, free disk space checks, file dates and permissions',
+            'Approve before converting, recycle bin, file dates, free disk space checks and permissions',
     },
     {
         title: 'Sonarr',
@@ -39,22 +38,20 @@ const sections = [
 </script>
 
 <template>
-    <Head title="Settings" />
-
     <div class="flex min-h-0 flex-1 flex-col">
-        <PageToolbar />
+        <Head title="Settings" />
 
         <PageContentBody>
             <div class="space-y-7">
                 <div v-for="section in sections" :key="section.title">
                     <Link
                         :href="section.href"
-                        class="inline-block border-b border-border pb-0.5 text-[21px] leading-snug text-foreground transition-colors hover:text-muted-foreground"
+                        class="inline-block text-[21px] leading-snug text-link transition-colors hover:text-link-hover hover:underline"
                         :data-test="`settings-link-${section.title.toLowerCase().replace(/\s+/g, '-')}`"
                     >
                         {{ section.title }}
                     </Link>
-                    <p class="mt-2.5 text-sm text-muted-foreground">
+                    <p class="mt-2 text-sm text-muted-foreground">
                         {{ section.summary }}
                     </p>
                 </div>

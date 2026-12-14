@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1048×576 at CRF 22, peaks at most 3,000 kb/s: resize to 1048×576.
+# Encode video #0 to H.264 1048×576 (high quality, up to 3 Mb/s): resize to 1048×576.
 -hide_banner
 -nostdin
 -i

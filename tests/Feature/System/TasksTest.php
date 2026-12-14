@@ -83,3 +83,20 @@ test('re-analyse library task marks every file pending and queues forced analysi
             ->where('scheduled.1.nextExecution', null),
         );
 });
+
+test('exposes lastStatus and lastMessage on scheduled tasks when the latest run failed', function () {
+    TaskRun::factory()->create([
+        'task' => ScheduledTask::CheckHealth,
+        'status' => 'failed',
+        'message' => 'Connection timed out',
+    ]);
+
+    $this->get(route('system.tasks'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('scheduled', fn ($tasks): bool => collect($tasks)->contains(
+                fn (array $task): bool => $task['key'] === ScheduledTask::CheckHealth->value
+                    && $task['lastStatus'] === 'failed'
+                    && $task['lastMessage'] === 'Connection timed out',
+            )),
+        );
+});

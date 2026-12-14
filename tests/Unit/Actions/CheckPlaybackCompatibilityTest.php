@@ -28,7 +28,7 @@ test('explains what is wrong with the container', function (MediaInfo $info, arr
 
     expect($report->reasonsFor(ProblemArea::Container)->all())->toBe($reasons);
 })->with([
-    'matroska' => [fn () => mediaInfoFixture('generated/untagged-colour'), ['The container is Matroska; it needs to be MP4.']],
+    'matroska' => [fn () => mediaInfoFixture('generated/untagged-colour'), ['The container is MKV; it needs to be MP4.']],
     'quicktime' => [fn () => mediaInfoFixture('synthetic/phone-portrait'), ['The container is QuickTime MOV; it needs to be MP4.']],
     'index at the end' => [fn () => mediaInfoFixture('generated/compliant')->withFaststart(false), ["The MP4's index sits at the end of the file, so players have to fetch the end before they can start."]],
 ]);
@@ -39,7 +39,7 @@ test('explains what is wrong with the video', function (MediaInfo $info, array $
     expect($report->reasonsFor(ProblemArea::Video)->all())->toBe($reasons);
 })->with([
     '4K HDR10 HEVC' => [fn () => mediaInfoFixture('generated/hdr10'), [
-        'The video is HEVC; it needs to be H.264.',
+        'The video is H.265 (HEVC); it needs to be H.264.',
         'The resolution 3840×2160 is above 1920×1080.',
         'The video is 10-bit; it needs to be 8-bit.',
         'The video is HDR10; it needs to be tonemapped to SDR.',
@@ -53,6 +53,9 @@ test('explains what is wrong with the video', function (MediaInfo $info, array $
     'H.264 High 10' => [fn () => mediaInfoWithStreams([compliantVideo(['profile' => 'High 10', 'pix_fmt' => 'yuv420p10le'])]), [
         "H.264 profile High 10 isn't supported everywhere; it needs to be High, Main or Baseline.",
         'The video is 10-bit; it needs to be 8-bit.',
+    ]],
+    'missing H.264 profile' => [fn () => mediaInfoWithStreams([compliantVideo(['profile' => null])]), [
+        'Unknown H.264 profile; it needs to be High, Main or Baseline.',
     ]],
     '4:2:2 chroma' => [fn () => mediaInfoWithStreams([compliantVideo(['pix_fmt' => 'yuv422p'])]), ['The chroma subsampling is 4:2:2; it needs to be 4:2:0.']],
     'wide colour gamut' => [fn () => mediaInfoWithStreams([compliantVideo(['color_primaries' => 'bt2020'])]), ['The colours are BT.2020 (wide colour gamut); they need to be BT.709.']],
@@ -80,25 +83,32 @@ test('explains what is wrong with the audio', function (MediaInfo $info, array $
     expect($report->reasonsFor(ProblemArea::Audio)->all())->toBe($reasons);
 })->with([
     'only surround' => [fn () => mediaInfoFixture('library/hevc-10bit-eac3-and-ac3-stereo'), [
-        'There is no AAC stereo track in English; one will be made from #1 (eac3 6 ch).',
+        'There is no AAC stereo track in English; one will be made from #1 (E-AC-3 5.1).',
     ]],
     'DTS surround' => [fn () => mediaInfoFixture('library/h264-dts'), [
-        'There is no AAC stereo track in English; one will be made from #1 (dts 6 ch).',
-        'Audio #1 (dts 6 ch) is DTS; it will be converted.',
+        'There is no AAC stereo track in English; one will be made from #1 (DTS 5.1).',
+        "Audio #1 (DTS 5.1) isn't supported everywhere; it will be converted.",
+    ]],
+    'PCM surround' => [fn () => mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('pcm_s24le', 6, disposition: ['default' => 1]),
+    ]), [
+        'There is no AAC stereo track in English; one will be made from #1 (PCM 5.1).',
+        "Audio #1 (PCM 5.1) isn't supported everywhere; it will be converted.",
     ]],
     'AAC stereo commentary does not count' => [fn () => mediaInfoFixture('generated/commentary'), [
-        'There is no AAC stereo track in English; one will be made from #1 (ac3 6 ch).',
+        'There is no AAC stereo track in English; one will be made from #1 (AC-3 5.1).',
     ]],
     'one track missing per language' => [fn () => mediaInfoFixture('library/h264-near-square-sar-ac3-stereo'), [
-        'There is no AAC stereo track in French; audio #1 (ac3 2 ch) will be converted to AAC.',
-        'There is no AAC stereo track in English; audio #2 (ac3 2 ch) will be converted to AAC.',
+        'There is no AAC stereo track in French; audio #1 (AC-3 Stereo) will be converted to AAC.',
+        'There is no AAC stereo track in English; audio #2 (AC-3 Stereo) will be converted to AAC.',
     ]],
     'AAC stereo present but not the default' => [fn () => mediaInfoWithStreams([
         compliantVideo(),
         audioTrack('eac3', 6, disposition: ['default' => 1]),
         audioTrack('aac', 2),
     ]), [
-        "The default audio track #1 (eac3 6 ch) isn't AAC stereo; the AAC stereo track needs to be the default, because players start with it.",
+        "The default audio track #1 (E-AC-3 5.1) isn't AAC stereo; the AAC stereo track needs to be the default, because players start with it.",
     ]],
     'AAC stereo default with an EAC3 surround track kept' => [fn () => mediaInfoWithStreams([
         compliantVideo(),
@@ -109,33 +119,33 @@ test('explains what is wrong with the audio', function (MediaInfo $info, array $
         compliantVideo(),
         [...audioTrack('aac', 2), 'profile' => 'HE-AAC'],
     ]), [
-        'There is no AAC stereo track in English; audio #1 (HE-AAC 2 ch) will be converted to AAC.',
+        'There is no AAC stereo track in English; audio #1 (HE-AAC Stereo) will be converted to AAC.',
     ]],
     'prefers the track with the most channels when none is the default' => [fn () => mediaInfoWithStreams([
         compliantVideo(),
         audioTrack('ac3', 2),
         audioTrack('eac3', 6),
     ]), [
-        'There is no AAC stereo track in English; one will be made from #2 (eac3 6 ch).',
+        'There is no AAC stereo track in English; one will be made from #2 (E-AC-3 5.1).',
     ]],
     'groups tracks without a language together' => [fn () => mediaInfoWithStreams([
         compliantVideo(),
         audioTrack('ac3', 2, ['language' => 'und']),
     ]), [
-        'There is no AAC stereo track in tracks without a language; audio #1 (ac3 2 ch) will be converted to AAC.',
+        'There is no AAC stereo track for untagged audio; audio #1 (AC-3 Stereo) will be converted to AAC.',
     ]],
     'falls back to the best track when every track looks like commentary' => [fn () => mediaInfoWithStreams([
         compliantVideo(),
         audioTrack('ac3', 2, ['title' => 'Commentary'], ['comment' => 1]),
         audioTrack('ac3', 6, ['title' => 'Director commentary']),
     ]), [
-        'There is no AAC stereo track in English; one will be made from #2 (ac3 6 ch).',
+        'There is no AAC stereo track in English; one will be made from #2 (AC-3 5.1).',
     ]],
     'names bibliographic ISO 639-2 language codes in English' => [fn () => mediaInfoWithStreams([
         compliantVideo(),
         audioTrack('ac3', 2, ['language' => 'dut']),
     ]), [
-        'There is no AAC stereo track in Dutch; audio #1 (ac3 2 ch) will be converted to AAC.',
+        'There is no AAC stereo track in Dutch; audio #1 (AC-3 Stereo) will be converted to AAC.',
     ]],
     'no audio at all' => [fn () => mediaInfoWithStreams([compliantVideo()]), []],
 ]);

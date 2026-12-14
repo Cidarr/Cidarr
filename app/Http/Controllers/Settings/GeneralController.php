@@ -100,6 +100,7 @@ class GeneralController extends Controller
                 'proxy_port',
                 'proxy_username',
                 'proxy_password',
+                'clear_proxy_password',
                 'proxy_bypass_filter',
                 'proxy_bypass_local_addresses',
             ])) {
@@ -107,9 +108,11 @@ class GeneralController extends Controller
                 $username = $request->has('proxy_username')
                     ? trim($request->string('proxy_username')->toString())
                     : $currentProxy->username;
-                $password = $request->filled('proxy_password')
-                    ? $request->string('proxy_password')->toString()
-                    : ($username === '' ? '' : $currentProxy->password);
+                $password = match (true) {
+                    $request->filled('proxy_password') => $request->string('proxy_password')->toString(),
+                    $request->boolean('clear_proxy_password') || $username === '' => '',
+                    default => $currentProxy->password,
+                };
 
                 new ProxySettings(
                     enabled: $request->has('proxy_enabled')

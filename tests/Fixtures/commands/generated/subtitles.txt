@@ -1,7 +1,7 @@
-# Copy video #0 (h264 1280×720) as it is.
-# Copy audio #1 (aac 1 ch) as the AAC stereo track in Japanese, the default track.
-# Keep subtitle #2 (subrip) as MP4 text.
-# Keep subtitle #3 (subrip) as MP4 text.
+# Copy video #0 (H.264 1280×720) as it is.
+# Copy audio #1 (AAC Mono) as the default AAC stereo track in Japanese.
+# Keep subtitle #2 (SRT) as MP4 text.
+# Keep subtitle #3 (SRT) as MP4 text.
 -hide_banner
 -nostdin
 -i

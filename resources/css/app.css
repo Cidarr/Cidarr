@@ -6,6 +6,8 @@
 
 @import '@fontsource/roboto/300.css';
 @import '@fontsource/roboto/400.css';
+@import '@fontsource/roboto/500.css';
+@import '@fontsource/roboto/700.css';
 @import '@fontsource/ubuntu-mono/400.css';
 
 @source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
@@ -46,6 +48,7 @@
 
     --color-destructive: var(--destructive);
     --color-destructive-foreground: var(--destructive-foreground);
+    --color-destructive-surface: var(--destructive-surface);
 
     --color-border: var(--border);
     --color-input: var(--input);
@@ -92,16 +95,17 @@
     --card-foreground: #586069;
     --popover: #fff;
     --popover-foreground: #586069;
-    --primary: #5d9cec;
+    --primary: #2d74d6;
     --primary-foreground: #fff;
     --secondary: #fff;
     --secondary-foreground: #586069;
     --muted: #eee;
-    --muted-foreground: #848d97;
+    --muted-foreground: #5f6872;
     --accent: #f5f5f5;
     --accent-foreground: #586069;
-    --destructive: #f05050;
+    --destructive: #dc2626;
     --destructive-foreground: #fff;
+    --destructive-surface: #dc2626;
     --border: #e5e5e5;
     --input: #dde6e9;
     --ring: #66afe9;
@@ -109,7 +113,7 @@
     --header: #464b51;
     --header-foreground: #fff;
     --toolbar: #707070;
-    --toolbar-foreground: #e1e2e3;
+    --toolbar-foreground: #f5f6f7;
     --sidebar: #595959;
     --sidebar-foreground: #e1e2e3;
     --sidebar-primary: var(--brand);
@@ -119,22 +123,22 @@
     --sidebar-border: #4f4f4f;
     --sidebar-ring: #66afe9;
 
-    --link: #5d9cec;
-    --link-hover: #1b72e2;
+    --link: #2d74d6;
+    --link-hover: #1e54a3;
     --success: #16a34a;
-    --warning: #ffa500;
-    --danger: #f05050;
-    --info: #5d9cec;
+    --warning: #b45309;
+    --danger: #dc2626;
+    --info: #2d74d6;
     --disabled: #999;
 
     --input-background: #fff;
     --input-shadow: rgba(0, 0, 0, 0.075);
     --input-focus-glow: rgba(102, 175, 233, 0.6);
-    --danger-glow: rgba(240, 80, 80, 0.6);
-    --warning-glow: rgba(255, 165, 0, 0.6);
-    --primary-border: #5899eb;
-    --primary-hover: #4b91ea;
-    --primary-hover-border: #3483e7;
+    --danger-glow: rgba(220, 38, 38, 0.45);
+    --warning-glow: rgba(180, 83, 9, 0.45);
+    --primary-border: #2667c2;
+    --primary-hover: #2463bc;
+    --primary-hover-border: #1e54a3;
     --panel: #fff;
     --panel-header: #464b51;
 }
@@ -152,23 +156,35 @@
     --secondary: #333;
     --secondary-foreground: #ccc;
     --muted: #222;
-    --muted-foreground: #909293;
+    --muted-foreground: #a3a6a9;
     --accent: #444;
     --accent-foreground: #ccc;
-    --destructive: #f05050;
+    --destructive: #f87171;
     --destructive-foreground: #fff;
-    --border: #858585;
-    --input: #dde6e9;
+    --destructive-surface: #dc2626;
+    --border: #4a4a4a;
+    --input: #555555;
     --ring: #66afe9;
 
     --header: #2a2a2a;
     --toolbar: #262626;
+    --toolbar-foreground: #e1e2e3;
     --sidebar: #2a2a2a;
     --sidebar-border: #333;
 
+    --link: #6ea8f0;
+    --link-hover: #93c0f7;
     --success: #22c55e;
+    --warning: #ffa500;
+    --danger: #f87171;
+    --info: #6ea8f0;
 
     --input-background: #333;
+    --danger-glow: rgba(248, 113, 113, 0.55);
+    --warning-glow: rgba(255, 165, 0, 0.6);
+    --primary-border: #5899eb;
+    --primary-hover: #4b91ea;
+    --primary-hover-border: #3483e7;
     --panel: #111;
     --panel-header: #494949;
 }
@@ -176,6 +192,24 @@
 @layer base {
     * {
         @apply border-border outline-ring/50;
+    }
+
+    :where(
+        a[href],
+        button,
+        input,
+        select,
+        textarea,
+        summary,
+        [tabindex]:not([tabindex='-1'])
+    ):focus-visible {
+        outline: 2px solid var(--ring);
+        outline-offset: 2px;
+    }
+
+    input[type='search']::-webkit-search-cancel-button {
+        -webkit-appearance: none;
+        appearance: none;
     }
 
     a[href],
@@ -223,7 +257,7 @@
 @utility check-field {
     width: 16px;
     height: 16px;
-    border: 1px solid var(--border);
+    border: 1px solid var(--input);
     border-radius: 3px;
     background-color: var(--input-background);
     color: #fff;

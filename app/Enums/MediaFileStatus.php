@@ -14,8 +14,8 @@ enum MediaFileStatus: string
     {
         return match ($this) {
             self::Pending => 'Pending',
-            self::DirectPlay => 'Direct play',
-            self::NeedsWork => 'Needs work',
+            self::DirectPlay => 'Direct Play',
+            self::NeedsWork => 'Needs Work',
             self::Missing => 'Missing',
             self::Error => 'Error',
         };

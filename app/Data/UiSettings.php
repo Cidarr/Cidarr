@@ -43,6 +43,12 @@ final readonly class UiSettings
         'HH:mm' => '17:00 / 17:30',
     ];
 
+    /** @var array<string, string> */
+    public const array TIME_FORMAT_HINTS = [
+        'h(:mm)a' => '12-hour',
+        'HH:mm' => '24-hour',
+    ];
+
     public function __construct(
         public string $shortDateFormat,
         public string $longDateFormat,
@@ -91,7 +97,7 @@ final readonly class UiSettings
     }
 
     /**
-     * @return array<int, array{value: string, label: string}>
+     * @return array<int, array{value: string, label: string, hint: string}>
      */
     public static function shortDateFormatOptions(): array
     {
@@ -99,7 +105,7 @@ final readonly class UiSettings
     }
 
     /**
-     * @return array<int, array{value: string, label: string}>
+     * @return array<int, array{value: string, label: string, hint: string}>
      */
     public static function longDateFormatOptions(): array
     {
@@ -107,11 +113,11 @@ final readonly class UiSettings
     }
 
     /**
-     * @return array<int, array{value: string, label: string}>
+     * @return array<int, array{value: string, label: string, hint: string}>
      */
     public static function timeFormatOptions(): array
     {
-        return self::formatOptions(self::TIME_FORMATS);
+        return self::formatOptions(self::TIME_FORMATS, self::TIME_FORMAT_HINTS);
     }
 
     /**
@@ -129,14 +135,16 @@ final readonly class UiSettings
 
     /**
      * @param  array<string, string>  $formats
-     * @return array<int, array{value: string, label: string}>
+     * @param  array<string, string>  $hints
+     * @return array<int, array{value: string, label: string, hint: string}>
      */
-    private static function formatOptions(array $formats): array
+    private static function formatOptions(array $formats, array $hints = []): array
     {
         return collect($formats)
             ->map(fn (string $label, string $value): array => [
                 'value' => $value,
                 'label' => $label,
+                'hint' => $hints[$value] ?? $value,
             ])
             ->values()
             ->all();

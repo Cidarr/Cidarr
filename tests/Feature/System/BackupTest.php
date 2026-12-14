@@ -4,7 +4,9 @@ use App\Actions\CreateBackup;
 use App\Actions\RestoreBackup;
 use App\Data\BackupSettings;
 use App\Enums\BackupType;
+use App\Enums\ConversionStatus;
 use App\Enums\ScheduledTask;
+use App\Models\Conversion;
 use App\Models\TaskRun;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -203,4 +205,16 @@ test('restores a live WAL sqlite database in-place while another connection rema
 
     $openPdo->exec("INSERT INTO sample (val) VALUES ('post-restore-write')");
     expect((int) $openPdo->query('SELECT COUNT(*) FROM sample')->fetchColumn())->toBe(2);
+});
+
+test('passes activeQueueCount to the backup page so restore warnings reflect active conversions', function () {
+    Conversion::factory()->converting()->create();
+    Conversion::factory()->create(['status' => ConversionStatus::Queued]);
+    Conversion::factory()->create(['status' => ConversionStatus::Done]);
+
+    $this->get(route('system.backup'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('system/Backup')
+            ->where('activeQueueCount', 2),
+        );
 });

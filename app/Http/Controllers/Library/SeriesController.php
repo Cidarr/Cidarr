@@ -33,6 +33,8 @@ class SeriesController extends Controller
 
     private const int MAX_PAGE_SIZE = 250;
 
+    private const string PAGE_SIZE_COOKIE = 'cidarr_page_size_series';
+
     private const array FILTERS = [
         'all',
         'managed',
@@ -49,7 +51,7 @@ class SeriesController extends Controller
 
     public function index(Request $request): Response
     {
-        $search = trim($request->string('search')->toString());
+        $search = Str::trim($request->string('search')->toString());
         $filter = $request->string('filter')->toString();
 
         if (! in_array($filter, self::FILTERS, true)) {
@@ -84,13 +86,18 @@ class SeriesController extends Controller
             ->with('arrConnection');
 
         if ($search !== '') {
-            $query->where('series.title', 'like', "%{$search}%");
+            $escaped = Str::replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], Str::lower($search));
+            $query->whereRaw("LOWER(series.title) LIKE ? ESCAPE '\\'", ["%{$escaped}%"]);
         }
 
         $this->applyFilter($query, $filter);
         $this->applySort($query, $sort, $direction);
 
-        $paginator = $query->paginate($pageSize)->withQueryString();
+        $paginator = (clone $query)->paginate($pageSize)->withQueryString();
+
+        if ($paginator->isEmpty() && $paginator->total() > 0 && $paginator->currentPage() > $paginator->lastPage()) {
+            $paginator = (clone $query)->paginate($pageSize, ['*'], 'page', $paginator->lastPage())->withQueryString();
+        }
 
         $seriesIds = $paginator->getCollection()->pluck('id');
 
@@ -98,10 +105,15 @@ class SeriesController extends Controller
         $activeConversionCounts = $seriesIds->isNotEmpty()
             ? DB::table('conversions')
                 ->join('episodes', 'episodes.media_file_id', '=', 'conversions.media_file_id')
+                ->join('series', 'series.id', '=', 'episodes.series_id')
+                ->join('media_files', 'media_files.id', '=', 'conversions.media_file_id')
                 ->whereIn('episodes.series_id', $seriesIds)
+                ->where('series.managed', true)
+                ->where('episodes.managed', true)
+                ->where('media_files.status', MediaFileStatus::NeedsWork->value)
                 ->whereIn('conversions.status', collect(ConversionStatus::active())->map(fn (ConversionStatus $status): string => $status->value)->all())
                 ->groupBy('episodes.series_id')
-                ->selectRaw('episodes.series_id, COUNT(DISTINCT conversions.id) as active_count')
+                ->selectRaw('episodes.series_id, COUNT(DISTINCT conversions.media_file_id) as active_count')
                 ->pluck('active_count', 'series_id')
                 ->map(fn (mixed $count): int => (int) $count)
             : collect();
@@ -166,12 +178,14 @@ class SeriesController extends Controller
             ->unique('id')
             ->values();
 
-        $managedFiles = $episodes
-            ->filter(fn (Episode $episode): bool => $episode->managed && $episode->mediaFile !== null)
-            ->pluck('mediaFile')
-            ->filter(fn (?MediaFile $file): bool => $file !== null)
-            ->unique('id')
-            ->values();
+        $managedFiles = $series->managed
+            ? $episodes
+                ->filter(fn (Episode $episode): bool => $episode->managed && $episode->mediaFile !== null)
+                ->pluck('mediaFile')
+                ->filter(fn (?MediaFile $file): bool => $file !== null)
+                ->unique('id')
+                ->values()
+            : collect();
 
         $seasons = $episodes
             ->groupBy('season_number')
@@ -186,19 +200,21 @@ class SeriesController extends Controller
 
                 return $b <=> $a;
             })
-            ->map(function (Collection $seasonEpisodes, int $seasonNumber) use ($activeConversions): array {
+            ->map(function (Collection $seasonEpisodes, int $seasonNumber) use ($activeConversions, $series): array {
                 $seasonFiles = $seasonEpisodes
                     ->pluck('mediaFile')
                     ->filter(fn (?MediaFile $file): bool => $file !== null)
                     ->unique('id')
                     ->values();
 
-                $seasonManagedFiles = $seasonEpisodes
-                    ->filter(fn (Episode $episode): bool => $episode->managed && $episode->mediaFile !== null)
-                    ->pluck('mediaFile')
-                    ->filter(fn (?MediaFile $file): bool => $file !== null)
-                    ->unique('id')
-                    ->values();
+                $seasonManagedFiles = $series->managed
+                    ? $seasonEpisodes
+                        ->filter(fn (Episode $episode): bool => $episode->managed && $episode->mediaFile !== null)
+                        ->pluck('mediaFile')
+                        ->filter(fn (?MediaFile $file): bool => $file !== null)
+                        ->unique('id')
+                        ->values()
+                    : collect();
 
                 $directPlayCount = $seasonManagedFiles
                     ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::DirectPlay)
@@ -208,6 +224,12 @@ class SeriesController extends Controller
                     ->count();
                 $needsWorkCount = $seasonManagedFiles
                     ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::NeedsWork && ! $activeConversions->has($file->id))
+                    ->count();
+                $pendingCount = $seasonManagedFiles
+                    ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::Pending && ! $activeConversions->has($file->id))
+                    ->count();
+                $issueCount = $seasonManagedFiles
+                    ->filter(fn (MediaFile $file): bool => in_array($file->status, [MediaFileStatus::Missing, MediaFileStatus::Error], true))
                     ->count();
 
                 return [
@@ -220,6 +242,8 @@ class SeriesController extends Controller
                     'directPlayCount' => $directPlayCount,
                     'activeConversionCount' => $activeConversionCount,
                     'needsWorkCount' => $needsWorkCount,
+                    'pendingCount' => $pendingCount,
+                    'issueCount' => $issueCount,
                     'size' => (int) $seasonFiles->sum('size'),
                     'episodes' => $seasonEpisodes
                         ->map(fn (Episode $episode): array => $this->serializeEpisode($episode, $activeConversions))
@@ -257,6 +281,12 @@ class SeriesController extends Controller
                     ->count(),
                 'needsWorkCount' => $managedFiles
                     ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::NeedsWork && ! $activeConversions->has($file->id))
+                    ->count(),
+                'pendingCount' => $managedFiles
+                    ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::Pending && ! $activeConversions->has($file->id))
+                    ->count(),
+                'issueCount' => $managedFiles
+                    ->filter(fn (MediaFile $file): bool => in_array($file->status, [MediaFileStatus::Missing, MediaFileStatus::Error], true))
                     ->count(),
                 'size' => (int) $uniqueFiles->sum('size'),
             ],
@@ -297,6 +327,40 @@ class SeriesController extends Controller
                 ->all()
             : [];
 
+        $seasonScope = $episode->season_number === 0
+            ? fn (Builder $query): Builder => $query->where('season_number', 0)
+            : fn (Builder $query): Builder => $query->where('season_number', '>', 0);
+
+        $previousEpisode = $series->episodes()
+            ->tap($seasonScope)
+            ->where(function (Builder $query) use ($episode): void {
+                $query
+                    ->where('season_number', '<', $episode->season_number)
+                    ->orWhere(function (Builder $sameSeason) use ($episode): void {
+                        $sameSeason
+                            ->where('season_number', $episode->season_number)
+                            ->where('episode_number', '<', $episode->episode_number);
+                    });
+            })
+            ->orderByDesc('season_number')
+            ->orderByDesc('episode_number')
+            ->first(['id', 'season_number', 'episode_number', 'title']);
+
+        $nextEpisode = $series->episodes()
+            ->tap($seasonScope)
+            ->where(function (Builder $query) use ($episode): void {
+                $query
+                    ->where('season_number', '>', $episode->season_number)
+                    ->orWhere(function (Builder $sameSeason) use ($episode): void {
+                        $sameSeason
+                            ->where('season_number', $episode->season_number)
+                            ->where('episode_number', '>', $episode->episode_number);
+                    });
+            })
+            ->orderBy('season_number')
+            ->orderBy('episode_number')
+            ->first(['id', 'season_number', 'episode_number', 'title']);
+
         return Inertia::render('series/EpisodeShow', [
             'series' => [
                 'id' => $series->id,
@@ -317,6 +381,22 @@ class SeriesController extends Controller
                 'managed' => $episode->managed,
                 'file' => $file !== null ? $this->serializeFileDetail($file, $activeConversion) : null,
             ],
+            'previousEpisode' => $previousEpisode !== null
+                ? [
+                    'id' => $previousEpisode->id,
+                    'seasonNumber' => $previousEpisode->season_number,
+                    'episodeNumber' => $previousEpisode->episode_number,
+                    'title' => $previousEpisode->title,
+                ]
+                : null,
+            'nextEpisode' => $nextEpisode !== null
+                ? [
+                    'id' => $nextEpisode->id,
+                    'seasonNumber' => $nextEpisode->season_number,
+                    'episodeNumber' => $nextEpisode->episode_number,
+                    'title' => $nextEpisode->title,
+                ]
+                : null,
             'history' => $history,
         ]);
     }
@@ -375,6 +455,12 @@ class SeriesController extends Controller
 
     public function convert(Request $request, Series $series, QueueConversion $queueConversion): RedirectResponse
     {
+        if (! $series->managed) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(':title is unmanaged; manage it first to bulk-convert episodes.', ['title' => $series->title])]);
+
+            return back();
+        }
+
         $series->loadMissing('arrConnection');
 
         $episodesQuery = $series->episodes()
@@ -565,6 +651,7 @@ class SeriesController extends Controller
         $episodes = Episode::query()
             ->whereIn('series_id', $ids->all())
             ->where('managed', true)
+            ->whereHas('series', fn (Builder $series): Builder => $series->where('managed', true))
             ->whereNotNull('media_file_id')
             ->with(['mediaFile', 'series.arrConnection'])
             ->get();
@@ -620,13 +707,14 @@ class SeriesController extends Controller
     private function seriesFileStatsQuery(): QueryBuilder
     {
         $distinctFiles = DB::table('episodes')
+            ->join('series as s', 's.id', '=', 'episodes.series_id')
             ->select([
-                'series_id',
-                'media_file_id',
-                DB::raw('MAX(CASE WHEN managed = 1 THEN 1 ELSE 0 END) as is_managed'),
+                'episodes.series_id',
+                'episodes.media_file_id',
+                DB::raw('MAX(CASE WHEN s.managed = 1 AND episodes.managed = 1 THEN 1 ELSE 0 END) as is_managed'),
             ])
-            ->whereNotNull('media_file_id')
-            ->groupBy('series_id', 'media_file_id');
+            ->whereNotNull('episodes.media_file_id')
+            ->groupBy('episodes.series_id', 'episodes.media_file_id');
 
         return DB::query()
             ->fromSub($distinctFiles, 'sf')
@@ -697,7 +785,7 @@ class SeriesController extends Controller
     }
 
     /**
-     * @return array{total: int, directPlay: int, needsWork: int, unmanaged: int, managed: int, totalFiles: int, totalSize: int}
+     * @return array{total: int, directPlay: int, needsWork: int, unmanaged: int, managed: int, converting: int, issues: int, totalFiles: int, totalSize: int}
      */
     private function summary(): array
     {
@@ -708,9 +796,16 @@ class SeriesController extends Controller
             ->selectRaw('SUM(CASE WHEN series.managed = 0 THEN 1 ELSE 0 END) as unmanaged_count')
             ->selectRaw('SUM(CASE WHEN series.managed = 1 AND COALESCE(stats.needs_work_count, 0) > 0 THEN 1 ELSE 0 END) as needs_work_count')
             ->selectRaw('SUM(CASE WHEN series.managed = 1 AND COALESCE(stats.direct_play_count, 0) > 0 AND COALESCE(stats.needs_work_count, 0) = 0 AND COALESCE(stats.pending_count, 0) = 0 AND COALESCE(stats.missing_count, 0) = 0 AND COALESCE(stats.error_count, 0) = 0 THEN 1 ELSE 0 END) as direct_play_count')
+            ->selectRaw('SUM(CASE WHEN series.managed = 1 AND (COALESCE(stats.missing_count, 0) > 0 OR COALESCE(stats.error_count, 0) > 0) THEN 1 ELSE 0 END) as issues_count')
             ->selectRaw('COALESCE(SUM(stats.file_count), 0) as total_files')
             ->selectRaw('COALESCE(SUM(stats.total_size), 0) as total_size')
             ->first();
+
+        $convertingCount = DB::table('conversions')
+            ->join('episodes', 'episodes.media_file_id', '=', 'conversions.media_file_id')
+            ->whereIn('conversions.status', collect(ConversionStatus::active())->map(fn (ConversionStatus $status): string => $status->value)->all())
+            ->distinct('episodes.series_id')
+            ->count('episodes.series_id');
 
         return [
             'total' => (int) ($row?->getAttribute('total') ?? 0),
@@ -718,6 +813,8 @@ class SeriesController extends Controller
             'needsWork' => (int) ($row?->getAttribute('needs_work_count') ?? 0),
             'unmanaged' => (int) ($row?->getAttribute('unmanaged_count') ?? 0),
             'managed' => (int) ($row?->getAttribute('managed_count') ?? 0),
+            'converting' => $convertingCount,
+            'issues' => (int) ($row?->getAttribute('issues_count') ?? 0),
             'totalFiles' => (int) ($row?->getAttribute('total_files') ?? 0),
             'totalSize' => (int) ($row?->getAttribute('total_size') ?? 0),
         ];
@@ -782,10 +879,30 @@ class SeriesController extends Controller
             'failedCheckCount' => $failedChecks->count(),
             'failedReasons' => $failedChecks->pluck('detail')->filter()->values()->all(),
             'videoSummary' => is_array($video)
-                ? trim(Str::upper((string) ($video['codec'] ?? '')).' '.($video['height'] ?? '').'p')
+                ? collect([
+                    filled($video['codec'] ?? null) ? Str::upper((string) $video['codec']) : null,
+                    is_numeric($video['height'] ?? null) && (int) $video['height'] > 0 ? ((int) $video['height']).'p' : null,
+                ])->filter()->implode(' ') ?: null
                 : null,
             'audioSummary' => is_array($audio)
-                ? trim(Str::upper((string) ($audio['codec'] ?? '')).' '.($audio['channels'] ?? '').'ch')
+                ? collect([
+                    filled($audio['codec'] ?? null) ? Str::upper((string) $audio['codec']) : null,
+                    is_numeric($audio['channels'] ?? null) && (int) $audio['channels'] > 0 ? ((int) $audio['channels']).'ch' : null,
+                ])->filter()->implode(' ') ?: null
+                : null,
+            'video' => is_array($video)
+                ? [
+                    'codec' => filled($video['codec'] ?? null) ? (string) $video['codec'] : null,
+                    'width' => is_numeric($video['width'] ?? null) ? (int) $video['width'] : null,
+                    'height' => is_numeric($video['height'] ?? null) ? (int) $video['height'] : null,
+                ]
+                : null,
+            'audio' => is_array($audio)
+                ? [
+                    'codec' => filled($audio['codec'] ?? null) ? (string) $audio['codec'] : null,
+                    'channels' => is_numeric($audio['channels'] ?? null) ? (int) $audio['channels'] : null,
+                    'channelLayout' => filled($audio['channelLayout'] ?? null) ? (string) $audio['channelLayout'] : null,
+                ]
                 : null,
         ];
     }
@@ -829,8 +946,16 @@ class SeriesController extends Controller
 
     private function resolvePageSize(Request $request): int
     {
-        $requested = $request->integer('perPage', self::DEFAULT_PAGE_SIZE);
+        $raw = $request->query('perPage');
 
-        return max(self::MIN_PAGE_SIZE, min(self::MAX_PAGE_SIZE, $requested));
+        if ($raw === null || $raw === '') {
+            $raw = $request->cookie(self::PAGE_SIZE_COOKIE);
+        }
+
+        if (! is_numeric($raw)) {
+            return self::DEFAULT_PAGE_SIZE;
+        }
+
+        return max(self::MIN_PAGE_SIZE, min(self::MAX_PAGE_SIZE, (int) $raw));
     }
 }

@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1920×1080 at CRF 22, peaks at most 6,000 kb/s: reduce to 30 fps.
+# Encode video #0 to H.264 1920×1080 (high quality, up to 6 Mb/s): reduce to 30 fps.
 -hide_banner
 -nostdin
 -i

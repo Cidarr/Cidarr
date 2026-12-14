@@ -42,6 +42,12 @@ class HandleInertiaRequests extends Middleware
      */
     public function share(Request $request): array
     {
+        /** @var ?MediaManagementSettings $mediaManagement */
+        $mediaManagement = null;
+        $mediaManagementSettings = static function () use (&$mediaManagement): MediaManagementSettings {
+            return $mediaManagement ??= MediaManagementSettings::current();
+        };
+
         return [
             ...parent::share($request),
             'instanceName' => fn (): string => HostSettings::current()->instanceName,
@@ -52,9 +58,10 @@ class HandleInertiaRequests extends Middleware
                 ? Conversion::query()->whereIn('status', ConversionStatus::active())->count()
                 : 0,
             'needsWorkCount' => fn (): int => $request->user() !== null
-                ? MediaFile::managedNeedsWorkQuery()->count()
+                ? MediaFile::managedQueueableNeedsWorkQuery()->count()
                 : 0,
-            'requireApproval' => fn (): bool => $request->user() !== null && MediaManagementSettings::current()->requireApproval,
+            'requireApproval' => fn (): bool => $request->user() !== null && $mediaManagementSettings()->requireApproval,
+            'recycleBinEnabled' => fn (): bool => $request->user() !== null && $mediaManagementSettings()->recycleBin,
             'systemHealth' => fn (): ?array => $request->user() !== null
                 ? $this->healthSummary()
                 : null,

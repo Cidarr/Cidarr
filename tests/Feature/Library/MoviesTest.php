@@ -267,3 +267,132 @@ test('mass edits selected movies: manage, unmanage, convert needs work, and re-a
 
     Queue::assertPushed(AnalyseLibraryFileJob::class, 2);
 });
+
+test('direct_play filter and bulk convert require movies to be managed', function () {
+    Storage::fake();
+    Storage::put('movies/UnmanagedNeedsWork.mkv', 'video');
+
+    $radarr = ArrConnection::factory()->create();
+
+    $managedDirectFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id]);
+    $unmanagedDirectFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id]);
+    $unmanagedNeedsWorkFile = MediaFile::factory()->needsWork()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_path' => Storage::path('movies/UnmanagedNeedsWork.mkv'),
+        'path' => Storage::path('movies/UnmanagedNeedsWork.mkv'),
+    ]);
+
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $managedDirectFile->id,
+        'title' => 'Managed Direct',
+        'managed' => true,
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $unmanagedDirectFile->id,
+        'title' => 'Unmanaged Direct',
+        'managed' => false,
+    ]);
+    $unmanagedNeedsWork = Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $unmanagedNeedsWorkFile->id,
+        'title' => 'Unmanaged Needs Work',
+        'managed' => false,
+    ]);
+
+    $this->get(route('movies.index', ['filter' => 'direct_play']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('movies.data', 1)
+            ->where('movies.data.0.title', 'Managed Direct'),
+        );
+
+    $this->post(route('movies.bulk'), [
+        'ids' => [$unmanagedNeedsWork->id],
+        'action' => 'convert',
+    ])->assertRedirect();
+
+    expect(Conversion::query()->count())->toBe(0);
+});
+
+test('reads page size from cookie, prefers query param, and clamps out-of-range page', function () {
+    $radarr = ArrConnection::factory()->create();
+
+    Movie::factory()->count(8)->create([
+        'arr_connection_id' => $radarr->id,
+        'managed' => true,
+    ]);
+
+    $this->withUnencryptedCookie('cidarr_page_size_movies', '5')
+        ->get(route('movies.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 5)
+            ->where('movies.currentPage', 1)
+            ->where('movies.lastPage', 2)
+            ->has('movies.data', 5),
+        );
+
+    $this->withUnencryptedCookie('cidarr_page_size_movies', '5')
+        ->get(route('movies.index', ['perPage' => 6]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 6)
+            ->has('movies.data', 6),
+        );
+
+    $this->withUnencryptedCookie('cidarr_page_size_movies', '5')
+        ->get(route('movies.index', ['page' => 9]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('movies.currentPage', 2)
+            ->where('movies.lastPage', 2)
+            ->where('movies.total', 8)
+            ->has('movies.data', 3),
+        );
+});
+
+test('escapes wildcard characters in movie search', function () {
+    $radarr = ArrConnection::factory()->create();
+
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'title' => 'My_Movie',
+        'sort_title' => 'my_movie',
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'title' => 'My Movie',
+        'sort_title' => 'my movie',
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'title' => '100% Pure',
+        'sort_title' => '100% pure',
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'title' => '1000 Pure',
+        'sort_title' => '1000 pure',
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'title' => 'Back\\Slash',
+        'sort_title' => 'back\\slash',
+    ]);
+
+    $this->get(route('movies.index', ['search' => 'My_Movie']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('movies.data', 1)
+            ->where('movies.data.0.title', 'My_Movie'),
+        );
+
+    $this->get(route('movies.index', ['search' => '100%']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('movies.data', 1)
+            ->where('movies.data.0.title', '100% Pure'),
+        );
+
+    $this->get(route('movies.index', ['search' => '\\']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('movies.data', 1)
+            ->where('movies.data.0.title', 'Back\\Slash'),
+        );
+});

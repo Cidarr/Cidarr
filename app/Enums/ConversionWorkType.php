@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+use App\Actions\CheckPlaybackCompatibility;
 use App\Models\Conversion;
 use App\Models\MediaFile;
 use Illuminate\Support\Str;
@@ -26,10 +27,10 @@ enum ConversionWorkType: string
     public function description(): string
     {
         return match ($this) {
-            self::Metadata => 'Stream-copies video and audio while fixing headers, H.264 level, faststart, or closed captions.',
-            self::Remux => 'Stream-copies video and audio into an MP4 container without re-encoding.',
-            self::Audio => 'Stream-copies video as-is and converts or adds compatible AAC/AC3 audio.',
-            self::Video => 'Re-encodes the video track to H.264 SDR 8-bit 1080p for universal direct play.',
+            self::Metadata => 'Copies video and audio without re-encoding while fixing MP4 layout, H.264 level, or embedded captions.',
+            self::Remux => 'Copies video and audio into an MP4 container without re-encoding (no quality loss).',
+            self::Audio => 'Copies video untouched and converts or adds compatible AAC or AC-3 audio.',
+            self::Video => 'Re-encodes video to H.264 (8-bit SDR, up to 1080p) for universal Direct Play.',
         };
     }
 
@@ -68,7 +69,11 @@ enum ConversionWorkType: string
             return self::Video;
         }
 
-        if ($stepList->contains(fn (string $step): bool => Str::startsWith($step, ['Convert audio ', 'Make an AAC stereo track ']))) {
+        if ($stepList->contains(fn (string $step): bool => Str::startsWith($step, [
+            'Convert audio ',
+            'Make an AAC stereo track ',
+            'Make a default AAC stereo track ',
+        ]))) {
             return self::Audio;
         }
 
@@ -91,7 +96,11 @@ enum ConversionWorkType: string
         if (
             $failedChecks->isNotEmpty()
             && Str::contains($normalizedContainer, 'mp4')
-            && $failedChecks->every(fn (string $label): bool => in_array($label, ['Faststart', 'H.264 level', 'Closed captions'], true))
+            && $failedChecks->every(fn (string $label): bool => in_array($label, [
+                CheckPlaybackCompatibility::FASTSTART_CHECK,
+                CheckPlaybackCompatibility::H264_LEVEL_CHECK,
+                CheckPlaybackCompatibility::CLOSED_CAPTIONS_CHECK,
+            ], true))
         ) {
             return self::Metadata;
         }

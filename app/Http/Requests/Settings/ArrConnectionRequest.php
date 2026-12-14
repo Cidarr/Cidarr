@@ -32,6 +32,7 @@ class ArrConnectionRequest extends FormRequest
             'api_key' => [Rule::requiredIf(! $connection instanceof ArrConnection), 'nullable', 'string', 'max:100'],
             'enabled' => ['required', 'boolean'],
             'setup_webhook' => ['sometimes', 'boolean'],
+            'update_webhook' => ['sometimes', 'boolean'],
         ];
     }
 

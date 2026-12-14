@@ -6,7 +6,9 @@ use App\Actions\BuildLibraryDryRun;
 use App\Actions\QueueConversion;
 use App\Enums\ConversionStatus;
 use App\Enums\ConversionWorkType;
+use App\Enums\MediaFileStatus;
 use App\Http\Controllers\Controller;
+use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\Episode;
 use App\Models\MediaFile;
@@ -27,6 +29,8 @@ class NeedsWorkController extends Controller
     private const int MIN_PAGE_SIZE = 5;
 
     private const int MAX_PAGE_SIZE = 250;
+
+    private const string PAGE_SIZE_COOKIE = 'cidarr_page_size_wanted';
 
     private const array TYPES = ['all', 'movies', 'series'];
 
@@ -72,9 +76,6 @@ class NeedsWorkController extends Controller
             ])
             ->get();
 
-        $rates = $buildDryRun->measuredRates();
-        $dryRun = $buildDryRun->handle($allFiles, $rates);
-
         $fileIds = $allFiles->pluck('id');
 
         /** @var Collection<int, Conversion> $activeConversions */
@@ -86,41 +87,47 @@ class NeedsWorkController extends Controller
                 ->keyBy('media_file_id')
             : collect();
 
+        $queueableFiles = $allFiles
+            ->reject(fn (MediaFile $file): bool => $activeConversions->has($file->id))
+            ->values();
+
+        $rates = $buildDryRun->measuredRates();
+        $dryRun = $buildDryRun->handle($queueableFiles, $rates);
+
         $rows = $allFiles
             ->map(fn (MediaFile $file): array => $this->serializeRow($file, $activeConversions->get($file->id), $buildDryRun->estimateForFile($file, $rates)))
-            ->filter(function (array $row) use ($type, $work, $search): bool {
-                if ($type === 'movies' && $row['mediaType'] !== 'movie') {
-                    return false;
-                }
+            ->filter(fn (array $row): bool => $this->matchesRowFilters($row, $type, $work, $search));
 
-                if ($type === 'series' && $row['mediaType'] !== 'episode') {
-                    return false;
-                }
+        $filteredQueueableIds = $rows
+            ->filter(fn (array $row): bool => $row['activeConversionStatus'] === null)
+            ->pluck('id')
+            ->all();
 
-                if ($work !== 'all' && $row['workType'] !== $work) {
-                    return false;
-                }
+        $filteredDryRun = $buildDryRun->handle(
+            $queueableFiles->whereIn('id', $filteredQueueableIds)->values(),
+            $rates,
+        );
 
-                if ($search !== '') {
-                    $haystack = Str::lower(implode(' ', array_filter([
-                        (string) $row['title'],
-                        (string) ($row['subtitle'] ?? ''),
-                        (string) $row['fileName'],
-                    ])));
-
-                    if (! Str::contains($haystack, Str::lower($search))) {
-                        return false;
-                    }
-                }
-
-                return true;
-            });
+        $hasArrConnections = ArrConnection::query()->exists();
+        $analysedManagedCount = MediaFile::managedQuery()
+            ->whereIn('media_files.status', [
+                MediaFileStatus::DirectPlay->value,
+                MediaFileStatus::NeedsWork->value,
+            ])
+            ->count();
+        $pendingCount = MediaFile::managedQuery()
+            ->where('media_files.status', MediaFileStatus::Pending->value)
+            ->count();
+        $queuedCount = $activeConversions->count();
 
         $sorted = $this->sortRows($rows, $sort, $direction)->values();
+        $total = $sorted->count();
+        $lastPage = max(1, (int) ceil($total / $pageSize));
+        $page = min($page, $lastPage);
 
         $paginator = new LengthAwarePaginator(
             $sorted->forPage($page, $pageSize)->values(),
-            $sorted->count(),
+            $total,
             $pageSize,
             $page,
             ['path' => $request->url(), 'query' => $request->query()],
@@ -133,7 +140,12 @@ class NeedsWorkController extends Controller
             'sort' => $sort,
             'direction' => $direction,
             'pageSize' => $pageSize,
+            'hasArrConnections' => $hasArrConnections,
+            'analysedManagedCount' => $analysedManagedCount,
+            'pendingCount' => $pendingCount,
+            'queuedCount' => $queuedCount,
             'dryRun' => $dryRun,
+            'filteredDryRun' => $filteredDryRun,
             'items' => [
                 'data' => $paginator->getCollection()->values()->all(),
                 'currentPage' => $paginator->currentPage(),
@@ -150,35 +162,76 @@ class NeedsWorkController extends Controller
     public function convert(Request $request, QueueConversion $queueConversion): RedirectResponse
     {
         $convertAll = $request->boolean('all');
+        $convertFiltered = $request->boolean('filtered');
         $ids = $request->collect('ids')
             ->filter(fn (mixed $id): bool => is_numeric($id))
             ->map(fn (mixed $id): int => (int) $id)
             ->unique()
             ->values();
 
-        if (! $convertAll && $ids->isEmpty()) {
+        if (! $convertAll && ! $convertFiltered && $ids->isEmpty()) {
             Inertia::flash('toast', ['type' => 'info', 'message' => __('Select at least one file to convert.')]);
 
             return back();
         }
 
-        $query = MediaFile::managedNeedsWorkQuery()
-            ->with([
-                'movie',
-                'episodes.series',
-                'arrConnection',
-            ]);
+        if ($convertAll || $convertFiltered) {
+            $files = MediaFile::managedQueueableNeedsWorkQuery()
+                ->with([
+                    'movie' => fn ($q) => $q->where('managed', true),
+                    'episodes' => fn ($q) => $q
+                        ->where('managed', true)
+                        ->whereHas('series', fn (Builder $series): Builder => $series->where('managed', true))
+                        ->with('series')
+                        ->orderBy('season_number')
+                        ->orderBy('episode_number'),
+                    'arrConnection',
+                ])
+                ->get();
 
-        if (! $convertAll) {
-            $query->whereIn('media_files.id', $ids->all());
-        }
+            if ($convertFiltered) {
+                $search = trim($request->string('search')->toString());
+                $type = $request->string('type')->toString();
 
-        $files = $query->get();
+                if (! in_array($type, self::TYPES, true)) {
+                    $type = 'all';
+                }
 
-        if ($files->isEmpty()) {
-            Inertia::flash('toast', ['type' => 'info', 'message' => __('No managed files need work.')]);
+                $work = $request->string('work')->toString();
 
-            return back();
+                if (! in_array($work, self::WORK_TYPES, true)) {
+                    $work = 'all';
+                }
+
+                $files = $files
+                    ->filter(fn (MediaFile $file): bool => $this->matchesRowFilters($this->serializeRow($file, null, null), $type, $work, $search))
+                    ->values();
+            }
+
+            if ($files->isEmpty()) {
+                $message = MediaFile::managedNeedsWorkQuery()->exists()
+                    ? __('All matching files are already in the queue.')
+                    : __('No managed files need work.');
+
+                Inertia::flash('toast', ['type' => 'info', 'message' => $message]);
+
+                return back();
+            }
+        } else {
+            $files = MediaFile::managedNeedsWorkQuery()
+                ->with([
+                    'movie',
+                    'episodes.series',
+                    'arrConnection',
+                ])
+                ->whereIn('media_files.id', $ids->all())
+                ->get();
+
+            if ($files->isEmpty()) {
+                Inertia::flash('toast', ['type' => 'info', 'message' => __('No managed files need work.')]);
+
+                return back();
+            }
         }
 
         $queuedCount = 0;
@@ -363,10 +416,50 @@ class NeedsWorkController extends Controller
             .'-E'.Str::padLeft((string) $numbers->last(), 2, '0');
     }
 
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function matchesRowFilters(array $row, string $type, string $work, string $search): bool
+    {
+        if ($type === 'movies' && $row['mediaType'] !== 'movie') {
+            return false;
+        }
+
+        if ($type === 'series' && $row['mediaType'] !== 'episode') {
+            return false;
+        }
+
+        if ($work !== 'all' && $row['workType'] !== $work) {
+            return false;
+        }
+
+        if ($search !== '') {
+            $haystack = Str::lower(collect([
+                (string) $row['title'],
+                (string) ($row['subtitle'] ?? ''),
+                (string) $row['fileName'],
+            ])->filter()->implode(' '));
+
+            if (! Str::contains($haystack, Str::lower($search))) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
     private function resolvePageSize(Request $request): int
     {
-        $requested = $request->integer('perPage', self::DEFAULT_PAGE_SIZE);
+        $raw = $request->query('perPage');
 
-        return max(self::MIN_PAGE_SIZE, min(self::MAX_PAGE_SIZE, $requested));
+        if ($raw === null || $raw === '') {
+            $raw = $request->cookie(self::PAGE_SIZE_COOKIE);
+        }
+
+        if (! is_numeric($raw)) {
+            return self::DEFAULT_PAGE_SIZE;
+        }
+
+        return max(self::MIN_PAGE_SIZE, min(self::MAX_PAGE_SIZE, (int) $raw));
     }
 }

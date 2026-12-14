@@ -20,6 +20,7 @@ use App\Models\ArrPathMapping;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -100,6 +101,39 @@ class ArrConnectionController extends Controller
                     $connection->id => ($arrHealthFor($connection)->webhookStatus ?? $checkArrWebhook->handle($connection, $apiKey))->toArray(),
                 ])
                 ->all()),
+            'rootFolderIssues' => Inertia::defer(fn (): array => $connections
+                ->filter(fn (ArrConnection $connection): bool => $connection->enabled)
+                ->flatMap(function (ArrConnection $connection) use ($arrHealthFor): Collection {
+                    $rootFolders = $arrHealthFor($connection)?->rootFolders;
+
+                    if ($rootFolders === null) {
+                        return collect();
+                    }
+
+                    return $rootFolders
+                        ->map(function (array $folder) use ($connection): ?array {
+                            $issue = match (true) {
+                                ! File::isDirectory($folder['local']) => 'missing',
+                                ! File::isWritable($folder['local']) => 'unwritable',
+                                default => null,
+                            };
+
+                            if ($issue === null) {
+                                return null;
+                            }
+
+                            return [
+                                'arrConnectionId' => $connection->id,
+                                'connectionName' => $connection->name,
+                                'remotePath' => $folder['remote'],
+                                'localPath' => $folder['local'],
+                                'issue' => $issue,
+                            ];
+                        })
+                        ->filter();
+                })
+                ->values()
+                ->all()),
         ]);
     }
 
@@ -133,13 +167,13 @@ class ArrConnectionController extends Controller
 
                 $connection->update(['cidarr_url' => $cidarrUrl]);
 
-                Inertia::flash('toast', ['type' => 'success', 'message' => __(':type connection added and webhook set up.', ['type' => $type->label()])]);
+                Inertia::flash('toast', ['type' => 'success', 'message' => __(':type connection added, webhook set up, and library sync started.', ['type' => $type->label()])]);
 
                 return back();
             } catch (ArrConnectionFailed $exception) {
                 Inertia::flash('toast', [
                     'type' => 'warning',
-                    'message' => __(':type connection added, but webhook setup failed: :error', [
+                    'message' => __(':type connection added and library sync started, but webhook setup failed: :error', [
                         'type' => $type->label(),
                         'error' => $exception->getMessage(),
                     ]),
@@ -149,13 +183,24 @@ class ArrConnectionController extends Controller
             }
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __(':type connection added.', ['type' => $type->label()])]);
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $connection->enabled
+                ? __(':type connection added and library sync started.', ['type' => $type->label()])
+                : __(':type connection added.', ['type' => $type->label()]),
+        ]);
 
         return back();
     }
 
-    public function update(ArrConnectionRequest $request, ArrType $type, ArrConnection $arrConnection, TestArrConnection $testArrConnection): RedirectResponse
-    {
+    public function update(
+        ArrConnectionRequest $request,
+        ArrType $type,
+        ArrConnection $arrConnection,
+        TestArrConnection $testArrConnection,
+        EnsureApiKey $ensureApiKey,
+        SetupArrWebhook $setupArrWebhook,
+    ): RedirectResponse {
         abort_unless($arrConnection->type === $type, 404);
 
         $apiKey = $request->filled('api_key') ? $request->string('api_key')->toString() : $arrConnection->api_key;
@@ -169,6 +214,31 @@ class ArrConnectionController extends Controller
 
         if ($arrConnection->enabled && $arrConnection->last_synced_at === null && $arrConnection->syncing_at === null) {
             SyncArrLibraryJob::dispatchFor($arrConnection);
+        }
+
+        if ($arrConnection->enabled && $request->boolean('update_webhook')) {
+            $cidarrUrl = $arrConnection->cidarr_url ?? $this->defaultCidarrUrl($request, $arrConnection);
+            $webhookUrl = $cidarrUrl.route('api.v1.webhook', ['arrConnection' => $arrConnection->id, 'apikey' => $ensureApiKey->handle()], absolute: false);
+
+            try {
+                $setupArrWebhook->handle($arrConnection, $webhookUrl);
+
+                $arrConnection->update(['cidarr_url' => $cidarrUrl]);
+
+                Inertia::flash('toast', ['type' => 'success', 'message' => __(':type connection saved and webhook updated.', ['type' => $type->label()])]);
+
+                return back();
+            } catch (ArrConnectionFailed $exception) {
+                Inertia::flash('toast', [
+                    'type' => 'warning',
+                    'message' => __(':type connection saved, but webhook update failed: :error', [
+                        'type' => $type->label(),
+                        'error' => $exception->getMessage(),
+                    ]),
+                ]);
+
+                return back();
+            }
         }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __(':type connection saved.', ['type' => $type->label()])]);

@@ -72,3 +72,45 @@ test('respects perPage query parameter and clamps out-of-range values', function
             ->has('events.data', 12),
         );
 });
+
+test('passes unfiltered totalEvents even when filtering to a level with no matches', function () {
+    SystemEvent::factory()->count(3)->create(['level' => 'info']);
+
+    $this->get(route('system.events', ['level' => 'error']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('levelFilter', 'error')
+            ->where('totalEvents', 3)
+            ->where('events.total', 0)
+            ->has('events.data', 0),
+        );
+});
+
+test('reads events page size from cookie when perPage query param is omitted', function () {
+    SystemEvent::factory()->count(12)->create();
+
+    $this->withUnencryptedCookie('cidarr_page_size_events', '8')
+        ->get(route('system.events'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 8)
+            ->has('events.data', 8),
+        );
+
+    $this->withUnencryptedCookie('cidarr_page_size_events', '8')
+        ->get(route('system.events', ['perPage' => 6]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 6)
+            ->has('events.data', 6),
+        );
+});
+
+test('clamps out-of-range events page to last valid page when records exist', function () {
+    SystemEvent::factory()->count(9)->create();
+
+    $this->get(route('system.events', ['perPage' => 5, 'page' => 7]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('events.currentPage', 2)
+            ->where('events.lastPage', 2)
+            ->where('events.total', 9)
+            ->has('events.data', 4),
+        );
+});

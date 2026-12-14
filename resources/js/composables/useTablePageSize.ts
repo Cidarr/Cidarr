@@ -3,6 +3,25 @@ import { onMounted } from 'vue';
 
 const MIN_PAGE_SIZE = 5;
 const MAX_PAGE_SIZE = 250;
+const COOKIE_MAX_AGE = 365 * 24 * 60 * 60;
+
+function parsePageSize(raw: string | null): number | null {
+    if (raw === null) {
+        return null;
+    }
+
+    const parsed = Number.parseInt(raw, 10);
+
+    if (
+        !Number.isFinite(parsed) ||
+        parsed < MIN_PAGE_SIZE ||
+        parsed > MAX_PAGE_SIZE
+    ) {
+        return null;
+    }
+
+    return parsed;
+}
 
 export function useTablePageSize(
     storageKey: string,
@@ -12,32 +31,49 @@ export function useTablePageSize(
     extraQuery: () => Record<string, string | null> = () => ({}),
 ) {
     const key = `cidarr.tableOptions.${storageKey}`;
+    const cookieName = `cidarr_page_size_${storageKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
+
+    function readCookie(): number | null {
+        if (typeof document === 'undefined') {
+            return null;
+        }
+
+        const prefix = `${cookieName}=`;
+        const match = document.cookie
+            .split(';')
+            .map((part) => part.trim())
+            .find((part) => part.startsWith(prefix));
+
+        return match
+            ? parsePageSize(decodeURIComponent(match.slice(prefix.length)))
+            : null;
+    }
+
+    function writeCookie(size: number): void {
+        if (typeof document === 'undefined') {
+            return;
+        }
+
+        document.cookie = `${cookieName}=${size};path=/;max-age=${COOKIE_MAX_AGE};SameSite=Lax`;
+    }
 
     function readStoredSize(): number | null {
         try {
-            const raw = window.localStorage.getItem(key);
+            const localValue = parsePageSize(window.localStorage.getItem(key));
 
-            if (raw === null) {
-                return null;
+            if (localValue !== null) {
+                return localValue;
             }
-
-            const parsed = Number.parseInt(raw, 10);
-
-            if (
-                !Number.isFinite(parsed) ||
-                parsed < MIN_PAGE_SIZE ||
-                parsed > MAX_PAGE_SIZE
-            ) {
-                return null;
-            }
-
-            return parsed;
         } catch {
-            return null;
+            return readCookie();
         }
+
+        return readCookie();
     }
 
     function writeStoredSize(size: number): void {
+        writeCookie(size);
+
         try {
             window.localStorage.setItem(key, String(size));
         } catch {
@@ -72,6 +108,10 @@ export function useTablePageSize(
         );
         writeStoredSize(clamped);
 
+        if (clamped === currentSize()) {
+            return;
+        }
+
         router.get(
             buildUrl(
                 buildQuery({
@@ -79,7 +119,7 @@ export function useTablePageSize(
                 }),
             ),
             {},
-            { preserveScroll: true },
+            { preserveScroll: true, preserveState: true },
         );
     }
 
@@ -94,12 +134,20 @@ export function useTablePageSize(
 
         const stored = readStoredSize();
 
-        if (stored !== null && stored !== currentSize()) {
-            router.get(
-                buildUrl(buildQuery({ perPage: stored })),
-                {},
-                { replace: true, preserveScroll: true },
-            );
+        if (stored !== null) {
+            writeCookie(stored);
+
+            if (stored !== currentSize()) {
+                router.get(
+                    buildUrl(buildQuery({ perPage: stored })),
+                    {},
+                    {
+                        replace: true,
+                        preserveScroll: true,
+                        preserveState: true,
+                    },
+                );
+            }
         }
     });
 

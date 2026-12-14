@@ -18,8 +18,8 @@ enum ArrType: string
     public function defaultUrl(): string
     {
         return match ($this) {
-            self::Sonarr => 'http://localhost:8989',
-            self::Radarr => 'http://localhost:7878',
+            self::Sonarr => 'http://sonarr:8989',
+            self::Radarr => 'http://radarr:7878',
         };
     }
 

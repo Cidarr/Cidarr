@@ -2,11 +2,14 @@
 
 use App\Http\Controllers\Library\MovieController;
 use App\Http\Controllers\Library\NeedsWorkController;
+use App\Http\Controllers\Library\SearchController;
 use App\Http\Controllers\Library\SeriesController;
 use App\Http\Middleware\RequireAuthentication;
 use Illuminate\Support\Facades\Route;
 
 Route::middleware(RequireAuthentication::class)->group(function () {
+    Route::get('library/search', SearchController::class)->name('library.search');
+
     Route::get('movies', [MovieController::class, 'index'])->name('movies.index');
     Route::post('movies/sync', [MovieController::class, 'sync'])->name('movies.sync');
     Route::post('movies/bulk', [MovieController::class, 'bulk'])->name('movies.bulk');

@@ -11,6 +11,7 @@ withDefaults(
 
 <template>
     <p
+        :role="variant === 'error' ? 'alert' : undefined"
         class="mt-[5px] leading-5"
         :class="{
             'text-muted-foreground': variant === 'help',

@@ -57,6 +57,10 @@ class RequireAuthentication
             return $next($request);
         }
 
+        if ($request->expectsJson() && ! $request->header('X-Inertia')) {
+            return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
         return redirect()->guest(route('login'));
     }
 

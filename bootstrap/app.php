@@ -22,7 +22,14 @@ $app = Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->encryptCookies(except: ['appearance']);
+        $middleware->encryptCookies(except: [
+            'appearance',
+            'cidarr_page_size_movies',
+            'cidarr_page_size_series',
+            'cidarr_page_size_wanted',
+            'cidarr_page_size_history',
+            'cidarr_page_size_events',
+        ]);
         $middleware->replace(TrustProxies::class, TrustConfiguredProxies::class);
 
         $middleware->prependToPriorityList(SubstituteBindings::class, RequireApiKey::class);

@@ -88,6 +88,9 @@ final readonly class ProcessConversion
                 return;
             }
 
+            clearstatcache(true, $path);
+            $sizeBefore = File::isFile($path) ? File::size($path) : null;
+
             $recycled = $this->convertMediaFile->replace(
                 $info,
                 $profile,
@@ -117,9 +120,14 @@ final readonly class ProcessConversion
                 },
             );
 
+            clearstatcache(true, $replacement);
+            $sizeAfter = File::isFile($replacement) ? File::size($replacement) : null;
+
             $conversion->finish(ConversionStatus::Done, attributes: [
                 'output_path' => $replacement,
                 'recycled_path' => $recycled,
+                'size_before' => $sizeBefore,
+                'size_after' => $sizeAfter,
                 'ffmpeg_output' => $ffmpegOutput,
             ]);
 

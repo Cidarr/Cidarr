@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\File;
  * @property float|null $duration
  * @property float|null $seconds_done
  * @property float|null $speed
+ * @property int|null $size_before
+ * @property int|null $size_after
  * @property bool $cancel_requested
  * @property string|null $output_path
  * @property string|null $recycled_path
@@ -36,7 +38,7 @@ use Illuminate\Support\Facades\File;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'cancel_requested', 'output_path', 'recycled_path', 'error', 'started_at', 'finished_at'])]
+#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'size_before', 'size_after', 'cancel_requested', 'output_path', 'recycled_path', 'error', 'started_at', 'finished_at'])]
 class Conversion extends Model
 {
     /** @use HasFactory<ConversionFactory> */
@@ -108,6 +110,8 @@ class Conversion extends Model
             'duration' => 'float',
             'seconds_done' => 'float',
             'speed' => 'float',
+            'size_before' => 'integer',
+            'size_after' => 'integer',
             'cancel_requested' => 'boolean',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',

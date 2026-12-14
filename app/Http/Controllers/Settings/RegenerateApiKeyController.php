@@ -13,7 +13,7 @@ class RegenerateApiKeyController extends Controller
     {
         $regenerateApiKey->handle();
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('API key regenerated.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('API key regenerated. Update your Sonarr and Radarr webhooks to use the new key.')]);
 
         return back();
     }

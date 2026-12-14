@@ -25,6 +25,8 @@ class GeneralSettingsUpdateRequest extends FormRequest
     {
         $this->credentials = User::query()->first();
 
+        $proxyExcluded = Rule::excludeIf(! $this->boolean('proxy_enabled'));
+
         return [
             'instance_name' => ['sometimes', 'required', 'string', 'max:64'],
             'application_url' => ['sometimes', 'nullable', 'url:http,https', 'max:255'],
@@ -60,13 +62,14 @@ class GeneralSettingsUpdateRequest extends FormRequest
             'backup_interval_days' => ['sometimes', 'required', 'integer', 'min:1', 'max:7'],
             'backup_retention_days' => ['sometimes', 'required', 'integer', 'min:1', 'max:90'],
             'proxy_enabled' => ['sometimes', 'boolean'],
-            'proxy_type' => ['sometimes', 'required', Rule::enum(ProxyType::class)],
-            'proxy_hostname' => ['sometimes', 'nullable', 'required_if_accepted:proxy_enabled', 'string', 'max:255'],
-            'proxy_port' => ['sometimes', 'nullable', 'required_if_accepted:proxy_enabled', 'integer', 'min:1', 'max:65535'],
-            'proxy_username' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'proxy_password' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'proxy_bypass_filter' => ['sometimes', 'nullable', 'string', 'max:500'],
-            'proxy_bypass_local_addresses' => ['sometimes', 'boolean'],
+            'proxy_type' => [$proxyExcluded, 'sometimes', 'required', Rule::enum(ProxyType::class)],
+            'proxy_hostname' => [$proxyExcluded, 'sometimes', 'nullable', 'required_if_accepted:proxy_enabled', 'string', 'max:255'],
+            'proxy_port' => [$proxyExcluded, 'sometimes', 'nullable', 'required_if_accepted:proxy_enabled', 'integer', 'min:1', 'max:65535'],
+            'proxy_username' => [$proxyExcluded, 'sometimes', 'nullable', 'string', 'max:255'],
+            'proxy_password' => [$proxyExcluded, 'sometimes', 'nullable', 'string', 'max:255'],
+            'clear_proxy_password' => [$proxyExcluded, 'sometimes', 'boolean'],
+            'proxy_bypass_filter' => [$proxyExcluded, 'sometimes', 'nullable', 'string', 'max:500'],
+            'proxy_bypass_local_addresses' => [$proxyExcluded, 'sometimes', 'boolean'],
             'username' => [
                 Rule::excludeIf($this->usesExternalAuthentication()),
                 'required',

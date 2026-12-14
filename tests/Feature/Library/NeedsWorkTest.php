@@ -282,3 +282,174 @@ test('queues selected or all files needing work and unmanages movie or episode i
             ->has('items.data', 0),
         );
 });
+
+test('exposes empty-state flags for arr connections, pending files, and analysed managed counts', function () {
+    $this->get(route('wanted.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('hasArrConnections', false)
+            ->where('analysedManagedCount', 0)
+            ->where('pendingCount', 0)
+            ->where('queuedCount', 0),
+        );
+
+    $radarr = ArrConnection::factory()->create();
+    $pendingFile = MediaFile::factory()->create([
+        'arr_connection_id' => $radarr->id,
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $pendingFile->id,
+        'managed' => true,
+    ]);
+
+    $this->get(route('wanted.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('hasArrConnections', true)
+            ->where('analysedManagedCount', 0)
+            ->where('pendingCount', 1)
+            ->where('queuedCount', 0),
+        );
+
+    $directFile = MediaFile::factory()->directPlay()->create([
+        'arr_connection_id' => $radarr->id,
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $directFile->id,
+        'managed' => true,
+    ]);
+
+    $this->get(route('wanted.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('hasArrConnections', true)
+            ->where('analysedManagedCount', 1)
+            ->where('pendingCount', 1)
+            ->where('queuedCount', 0),
+        );
+});
+
+test('excludes already-queued files from queueable counts and supports filtered bulk convert', function () {
+    Storage::fake();
+    Storage::put('movies/Remux.mkv', 'remux-video');
+    Storage::put('movies/Encode.mkv', 'encode-video');
+    Storage::put('movies/Queued.mkv', 'queued-video');
+
+    $radarr = ArrConnection::factory()->create();
+
+    $remuxFile = MediaFile::factory()->needsWork()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_path' => Storage::path('movies/Remux.mkv'),
+        'path' => Storage::path('movies/Remux.mkv'),
+        'media_info' => ['container' => 'matroska', 'duration' => 3600.0],
+        'planned_steps' => [
+            'Copy video #0 (h264 1920×1080) as it is.',
+            'Copy audio #1 as it is.',
+        ],
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_id' => 301,
+        'media_file_id' => $remuxFile->id,
+        'title' => 'Remux Movie',
+        'managed' => true,
+    ]);
+
+    $encodeFile = MediaFile::factory()->needsWork()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_path' => Storage::path('movies/Encode.mkv'),
+        'path' => Storage::path('movies/Encode.mkv'),
+        'media_info' => ['container' => 'matroska', 'duration' => 3600.0],
+        'planned_steps' => [
+            'Encode video #0 to H.264 1920×1080 at CRF 22.',
+        ],
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_id' => 302,
+        'media_file_id' => $encodeFile->id,
+        'title' => 'Encode Movie',
+        'managed' => true,
+    ]);
+
+    $alreadyQueuedFile = MediaFile::factory()->needsWork()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_path' => Storage::path('movies/Queued.mkv'),
+        'path' => Storage::path('movies/Queued.mkv'),
+        'media_info' => ['container' => 'matroska', 'duration' => 3600.0],
+        'planned_steps' => [
+            'Copy video #0 (h264 1920×1080) as it is.',
+            'Copy audio #1 as it is.',
+        ],
+    ]);
+    Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'arr_id' => 303,
+        'media_file_id' => $alreadyQueuedFile->id,
+        'title' => 'Already Queued Movie',
+        'managed' => true,
+    ]);
+    Conversion::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $alreadyQueuedFile->id,
+        'path' => $alreadyQueuedFile->path,
+        'status' => ConversionStatus::Queued,
+    ]);
+
+    $this->get(route('wanted.index', ['work' => 'remux']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('needsWorkCount', 2)
+            ->where('queuedCount', 1)
+            ->where('dryRun.totalFiles', 2)
+            ->where('filteredDryRun.totalFiles', 1)
+            ->has('items.data', 2),
+        );
+
+    $this->post(route('wanted.convert'), [
+        'filtered' => true,
+        'work' => 'remux',
+        'type' => 'all',
+        'search' => '',
+    ])->assertRedirect();
+
+    $queuedIds = Conversion::query()->pluck('media_file_id')->all();
+    expect($queuedIds)->toContain($remuxFile->id)
+        ->and($queuedIds)->toContain($alreadyQueuedFile->id)
+        ->and($queuedIds)->not->toContain($encodeFile->id);
+});
+
+test('reads page size from cookie and clamps out-of-range page for wanted', function () {
+    $radarr = ArrConnection::factory()->create();
+
+    foreach (range(1, 7) as $index) {
+        $file = MediaFile::factory()->needsWork()->create([
+            'arr_connection_id' => $radarr->id,
+            'planned_steps' => ['Encode video #0 to H.264 1920×1080.'],
+        ]);
+
+        Movie::factory()->create([
+            'arr_connection_id' => $radarr->id,
+            'media_file_id' => $file->id,
+            'title' => "Movie {$index}",
+            'sort_title' => "movie {$index}",
+            'managed' => true,
+        ]);
+    }
+
+    $this->withUnencryptedCookie('cidarr_page_size_wanted', '5')
+        ->get(route('wanted.index'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('pageSize', 5)
+            ->where('items.currentPage', 1)
+            ->where('items.lastPage', 2)
+            ->has('items.data', 5),
+        );
+
+    $this->withUnencryptedCookie('cidarr_page_size_wanted', '5')
+        ->get(route('wanted.index', ['page' => 9]))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('items.currentPage', 2)
+            ->where('items.lastPage', 2)
+            ->where('items.total', 7)
+            ->has('items.data', 2),
+        );
+});

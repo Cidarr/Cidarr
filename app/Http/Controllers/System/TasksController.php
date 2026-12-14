@@ -33,6 +33,7 @@ class TasksController extends Controller
                         : null,
                     'lastDurationMs' => $lastRun?->duration_ms,
                     'lastStatus' => $lastRun?->status,
+                    'lastMessage' => $lastRun?->message,
                     'nextExecution' => $task->nextExecution()?->toIso8601String(),
                 ];
             })

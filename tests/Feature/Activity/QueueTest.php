@@ -1,9 +1,15 @@
 <?php
 
+use App\Console\Commands\RunEncoder;
 use App\Enums\ConversionStatus;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
+use App\Models\Episode;
+use App\Models\MediaFile;
+use App\Models\Movie;
+use App\Models\Series;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -95,4 +101,48 @@ test('flashes an info toast when cancelling a conversion that already finished',
         ->assertInertiaFlash('toast.type', 'info');
 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Done);
+});
+
+test('exposes work type, library detail links, and encoder heartbeat state on queue items', function () {
+    $radarr = ArrConnection::factory()->create();
+    $movieFile = MediaFile::factory()->create(['arr_connection_id' => $radarr->id]);
+    $movie = Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $movieFile->id,
+    ]);
+
+    $sonarr = ArrConnection::factory()->sonarr()->create();
+    $series = Series::factory()->create(['arr_connection_id' => $sonarr->id]);
+    $episodeFile = MediaFile::factory()->create(['arr_connection_id' => $sonarr->id]);
+    $episode = Episode::factory()->create([
+        'series_id' => $series->id,
+        'media_file_id' => $episodeFile->id,
+    ]);
+
+    Conversion::factory()->converting()->create([
+        'media_file_id' => $movieFile->id,
+        'steps' => ['Copy video #0 as-is and rewrite H.264 level header to 4.1.'],
+    ]);
+    Conversion::factory()->create([
+        'media_file_id' => $episodeFile->id,
+        'steps' => ['Convert audio #1 (dts) to AAC 5.1.'],
+    ]);
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('encoderRunning', false)
+            ->where('conversions.0.workType', 'metadata')
+            ->where('conversions.0.workTypeLabel', 'Metadata only')
+            ->where('conversions.0.mediaUrl', route('movies.show', $movie, absolute: false))
+            ->where('conversions.1.workType', 'audio')
+            ->where('conversions.1.workTypeLabel', 'Audio only')
+            ->where('conversions.1.mediaUrl', route('series.episodes.show', ['series' => $series->id, 'episode' => $episode->id], absolute: false)),
+        );
+
+    Cache::put(RunEncoder::HEARTBEAT_CACHE_KEY, now()->timestamp, RunEncoder::HEARTBEAT_TTL_SECONDS);
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('encoderRunning', true),
+        );
 });

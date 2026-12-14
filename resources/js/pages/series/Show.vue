@@ -4,14 +4,17 @@ import {
     faArrowsRotate,
     faChevronDown,
     faChevronRight,
+    faDownLeftAndUpRightToCenter,
     faPlay,
     faSpinner,
     faTv,
+    faUpRightAndDownLeftFromCenter,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, Link, router } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
+import { computed, ref } from 'vue';
 import SeriesController from '@/actions/App/Http/Controllers/Library/SeriesController';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
 import MediaStatusBadge from '@/components/library/MediaStatusBadge.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
@@ -21,9 +24,16 @@ import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useDateFormat } from '@/composables/useDateFormat';
+import { useNavigationHistory } from '@/composables/useNavigationHistory';
 import { formatBytes } from '@/lib/formatBytes';
+import {
+    formatChannelLayout,
+    formatCodec,
+    formatResolution,
+} from '@/lib/formatMedia';
 import { index as seriesIndex } from '@/routes/series';
 import { show as episodeShow } from '@/routes/series/episodes';
+import { edit as mediaManagementEdit } from '@/routes/settings/media-management';
 
 type EpisodeRow = {
     id: number;
@@ -42,6 +52,16 @@ type EpisodeRow = {
     failedReasons: string[];
     videoSummary: string | null;
     audioSummary: string | null;
+    video?: {
+        codec: string | null;
+        width: number | null;
+        height: number | null;
+    } | null;
+    audio?: {
+        codec: string | null;
+        channels: number | null;
+        channelLayout: string | null;
+    } | null;
 };
 
 type SeasonGroup = {
@@ -54,6 +74,8 @@ type SeasonGroup = {
     directPlayCount: number;
     activeConversionCount: number;
     needsWorkCount: number;
+    pendingCount: number;
+    issueCount: number;
     size: number;
     episodes: EpisodeRow[];
 };
@@ -79,6 +101,8 @@ type SeriesDetail = {
     directPlayCount: number;
     activeConversionCount: number;
     needsWorkCount: number;
+    pendingCount: number;
+    issueCount: number;
     size: number;
 };
 
@@ -106,11 +130,121 @@ const expandedSeasons = ref<number[]>(
           : [],
 );
 
+const { goBackOrVisit } = useNavigationHistory();
+
+const page = usePage<{ recycleBinEnabled?: boolean }>();
+const recycleBinEnabled = computed(() => Boolean(page.props.recycleBinEnabled));
+
 const isTogglingManaged = ref(false);
 const togglingSeasons = ref<number[]>([]);
 const isConvertingSeries = ref(false);
+const isAnalysingSeries = ref(false);
 const convertingSeasons = ref<number[]>([]);
-const busyEpisodeIds = ref<number[]>([]);
+const togglingEpisodeIds = ref<number[]>([]);
+const convertingEpisodeIds = ref<number[]>([]);
+const analysingEpisodeIds = ref<number[]>([]);
+const confirmConvertTarget = ref<
+    { mode: 'all' } | { mode: 'season'; season: SeasonGroup } | null
+>(null);
+
+const isConfirmConvertOpen = computed({
+    get: () => confirmConvertTarget.value !== null,
+    set: (open: boolean) => {
+        if (!open && !isConfirmConverting.value) {
+            confirmConvertTarget.value = null;
+        }
+    },
+});
+
+const isConfirmConverting = computed(() => {
+    if (confirmConvertTarget.value === null) {
+        return false;
+    }
+
+    if (confirmConvertTarget.value.mode === 'all') {
+        return isConvertingSeries.value;
+    }
+
+    return convertingSeasons.value.includes(
+        confirmConvertTarget.value.season.seasonNumber,
+    );
+});
+
+const confirmConvertCount = computed(() => {
+    if (confirmConvertTarget.value === null) {
+        return 0;
+    }
+
+    return confirmConvertTarget.value.mode === 'all'
+        ? props.series.needsWorkCount
+        : confirmConvertTarget.value.season.needsWorkCount;
+});
+
+const confirmConvertTitle = computed(() => {
+    if (confirmConvertTarget.value?.mode === 'season') {
+        return `Convert ${confirmConvertTarget.value.season.title} episodes?`;
+    }
+
+    return 'Convert all managed episodes?';
+});
+
+const confirmConvertDescription = computed(() => {
+    const count = confirmConvertCount.value;
+    const noun = count === 1 ? 'file' : 'files';
+
+    if (confirmConvertTarget.value?.mode === 'season') {
+        return `This will queue ${count} managed episode ${noun} in ${confirmConvertTarget.value.season.title} for conversion.`;
+    }
+
+    return `This will queue ${count} managed episode ${noun} across ${props.series.title} for conversion.`;
+});
+
+function directPlayBadgeClass(counts: {
+    directPlayCount: number;
+    managedFileCount: number;
+    needsWorkCount: number;
+    activeConversionCount: number;
+    pendingCount: number;
+    issueCount: number;
+}): string {
+    if (counts.issueCount > 0) {
+        return 'border-destructive/60 text-destructive';
+    }
+
+    if (counts.needsWorkCount > 0) {
+        return 'border-warning/60 text-warning';
+    }
+
+    if (counts.activeConversionCount > 0 || counts.pendingCount > 0) {
+        return 'border-info/50 text-info';
+    }
+
+    if (counts.directPlayCount === counts.managedFileCount) {
+        return 'border-success/50 text-success';
+    }
+
+    return 'border-border text-muted-foreground';
+}
+
+const allSeasonsExpanded = computed(
+    () =>
+        props.seasons.length > 0 &&
+        props.seasons.every((season) =>
+            expandedSeasons.value.includes(season.seasonNumber),
+        ),
+);
+
+const convertSeriesTooltip = computed(() => {
+    if (!props.series.managed) {
+        return 'Manage this series first to bulk-convert episodes.';
+    }
+
+    if (props.series.needsWorkCount === 0) {
+        return 'No managed episodes need work.';
+    }
+
+    return 'Queue all managed episodes that need work.';
+});
 
 function isExpanded(seasonNumber: number): boolean {
     return expandedSeasons.value.includes(seasonNumber);
@@ -126,8 +260,14 @@ function toggleSeason(seasonNumber: number): void {
     }
 }
 
+function toggleAllSeasons(): void {
+    expandedSeasons.value = allSeasonsExpanded.value
+        ? []
+        : props.seasons.map((season) => season.seasonNumber);
+}
+
 function goBack(): void {
-    router.visit(seriesIndex.url());
+    goBackOrVisit(seriesIndex.url());
 }
 
 function toggleManaged(): void {
@@ -170,11 +310,11 @@ function toggleSeasonManaged(seasonNumber: number): void {
 }
 
 function toggleEpisodeManaged(episode: EpisodeRow): void {
-    if (busyEpisodeIds.value.includes(episode.id)) {
+    if (togglingEpisodeIds.value.includes(episode.id)) {
         return;
     }
 
-    busyEpisodeIds.value = [...busyEpisodeIds.value, episode.id];
+    togglingEpisodeIds.value = [...togglingEpisodeIds.value, episode.id];
 
     router.patch(
         SeriesController.toggleEpisodeManaged.url([
@@ -185,12 +325,42 @@ function toggleEpisodeManaged(episode: EpisodeRow): void {
         {
             preserveScroll: true,
             onFinish: () => {
-                busyEpisodeIds.value = busyEpisodeIds.value.filter(
+                togglingEpisodeIds.value = togglingEpisodeIds.value.filter(
                     (id) => id !== episode.id,
                 );
             },
         },
     );
+}
+
+function openConfirmConvertAll(): void {
+    if (!props.series.managed || props.series.needsWorkCount === 0) {
+        return;
+    }
+
+    confirmConvertTarget.value = { mode: 'all' };
+}
+
+function openConfirmConvertSeason(season: SeasonGroup): void {
+    if (!props.series.managed || season.needsWorkCount === 0) {
+        return;
+    }
+
+    confirmConvertTarget.value = { mode: 'season', season };
+}
+
+function submitConfirmConvert(): void {
+    if (confirmConvertTarget.value === null || isConfirmConverting.value) {
+        return;
+    }
+
+    if (confirmConvertTarget.value.mode === 'all') {
+        convertSeries();
+
+        return;
+    }
+
+    convertSeason(confirmConvertTarget.value.season.seasonNumber);
 }
 
 function convertSeries(): void {
@@ -201,8 +371,30 @@ function convertSeries(): void {
         {},
         {
             preserveScroll: true,
+            onSuccess: () => {
+                confirmConvertTarget.value = null;
+            },
             onFinish: () => {
                 isConvertingSeries.value = false;
+            },
+        },
+    );
+}
+
+function reAnalyseSeries(): void {
+    if (isAnalysingSeries.value || props.series.fileCount === 0) {
+        return;
+    }
+
+    isAnalysingSeries.value = true;
+
+    router.post(
+        SeriesController.bulk.url(),
+        { ids: [props.series.id], action: 'analyse' },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isAnalysingSeries.value = false;
             },
         },
     );
@@ -220,6 +412,9 @@ function convertSeason(seasonNumber: number): void {
         { season: seasonNumber },
         {
             preserveScroll: true,
+            onSuccess: () => {
+                confirmConvertTarget.value = null;
+            },
             onFinish: () => {
                 convertingSeasons.value = convertingSeasons.value.filter(
                     (n) => n !== seasonNumber,
@@ -238,12 +433,28 @@ function canConvertEpisode(episode: EpisodeRow): boolean {
     );
 }
 
+function episodeConvertTooltip(episode: EpisodeRow): string {
+    if (episode.activeConversionStatus !== null) {
+        return 'Already in the conversion queue';
+    }
+
+    if (episode.status === 'direct_play') {
+        return 'Already Direct Play — no conversion needed';
+    }
+
+    if (episode.status === 'missing') {
+        return 'File is missing on disk';
+    }
+
+    return 'Convert now';
+}
+
 function convertEpisode(episode: EpisodeRow): void {
-    if (busyEpisodeIds.value.includes(episode.id)) {
+    if (convertingEpisodeIds.value.includes(episode.id)) {
         return;
     }
 
-    busyEpisodeIds.value = [...busyEpisodeIds.value, episode.id];
+    convertingEpisodeIds.value = [...convertingEpisodeIds.value, episode.id];
 
     router.post(
         SeriesController.convertEpisode.url([props.series.id, episode.id]),
@@ -251,7 +462,7 @@ function convertEpisode(episode: EpisodeRow): void {
         {
             preserveScroll: true,
             onFinish: () => {
-                busyEpisodeIds.value = busyEpisodeIds.value.filter(
+                convertingEpisodeIds.value = convertingEpisodeIds.value.filter(
                     (id) => id !== episode.id,
                 );
             },
@@ -260,11 +471,11 @@ function convertEpisode(episode: EpisodeRow): void {
 }
 
 function analyseEpisode(episode: EpisodeRow): void {
-    if (busyEpisodeIds.value.includes(episode.id)) {
+    if (analysingEpisodeIds.value.includes(episode.id)) {
         return;
     }
 
-    busyEpisodeIds.value = [...busyEpisodeIds.value, episode.id];
+    analysingEpisodeIds.value = [...analysingEpisodeIds.value, episode.id];
 
     router.post(
         SeriesController.analyseEpisode.url([props.series.id, episode.id]),
@@ -272,7 +483,7 @@ function analyseEpisode(episode: EpisodeRow): void {
         {
             preserveScroll: true,
             onFinish: () => {
-                busyEpisodeIds.value = busyEpisodeIds.value.filter(
+                analysingEpisodeIds.value = analysingEpisodeIds.value.filter(
                     (id) => id !== episode.id,
                 );
             },
@@ -280,24 +491,41 @@ function analyseEpisode(episode: EpisodeRow): void {
     );
 }
 
-function seasonManagedTooltip(season: SeasonGroup): string {
-    if (!props.series.managed) {
-        return 'Series is unmanaged — manage the series first to control seasons.';
+function formatEpisodeMedia(episode: EpisodeRow): string {
+    const parts: string[] = [];
+
+    if (episode.video) {
+        const videoParts = [
+            episode.video.codec ? formatCodec(episode.video.codec) : null,
+            formatResolution(episode.video.width, episode.video.height),
+        ].filter(Boolean);
+
+        if (videoParts.length > 0) {
+            parts.push(videoParts.join(' '));
+        }
+    } else if (episode.videoSummary) {
+        parts.push(episode.videoSummary);
     }
 
-    return season.managed
-        ? 'Season is managed — click to unmanage all episodes in this season.'
-        : 'Season is unmanaged — click to manage all episodes in this season.';
-}
+    if (episode.audio) {
+        const audioParts = [
+            episode.audio.codec ? formatCodec(episode.audio.codec) : null,
+            episode.audio.channelLayout || episode.audio.channels
+                ? formatChannelLayout(
+                      episode.audio.channelLayout,
+                      episode.audio.channels,
+                  )
+                : null,
+        ].filter((part) => part && part !== '—');
 
-function episodeManagedTooltip(episode: EpisodeRow): string {
-    if (!props.series.managed) {
-        return 'Series is unmanaged — manage the series first to control episodes.';
+        if (audioParts.length > 0) {
+            parts.push(audioParts.join(' '));
+        }
+    } else if (episode.audioSummary) {
+        parts.push(episode.audioSummary);
     }
 
-    return episode.managed
-        ? 'Managed — Cidarr converts new imports and includes this episode on Needs work. Click to leave it alone.'
-        : 'Unmanaged — Cidarr leaves this episode alone on new imports and hides it from Needs work. Click to manage.';
+    return parts.length > 0 ? parts.join(' · ') : '—';
 }
 </script>
 
@@ -314,43 +542,129 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
 
             <PageToolbarSeparator />
 
-            <PageToolbarButton
-                label="Convert All"
-                title="Queue all managed episodes that need work"
-                :icon="faPlay"
-                :is-spinning="isConvertingSeries"
-                :is-disabled="!series.managed || series.needsWorkCount === 0"
-                data-test="series-convert"
-                @click="convertSeries"
-            />
+            <span
+                class="inline-flex items-stretch"
+                :title="convertSeriesTooltip"
+            >
+                <PageToolbarButton
+                    label="Convert All"
+                    :icon="faPlay"
+                    :is-spinning="isConvertingSeries"
+                    :is-disabled="
+                        !series.managed || series.needsWorkCount === 0
+                    "
+                    data-test="series-convert"
+                    @click="openConfirmConvertAll"
+                />
+            </span>
+
+            <template #right>
+                <PageToolbarButton
+                    v-if="seasons.length > 1"
+                    :label="allSeasonsExpanded ? 'Collapse All' : 'Expand All'"
+                    :icon="
+                        allSeasonsExpanded
+                            ? faDownLeftAndUpRightToCenter
+                            : faUpRightAndDownLeftFromCenter
+                    "
+                    data-test="series-toggle-seasons"
+                    @click="toggleAllSeasons"
+                />
+
+                <span
+                    class="inline-flex items-stretch"
+                    :title="
+                        series.fileCount > 0
+                            ? 'Re-analyse all files in this series'
+                            : 'No files available to analyse'
+                    "
+                >
+                    <PageToolbarButton
+                        label="Re-analyse"
+                        :icon="faArrowsRotate"
+                        :is-spinning="isAnalysingSeries"
+                        :is-disabled="series.fileCount === 0"
+                        data-test="series-reanalyse"
+                        @click="reAnalyseSeries"
+                    />
+                </span>
+            </template>
         </PageToolbar>
 
         <PageContentBody>
             <div
-                class="mb-6 flex flex-col gap-5 rounded-[4px] bg-card p-5 shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] sm:flex-row"
+                class="mb-6 flex flex-col gap-4 rounded-[4px] bg-card p-4 shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] sm:flex-row sm:gap-5 sm:p-5"
             >
-                <div
-                    class="h-52 w-36 shrink-0 overflow-hidden rounded bg-muted"
-                >
-                    <img
-                        v-if="series.posterUrl"
-                        :src="series.posterUrl"
-                        :alt="series.title"
-                        class="h-full w-full object-cover"
-                    />
+                <div class="flex items-start gap-4 sm:contents">
                     <div
-                        v-else
-                        class="flex h-full w-full items-center justify-center text-muted-foreground/40"
+                        class="h-28 w-20 shrink-0 overflow-hidden rounded bg-muted sm:h-52 sm:w-36"
                     >
-                        <FontAwesomeIcon :icon="faTv" class="text-4xl" />
+                        <img
+                            v-if="series.posterUrl"
+                            :src="series.posterUrl"
+                            :alt="series.title"
+                            class="h-full w-full object-cover"
+                        />
+                        <div
+                            v-else
+                            class="flex h-full w-full items-center justify-center text-muted-foreground/40"
+                        >
+                            <FontAwesomeIcon
+                                :icon="faTv"
+                                class="text-2xl sm:text-4xl"
+                            />
+                        </div>
+                    </div>
+
+                    <div class="flex min-w-0 flex-1 flex-col gap-2 sm:hidden">
+                        <div class="flex items-start gap-1.5">
+                            <ManagedToggleButton
+                                :managed="series.managed"
+                                :loading="isTogglingManaged"
+                                entity-label="series"
+                                @toggle="toggleManaged"
+                            />
+                            <h1
+                                class="text-xl leading-tight font-light text-foreground"
+                            >
+                                {{ series.title }}
+                                <span
+                                    v-if="series.year"
+                                    class="text-muted-foreground"
+                                >
+                                    ({{ series.year }})
+                                </span>
+                            </h1>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <Badge
+                                v-if="
+                                    series.managed &&
+                                    series.managedFileCount > 0
+                                "
+                                variant="outline"
+                                :class="directPlayBadgeClass(series)"
+                            >
+                                {{ series.directPlayCount }} /
+                                {{ series.managedFileCount }} Direct Play
+                            </Badge>
+                            <Badge
+                                v-else-if="!series.managed"
+                                variant="outline"
+                                class="border-border text-muted-foreground"
+                            >
+                                Unmanaged
+                            </Badge>
+                        </div>
                     </div>
                 </div>
 
                 <div class="flex min-w-0 flex-1 flex-col gap-3">
-                    <div class="flex flex-wrap items-center gap-2">
+                    <div class="hidden flex-wrap items-center gap-2 sm:flex">
                         <ManagedToggleButton
                             :managed="series.managed"
                             :loading="isTogglingManaged"
+                            entity-label="series"
                             size="md"
                             @toggle="toggleManaged"
                         />
@@ -367,18 +681,13 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
 
                     <div class="flex flex-wrap items-center gap-2">
                         <Badge
-                            v-if="series.managedFileCount > 0"
+                            v-if="series.managed && series.managedFileCount > 0"
                             variant="outline"
-                            :class="
-                                series.needsWorkCount > 0
-                                    ? 'border-warning/60 text-warning'
-                                    : series.activeConversionCount > 0
-                                      ? 'border-info/50 text-info'
-                                      : 'border-success/50 text-success'
-                            "
+                            class="hidden sm:inline-flex"
+                            :class="directPlayBadgeClass(series)"
                         >
                             {{ series.directPlayCount }} /
-                            {{ series.managedFileCount }} Direct play
+                            {{ series.managedFileCount }} Direct Play
                         </Badge>
                         <Badge
                             v-if="series.activeConversionCount > 0"
@@ -397,12 +706,12 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                             variant="outline"
                             class="border-warning/60 text-warning"
                         >
-                            {{ series.needsWorkCount }} Needs work
+                            {{ series.needsWorkCount }} Needs Work
                         </Badge>
                         <Badge
                             v-if="!series.managed"
                             variant="outline"
-                            class="border-border text-muted-foreground"
+                            class="hidden border-border text-muted-foreground sm:inline-flex"
                         >
                             Unmanaged
                         </Badge>
@@ -423,6 +732,16 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                             {{ series.connectionName }}
                         </Badge>
                     </div>
+
+                    <p
+                        v-if="!series.managed"
+                        class="text-xs text-muted-foreground"
+                        data-test="series-unmanaged-note"
+                    >
+                        This series is unmanaged — Cidarr leaves its episodes
+                        alone on new imports and hides them from Needs Work.
+                        Click the bookmark to manage it.
+                    </p>
 
                     <p
                         v-if="series.overview"
@@ -448,10 +767,9 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                     :data-test="`season-${season.seasonNumber}`"
                 >
                     <div
-                        class="flex cursor-pointer flex-wrap items-center justify-between gap-3 px-4 py-3 hover:bg-accent/40"
-                        @click="toggleSeason(season.seasonNumber)"
+                        class="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4"
                     >
-                        <div class="flex items-center gap-2">
+                        <div class="flex min-w-0 flex-1 items-center gap-1.5">
                             <ManagedToggleButton
                                 :managed="season.managed"
                                 :disabled="!series.managed"
@@ -460,76 +778,84 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                                         season.seasonNumber,
                                     )
                                 "
-                                :tooltip="seasonManagedTooltip(season)"
+                                entity-label="season"
+                                :parent-unmanaged="!series.managed"
                                 :data-test="`season-managed-${season.seasonNumber}`"
                                 @toggle="
                                     toggleSeasonManaged(season.seasonNumber)
                                 "
                             />
-                            <FontAwesomeIcon
-                                :icon="
-                                    isExpanded(season.seasonNumber)
-                                        ? faChevronDown
-                                        : faChevronRight
-                                "
-                                class="w-3 text-xs text-muted-foreground"
-                            />
-                            <h2 class="text-base font-medium">
-                                {{ season.title }}
-                            </h2>
-                            <Badge
-                                v-if="season.managedFileCount > 0"
-                                variant="outline"
-                                :class="
-                                    season.needsWorkCount > 0
-                                        ? 'border-warning/60 text-warning'
-                                        : season.activeConversionCount > 0
-                                          ? 'border-info/50 text-info'
-                                          : 'border-success/50 text-success'
-                                "
-                            >
-                                {{ season.directPlayCount }} /
-                                {{ season.managedFileCount }} Direct play
-                            </Badge>
-                            <Badge
-                                v-else-if="season.fileCount > 0"
-                                variant="outline"
-                                class="border-border text-muted-foreground"
-                            >
-                                Unmanaged
-                            </Badge>
-                            <Badge
-                                v-else
-                                variant="outline"
-                                class="border-border text-muted-foreground"
-                            >
-                                No files
-                            </Badge>
-                            <Badge
-                                v-if="season.activeConversionCount > 0"
-                                variant="outline"
-                                class="border-info/50 text-info"
+
+                            <button
+                                type="button"
+                                :aria-expanded="isExpanded(season.seasonNumber)"
+                                class="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded px-1.5 py-1 text-left transition-colors hover:bg-accent/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                :data-test="`season-toggle-${season.seasonNumber}`"
+                                @click="toggleSeason(season.seasonNumber)"
                             >
                                 <FontAwesomeIcon
-                                    :icon="faSpinner"
-                                    spin
-                                    class="mr-1 text-[10px]"
+                                    :icon="
+                                        isExpanded(season.seasonNumber)
+                                            ? faChevronDown
+                                            : faChevronRight
+                                    "
+                                    class="w-3 shrink-0 text-xs text-muted-foreground"
                                 />
-                                {{ season.activeConversionCount }} Converting
-                            </Badge>
-                            <span
-                                v-if="season.size > 0"
-                                class="text-xs text-muted-foreground tabular-nums"
-                            >
-                                {{ formatBytes(season.size) }}
-                            </span>
+                                <h2 class="text-base font-medium">
+                                    {{ season.title }}
+                                </h2>
+                                <Badge
+                                    v-if="
+                                        series.managed &&
+                                        season.managedFileCount > 0
+                                    "
+                                    variant="outline"
+                                    :class="directPlayBadgeClass(season)"
+                                >
+                                    {{ season.directPlayCount }} /
+                                    {{ season.managedFileCount }} Direct Play
+                                </Badge>
+                                <Badge
+                                    v-else-if="season.fileCount > 0"
+                                    variant="outline"
+                                    class="border-border text-muted-foreground"
+                                >
+                                    Unmanaged
+                                </Badge>
+                                <Badge
+                                    v-else
+                                    variant="outline"
+                                    class="border-border text-muted-foreground"
+                                >
+                                    No files
+                                </Badge>
+                                <Badge
+                                    v-if="season.activeConversionCount > 0"
+                                    variant="outline"
+                                    class="border-info/50 text-info"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faSpinner"
+                                        spin
+                                        class="mr-1 text-[10px]"
+                                    />
+                                    {{ season.activeConversionCount }}
+                                    Converting
+                                </Badge>
+                                <span
+                                    v-if="season.size > 0"
+                                    class="text-xs text-muted-foreground tabular-nums"
+                                >
+                                    {{ formatBytes(season.size) }}
+                                </span>
+                            </button>
                         </div>
 
-                        <div class="flex items-center gap-2">
+                        <div
+                            v-if="series.managed && season.needsWorkCount > 0"
+                            class="flex shrink-0 items-center gap-2"
+                        >
                             <Button
-                                v-if="
-                                    series.managed && season.needsWorkCount > 0
-                                "
                                 type="button"
                                 size="sm"
                                 variant="outline"
@@ -539,10 +865,21 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                                     )
                                 "
                                 :data-test="`convert-season-${season.seasonNumber}`"
-                                @click.stop="convertSeason(season.seasonNumber)"
+                                @click="openConfirmConvertSeason(season)"
                             >
                                 <FontAwesomeIcon
-                                    :icon="faPlay"
+                                    :icon="
+                                        convertingSeasons.includes(
+                                            season.seasonNumber,
+                                        )
+                                            ? faSpinner
+                                            : faPlay
+                                    "
+                                    :spin="
+                                        convertingSeasons.includes(
+                                            season.seasonNumber,
+                                        )
+                                    "
                                     class="mr-1.5 text-[10px]"
                                 />
                                 Convert {{ season.needsWorkCount }}
@@ -554,23 +891,31 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                         v-if="isExpanded(season.seasonNumber)"
                         class="overflow-x-auto border-t border-border/60"
                     >
-                        <table class="w-full text-sm">
+                        <table class="w-full min-w-[580px] text-sm">
                             <thead>
                                 <tr
                                     class="border-b border-border/60 text-left text-xs text-muted-foreground"
                                 >
-                                    <th class="w-10 px-3 py-2" />
+                                    <th class="w-10 px-2 py-2 font-medium">
+                                        <span class="sr-only">Managed</span>
+                                    </th>
                                     <th class="w-12 px-3 py-2 font-medium">
                                         #
                                     </th>
                                     <th class="px-3 py-2 font-medium">Title</th>
-                                    <th class="w-28 px-3 py-2 font-medium">
+                                    <th
+                                        class="hidden w-28 px-3 py-2 font-medium lg:table-cell"
+                                    >
                                         Air Date
                                     </th>
-                                    <th class="px-3 py-2 font-medium">
+                                    <th
+                                        class="hidden px-3 py-2 font-medium md:table-cell"
+                                    >
                                         Quality
                                     </th>
-                                    <th class="px-3 py-2 font-medium">
+                                    <th
+                                        class="hidden px-3 py-2 font-medium lg:table-cell"
+                                    >
                                         Video / Audio
                                     </th>
                                     <th class="w-24 px-3 py-2 font-medium">
@@ -579,7 +924,11 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                                     <th class="w-40 px-3 py-2 font-medium">
                                         Status
                                     </th>
-                                    <th class="w-20 px-3 py-2 text-right" />
+                                    <th
+                                        class="w-24 px-3 py-2 text-right font-medium"
+                                    >
+                                        <span class="sr-only">Actions</span>
+                                    </th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -594,18 +943,17 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                                     "
                                     data-test="episode-row"
                                 >
-                                    <td class="px-3 py-2 text-center">
+                                    <td class="px-2 py-1.5 text-center">
                                         <ManagedToggleButton
                                             :managed="episode.managed"
                                             :disabled="!series.managed"
                                             :loading="
-                                                busyEpisodeIds.includes(
+                                                togglingEpisodeIds.includes(
                                                     episode.id,
                                                 )
                                             "
-                                            :tooltip="
-                                                episodeManagedTooltip(episode)
-                                            "
+                                            entity-label="episode"
+                                            :parent-unmanaged="!series.managed"
                                             :data-test="`episode-managed-${episode.id}`"
                                             @toggle="
                                                 toggleEpisodeManaged(episode)
@@ -635,36 +983,21 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                                         </Link>
                                     </td>
                                     <td
-                                        class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+                                        class="hidden px-3 py-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums lg:table-cell"
                                     >
                                         {{
                                             formatShortDate(episode.airDateUtc)
                                         }}
                                     </td>
                                     <td
-                                        class="px-3 py-2 whitespace-nowrap text-muted-foreground"
+                                        class="hidden px-3 py-2 whitespace-nowrap text-muted-foreground md:table-cell"
                                     >
                                         {{ episode.quality ?? '—' }}
                                     </td>
                                     <td
-                                        class="px-3 py-2 text-xs whitespace-nowrap text-muted-foreground"
+                                        class="hidden px-3 py-2 text-xs whitespace-nowrap text-muted-foreground lg:table-cell"
                                     >
-                                        <template
-                                            v-if="
-                                                episode.videoSummary ||
-                                                episode.audioSummary
-                                            "
-                                        >
-                                            {{
-                                                [
-                                                    episode.videoSummary,
-                                                    episode.audioSummary,
-                                                ]
-                                                    .filter(Boolean)
-                                                    .join(' · ')
-                                            }}
-                                        </template>
-                                        <template v-else>—</template>
+                                        {{ formatEpisodeMedia(episode) }}
                                     </td>
                                     <td
                                         class="px-3 py-2 whitespace-nowrap text-muted-foreground tabular-nums"
@@ -696,38 +1029,53 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                                         />
                                     </td>
                                     <td
-                                        class="px-3 py-2 text-right whitespace-nowrap"
+                                        class="px-3 py-1.5 text-right whitespace-nowrap"
                                     >
                                         <div
                                             v-if="episode.hasFile"
-                                            class="inline-flex items-center gap-2"
+                                            class="inline-flex items-center gap-1.5"
                                         >
                                             <button
                                                 type="button"
-                                                class="text-muted-foreground hover:text-primary disabled:opacity-35"
+                                                class="inline-flex size-8 items-center justify-center rounded text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent enabled:hover:text-primary disabled:cursor-not-allowed disabled:opacity-35"
                                                 :disabled="
                                                     !canConvertEpisode(
                                                         episode,
                                                     ) ||
-                                                    busyEpisodeIds.includes(
+                                                    convertingEpisodeIds.includes(
                                                         episode.id,
                                                     )
                                                 "
-                                                title="Convert now"
+                                                :title="
+                                                    episodeConvertTooltip(
+                                                        episode,
+                                                    )
+                                                "
                                                 aria-label="Convert now"
                                                 :data-test="`episode-convert-${episode.id}`"
                                                 @click="convertEpisode(episode)"
                                             >
                                                 <FontAwesomeIcon
-                                                    :icon="faPlay"
+                                                    :icon="
+                                                        convertingEpisodeIds.includes(
+                                                            episode.id,
+                                                        )
+                                                            ? faSpinner
+                                                            : faPlay
+                                                    "
+                                                    :spin="
+                                                        convertingEpisodeIds.includes(
+                                                            episode.id,
+                                                        )
+                                                    "
                                                     class="text-xs"
                                                 />
                                             </button>
                                             <button
                                                 type="button"
-                                                class="text-muted-foreground hover:text-foreground disabled:opacity-35"
+                                                class="inline-flex size-8 items-center justify-center rounded text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none enabled:hover:bg-accent enabled:hover:text-foreground disabled:cursor-not-allowed disabled:opacity-35"
                                                 :disabled="
-                                                    busyEpisodeIds.includes(
+                                                    analysingEpisodeIds.includes(
                                                         episode.id,
                                                     )
                                                 "
@@ -738,6 +1086,11 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                                             >
                                                 <FontAwesomeIcon
                                                     :icon="faArrowsRotate"
+                                                    :spin="
+                                                        analysingEpisodeIds.includes(
+                                                            episode.id,
+                                                        )
+                                                    "
                                                     class="text-xs"
                                                 />
                                             </button>
@@ -750,5 +1103,37 @@ function episodeManagedTooltip(episode: EpisodeRow): string {
                 </div>
             </div>
         </PageContentBody>
+
+        <ConfirmDialog
+            v-model:open="isConfirmConvertOpen"
+            :title="confirmConvertTitle"
+            :description="confirmConvertDescription"
+            :confirm-label="`Queue ${confirmConvertCount} ${confirmConvertCount === 1 ? 'file' : 'files'}`"
+            :confirm-disabled="confirmConvertCount === 0"
+            :loading="isConfirmConverting"
+            @confirm="submitConfirmConvert"
+        >
+            <p
+                class="text-xs text-muted-foreground"
+                data-test="convert-recycle-note"
+            >
+                <template v-if="recycleBinEnabled">
+                    Originals will be moved to
+                    <code class="font-mono">.cidarr-recycle</code> (restorable
+                    in Activity → History).
+                </template>
+                <template v-else>
+                    Originals will be replaced in place after verification.
+                    Enable Recycle Bin in
+                    <Link
+                        :href="mediaManagementEdit.url()"
+                        class="text-link hover:text-link-hover hover:underline"
+                    >
+                        Media Management
+                    </Link>
+                    to keep backups.
+                </template>
+            </p>
+        </ConfirmDialog>
     </div>
 </template>

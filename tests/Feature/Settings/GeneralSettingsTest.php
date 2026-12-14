@@ -207,6 +207,25 @@ test('saves proxy settings encrypted, hides the password from the browser, and a
         ->assertSessionHasNoErrors();
 
     expect(new ArrConnector('http://radarr:7878', 'key')->config()->get('proxy'))->toBe('http://alice:s3cr%40t@proxy.lan:8080');
+
+    $this->actingAs($user)
+        ->put(route('settings.general.update'), [
+            'authentication_required' => 'enabled',
+            'username' => $user->username,
+            'proxy_enabled' => true,
+            'proxy_type' => 'http',
+            'proxy_hostname' => 'proxy.lan',
+            'proxy_port' => 8080,
+            'proxy_username' => 'alice',
+            'proxy_password' => '',
+            'clear_proxy_password' => true,
+            'proxy_bypass_local_addresses' => false,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(ProxySettings::current()->username)->toBe('alice')
+        ->and(ProxySettings::current()->password)->toBe('')
+        ->and(new ArrConnector('http://radarr:7878', 'key')->config()->get('proxy'))->toBe('http://proxy.lan:8080');
 });
 
 test('requires a proxy hostname and port when proxy is enabled', function () {
@@ -222,4 +241,21 @@ test('requires a proxy hostname and port when proxy is enabled', function () {
             'proxy_port' => '',
         ])
         ->assertSessionHasErrors(['proxy_hostname', 'proxy_port']);
+});
+
+test('ignores invalid dependent proxy fields when proxy is disabled', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->put(route('settings.general.update'), [
+            'authentication_required' => 'enabled',
+            'username' => $user->username,
+            'proxy_enabled' => false,
+            'proxy_type' => 'invalid-type',
+            'proxy_hostname' => '',
+            'proxy_port' => 99999,
+        ])
+        ->assertSessionHasNoErrors();
+
+    expect(ProxySettings::current()->enabled)->toBeFalse();
 });

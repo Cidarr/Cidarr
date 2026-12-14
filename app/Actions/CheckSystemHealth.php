@@ -178,7 +178,7 @@ final readonly class CheckSystemHealth
                     return new HealthCheck(
                         HealthCheckResult::Error,
                         "Free disk space on {$disk['path']} ({$freeFormatted} available) is below the configured minimum of {$minFormatted}. Conversions on this volume will fail until space is freed.",
-                        route('settings.media-management.edit', absolute: false),
+                        route('settings.media-management.edit', ['advanced' => 1], absolute: false),
                     );
                 }
 
@@ -190,7 +190,7 @@ final readonly class CheckSystemHealth
                     return new HealthCheck(
                         HealthCheckResult::Warning,
                         "Disk {$disk['path']} is {$usedPercent}% full ({$freeFormatted} free of {$totalFormatted}).",
-                        route('system.status', absolute: false),
+                        route('settings.media-management.edit', ['advanced' => 1], absolute: false),
                     );
                 }
 
@@ -229,7 +229,7 @@ final readonly class CheckSystemHealth
         return [new HealthCheck(
             HealthCheckResult::Warning,
             'No Sonarr or Radarr connection is enabled. Cidarr converts files when Sonarr or Radarr imports them, so add one in Settings → Sonarr or Settings → Radarr.',
-            $this->settingsLink(ArrType::Sonarr),
+            route('settings', absolute: false),
         )];
     }
 

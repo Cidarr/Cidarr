@@ -15,6 +15,8 @@ declare module 'vite/client' {
 declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
+            requireApproval: boolean;
+            recycleBinEnabled: boolean;
             [key: string]: unknown;
         };
     }

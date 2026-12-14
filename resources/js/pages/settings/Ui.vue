@@ -21,14 +21,18 @@ import { useAppearance } from '@/composables/useAppearance';
 import { usePendingChanges } from '@/composables/usePendingChanges';
 import type { Appearance, SelectOption } from '@/types';
 
+type FormatOption = SelectOption & {
+    hint?: string;
+};
+
 const props = defineProps<{
     shortDateFormat: string;
     longDateFormat: string;
     timeFormat: string;
     showRelativeDates: boolean;
-    shortDateFormatOptions: SelectOption[];
-    longDateFormatOptions: SelectOption[];
-    timeFormatOptions: SelectOption[];
+    shortDateFormatOptions: FormatOption[];
+    longDateFormatOptions: FormatOption[];
+    timeFormatOptions: FormatOption[];
 }>();
 
 const form = useForm({
@@ -56,6 +60,22 @@ const selectedTheme = computed<Appearance>({
     set: (value) => updateAppearance(value),
 });
 
+const selectedShortDateOption = computed(() =>
+    props.shortDateFormatOptions.find(
+        (option) => option.value === form.short_date_format,
+    ),
+);
+
+const selectedLongDateOption = computed(() =>
+    props.longDateFormatOptions.find(
+        (option) => option.value === form.long_date_format,
+    ),
+);
+
+const selectedTimeOption = computed(() =>
+    props.timeFormatOptions.find((option) => option.value === form.time_format),
+);
+
 function submit(): void {
     form.put(UiSettingsController.update.url(), {
         preserveScroll: true,
@@ -67,9 +87,9 @@ function submit(): void {
 </script>
 
 <template>
-    <Head title="UI Settings" />
-
     <form class="flex min-h-0 flex-1 flex-col" @submit.prevent="submit">
+        <Head title="UI Settings" />
+
         <PageToolbar>
             <PageToolbarButton
                 type="submit"
@@ -96,15 +116,34 @@ function submit(): void {
                             "
                             data-test="short-date-format-select"
                         >
-                            <SelectValue />
+                            <SelectValue>
+                                <template v-if="selectedShortDateOption">
+                                    <span>{{
+                                        selectedShortDateOption.label
+                                    }}</span>
+                                    <span
+                                        v-if="selectedShortDateOption.hint"
+                                        class="ml-2 text-xs text-muted-foreground"
+                                    >
+                                        {{ selectedShortDateOption.hint }}
+                                    </span>
+                                </template>
+                            </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem
                                 v-for="option in shortDateFormatOptions"
                                 :key="option.value"
                                 :value="option.value"
+                                :text-value="option.label"
                             >
-                                {{ option.label }}
+                                <span>{{ option.label }}</span>
+                                <span
+                                    v-if="option.hint"
+                                    class="text-xs text-muted-foreground"
+                                >
+                                    {{ option.hint }}
+                                </span>
                             </SelectItem>
                         </SelectContent>
                     </Select>
@@ -123,15 +162,34 @@ function submit(): void {
                             "
                             data-test="long-date-format-select"
                         >
-                            <SelectValue />
+                            <SelectValue>
+                                <template v-if="selectedLongDateOption">
+                                    <span>{{
+                                        selectedLongDateOption.label
+                                    }}</span>
+                                    <span
+                                        v-if="selectedLongDateOption.hint"
+                                        class="ml-2 text-xs text-muted-foreground"
+                                    >
+                                        {{ selectedLongDateOption.hint }}
+                                    </span>
+                                </template>
+                            </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem
                                 v-for="option in longDateFormatOptions"
                                 :key="option.value"
                                 :value="option.value"
+                                :text-value="option.label"
                             >
-                                {{ option.label }}
+                                <span>{{ option.label }}</span>
+                                <span
+                                    v-if="option.hint"
+                                    class="text-xs text-muted-foreground"
+                                >
+                                    {{ option.hint }}
+                                </span>
                             </SelectItem>
                         </SelectContent>
                     </Select>
@@ -148,15 +206,32 @@ function submit(): void {
                             :aria-invalid="Boolean(form.errors.time_format)"
                             data-test="time-format-select"
                         >
-                            <SelectValue />
+                            <SelectValue>
+                                <template v-if="selectedTimeOption">
+                                    <span>{{ selectedTimeOption.label }}</span>
+                                    <span
+                                        v-if="selectedTimeOption.hint"
+                                        class="ml-2 text-xs text-muted-foreground"
+                                    >
+                                        {{ selectedTimeOption.hint }}
+                                    </span>
+                                </template>
+                            </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                             <SelectItem
                                 v-for="option in timeFormatOptions"
                                 :key="option.value"
                                 :value="option.value"
+                                :text-value="option.label"
                             >
-                                {{ option.label }}
+                                <span>{{ option.label }}</span>
+                                <span
+                                    v-if="option.hint"
+                                    class="text-xs text-muted-foreground"
+                                >
+                                    {{ option.hint }}
+                                </span>
                             </SelectItem>
                         </SelectContent>
                     </Select>
@@ -182,7 +257,7 @@ function submit(): void {
                 <FormGroup
                     label="Theme"
                     for="theme"
-                    help-text="Saved in this browser. Auto follows your system appearance."
+                    help-text="Applies immediately and is saved in this browser. Auto follows your system appearance."
                 >
                     <Select v-model="selectedTheme">
                         <SelectTrigger id="theme" data-test="theme-select">

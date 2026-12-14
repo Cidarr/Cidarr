@@ -7,12 +7,19 @@ use App\Http\Integrations\Arr\Requests\GetApiInfo;
 use App\Http\Integrations\Arr\Requests\GetNotifications;
 use App\Http\Integrations\Arr\Requests\GetRootFolders;
 use App\Http\Integrations\Arr\Requests\GetSystemStatus;
+use App\Http\Integrations\Arr\Requests\UpdateNotification;
 use App\Jobs\SyncArrLibraryJob;
 use App\Models\ArrConnection;
 use App\Models\User;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request as PsrRequest;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
+use Saloon\Exceptions\Request\FatalRequestException;
 use Saloon\Http\Faking\MockResponse;
 use Saloon\Http\PendingRequest;
 use Saloon\Laravel\Facades\Saloon;
@@ -129,7 +136,8 @@ test('adds a connection after testing it, and stores the API key encrypted', fun
     $this->from(route('settings.arr.index', 'radarr'))
         ->post(route('settings.arr.store', 'radarr'), ['name' => 'Radarr 4K', 'url' => 'http://radarr:7878', 'api_key' => 'radarr-secret', 'enabled' => true, 'setup_webhook' => false])
         ->assertSessionHasNoErrors()
-        ->assertRedirect(route('settings.arr.index', 'radarr'));
+        ->assertRedirect(route('settings.arr.index', 'radarr'))
+        ->assertInertiaFlash('toast.message', 'Radarr connection added and library sync started.');
 
     $connection = ArrConnection::query()->sole();
     expect($connection->type)->toBe(ArrType::Radarr)
@@ -164,7 +172,8 @@ test('adds a connection and sets up its webhook automatically when requested', f
         ])
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('settings.arr.index', 'radarr'))
-        ->assertInertiaFlash('toast.type', 'success');
+        ->assertInertiaFlash('toast.type', 'success')
+        ->assertInertiaFlash('toast.message', 'Radarr connection added, webhook set up, and library sync started.');
 
     expect(ArrConnection::query()->sole()->cidarr_url)->toBe('http://cidarr:5656')
         ->and($webhookCreated)->toBeTrue();
@@ -210,7 +219,8 @@ test('saves a disabled connection without testing it', function () {
     Saloon::fake([]);
 
     $this->post(route('settings.arr.store', 'radarr'), ['name' => 'Radarr', 'url' => 'http://radarr:7878', 'api_key' => 'key', 'enabled' => false])
-        ->assertSessionHasNoErrors();
+        ->assertSessionHasNoErrors()
+        ->assertInertiaFlash('toast.message', 'Radarr connection added.');
 
     expect(ArrConnection::query()->sole()->enabled)->toBeFalse();
 });
@@ -400,4 +410,170 @@ test('queues an initial library import when an enabled connection is added or fi
     ])->assertSessionHasNoErrors();
 
     Queue::assertPushed(SyncArrLibraryJob::class, fn (SyncArrLibraryJob $job): bool => $job->arrConnectionId === $disabled->id);
+});
+
+test('the test button appends a Docker hint when localhost cannot be reached', function () {
+    Saloon::fake([
+        GetApiInfo::class => MockResponse::make()->throw(
+            fn (PendingRequest $request): FatalRequestException => new FatalRequestException(
+                new ConnectException(
+                    'cURL error 7: Failed to connect to localhost port 7878 after 1 ms: Connection refused (see https://curl.haxx.se/libcurl/c/libcurl-errors.html)',
+                    new PsrRequest('GET', 'http://localhost:7878/api'),
+                ),
+                $request,
+            ),
+        ),
+    ]);
+
+    $this->postJson(route('settings.arr.test', 'radarr'), [
+        'url' => 'http://localhost:7878',
+        'api_key' => 'key',
+    ])
+        ->assertOk()
+        ->assertJson(['successful' => false])
+        ->assertJsonPath('message', fn (string $message): bool => str_contains($message, 'Connection refused.')
+            && str_contains($message, 'http://radarr:7878'));
+});
+
+test('updates the webhook on save when update_webhook is requested after changing cidarr_url', function () {
+    $connection = ArrConnection::factory()->create([
+        'name' => 'Radarr 4K',
+        'url' => 'http://radarr:7878',
+        'cidarr_url' => 'http://cidarr:5656',
+        'api_version' => 'v3',
+    ]);
+    $apiKey = app(EnsureApiKey::class)->handle();
+    $expectedUrl = "https://cidarr.lan/api/v1/webhook/{$connection->id}?apikey={$apiKey}";
+    $webhookUpdated = false;
+
+    Saloon::fake([
+        GetApiInfo::class => MockResponse::make(['current' => 'v3']),
+        GetSystemStatus::class => MockResponse::make(['appName' => 'Radarr', 'instanceName' => 'Radarr 4K', 'version' => '7.0.3.10918']),
+        GetRootFolders::class => MockResponse::make([['path' => '/movies', 'accessible' => true, 'freeSpace' => 1000]]),
+        GetNotifications::class => MockResponse::make([[
+            'id' => 7,
+            'name' => 'Cidarr',
+            'implementation' => 'Webhook',
+            'tags' => [],
+            'fields' => [['name' => 'url', 'value' => "http://cidarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}"]],
+        ]]),
+        UpdateNotification::class => function (PendingRequest $request) use ($expectedUrl, &$webhookUpdated): MockResponse {
+            $body = $request->body()?->all() ?? [];
+            $webhookUpdated = ($body['fields'][0]['value'] ?? null) === $expectedUrl;
+
+            return MockResponse::make(['id' => 7, 'name' => 'Cidarr', 'implementation' => 'Webhook'], 202);
+        },
+    ]);
+
+    $this->from(route('settings.arr.index', 'radarr'))
+        ->put(route('settings.arr.update', ['radarr', $connection]), [
+            'name' => 'Radarr 4K',
+            'url' => 'http://radarr:7878',
+            'cidarr_url' => 'https://cidarr.lan/',
+            'api_key' => '',
+            'enabled' => true,
+            'update_webhook' => true,
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('settings.arr.index', 'radarr'))
+        ->assertInertiaFlash('toast.type', 'success');
+
+    expect($connection->fresh()?->cidarr_url)->toBe('https://cidarr.lan')
+        ->and($webhookUpdated)->toBeTrue();
+});
+
+test('keeps saved connection and flashes a warning when update_webhook fails on edit', function () {
+    $connection = ArrConnection::factory()->create([
+        'name' => 'Radarr 4K',
+        'url' => 'http://radarr:7878',
+        'cidarr_url' => 'http://cidarr:5656',
+        'api_version' => 'v3',
+    ]);
+
+    Saloon::fake([
+        GetApiInfo::class => MockResponse::make(['current' => 'v3']),
+        GetSystemStatus::class => MockResponse::make(['appName' => 'Radarr', 'instanceName' => 'Radarr 4K', 'version' => '7.0.3.10918']),
+        GetRootFolders::class => MockResponse::make([['path' => '/movies', 'accessible' => true, 'freeSpace' => 1000]]),
+        GetNotifications::class => MockResponse::make([]),
+        AddNotification::class => MockResponse::make([
+            ['propertyName' => 'Url', 'errorMessage' => 'Unable to send test message: Connection refused'],
+        ], 400),
+    ]);
+
+    $this->from(route('settings.arr.index', 'radarr'))
+        ->put(route('settings.arr.update', ['radarr', $connection]), [
+            'name' => 'Radarr 4K',
+            'url' => 'http://radarr:7878',
+            'cidarr_url' => 'http://localhost:5656',
+            'api_key' => '',
+            'enabled' => true,
+            'update_webhook' => true,
+        ])
+        ->assertSessionHasNoErrors()
+        ->assertRedirect(route('settings.arr.index', 'radarr'))
+        ->assertInertiaFlash('toast.type', 'warning');
+
+    expect($connection->fresh()?->cidarr_url)->toBe('http://localhost:5656');
+});
+
+test('exposes missing and unwritable root folders via deferred rootFolderIssues prop', function () {
+    Storage::fake();
+    Storage::makeDirectory('existing-movies');
+    $existingPath = Storage::path('existing-movies');
+
+    $readOnlyPath = sys_get_temp_dir().'/cidarr-arr-ro-'.Str::uuid();
+    File::makeDirectory($readOnlyPath, 0755, true);
+    File::chmod($readOnlyPath, 0555);
+
+    try {
+        $radarr = ArrConnection::factory()->create(['name' => 'Radarr 4K', 'url' => 'http://radarr:7878']);
+        ArrConnection::factory()->create(['name' => 'Disabled Radarr', 'url' => 'http://radarr-off:7878', 'enabled' => false]);
+
+        $rootFolders = [
+            ['path' => $existingPath, 'accessible' => true],
+            ['path' => '/unmapped-movies', 'accessible' => true],
+        ];
+
+        if (posix_getuid() !== 0) {
+            $rootFolders[] = ['path' => $readOnlyPath, 'accessible' => true];
+        }
+
+        Saloon::fake([
+            GetApiInfo::class => MockResponse::make(['current' => 'v3']),
+            GetSystemStatus::class => MockResponse::make(['appName' => 'Radarr', 'instanceName' => 'Radarr 4K', 'version' => '5.0.0']),
+            GetRootFolders::class => MockResponse::make($rootFolders),
+            GetNotifications::class => MockResponse::make([]),
+        ]);
+
+        $expected = [
+            [
+                'arrConnectionId' => $radarr->id,
+                'connectionName' => 'Radarr 4K',
+                'remotePath' => '/unmapped-movies',
+                'localPath' => '/unmapped-movies',
+                'issue' => 'missing',
+            ],
+        ];
+
+        if (posix_getuid() !== 0) {
+            $expected[] = [
+                'arrConnectionId' => $radarr->id,
+                'connectionName' => 'Radarr 4K',
+                'remotePath' => $readOnlyPath,
+                'localPath' => $readOnlyPath,
+                'issue' => 'unwritable',
+            ];
+        }
+
+        $this->get(route('settings.arr.index', 'radarr'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->missing('rootFolderIssues')
+                ->loadDeferredProps(fn (Assert $reload) => $reload
+                    ->where('rootFolderIssues', $expected),
+                ),
+            );
+    } finally {
+        File::chmod($readOnlyPath, 0755);
+        File::deleteDirectory($readOnlyPath);
+    }
 });

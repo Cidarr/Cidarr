@@ -1,6 +1,6 @@
-# Copy video #0 (h264 1920×1080) as it is.
-# Make an AAC stereo track in English from audio #1 (dts 6 ch), the default track.
-# Convert audio #1 (dts 6 ch) to AC3 6 ch.
+# Copy video #0 (H.264 1920×1080) as it is.
+# Make a default AAC stereo track in English from audio #1 (DTS 5.1).
+# Convert audio #1 (DTS 5.1) to AC-3 5.1.
 -hide_banner
 -nostdin
 -i

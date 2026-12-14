@@ -2,6 +2,7 @@
 
 namespace App\Data;
 
+use App\Support\MediaLabel;
 use Illuminate\Support\Str;
 
 final readonly class AudioStream
@@ -43,8 +44,11 @@ final readonly class AudioStream
 
     public function describe(): string
     {
-        $codec = $this->codec === 'aac' && ! in_array($this->profile, [null, 'LC'], true) ? $this->profile : $this->codec;
+        $codec = $this->codec === 'aac' && $this->profile !== null && $this->profile !== 'LC'
+            ? $this->profile
+            : MediaLabel::codec($this->codec);
+        $channels = MediaLabel::channels($this->channels, $this->channelLayout);
 
-        return "#{$this->index} ({$codec} {$this->channels} ch)";
+        return "#{$this->index} ({$codec} {$channels})";
     }
 }

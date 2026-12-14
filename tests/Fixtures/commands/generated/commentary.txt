@@ -1,7 +1,7 @@
-# Copy video #0 (h264 1280×720) as it is.
-# Make an AAC stereo track in English from audio #1 (ac3 6 ch), the default track.
-# Copy audio #1 (ac3 6 ch) as it is.
-# Copy audio #2 (aac 2 ch) as it is.
+# Copy video #0 (H.264 1280×720) as it is.
+# Make a default AAC stereo track in English from audio #1 (AC-3 5.1).
+# Copy audio #1 (AC-3 5.1) as it is.
+# Copy audio #2 (AAC Stereo) as it is.
 -hide_banner
 -nostdin
 -i

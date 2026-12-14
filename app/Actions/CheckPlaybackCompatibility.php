@@ -12,40 +12,18 @@ use App\Data\SubtitleStream;
 use App\Data\VideoStream;
 use App\Enums\ChromaSubsampling;
 use App\Enums\ProblemArea;
+use App\Support\MediaLabel;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 
 final readonly class CheckPlaybackCompatibility
 {
+    public const string FASTSTART_CHECK = 'Faststart';
+
     public const string H264_LEVEL_CHECK = 'H.264 level';
 
     public const string CLOSED_CAPTIONS_CHECK = 'Embedded captions';
-
-    private const array CODEC_NAMES = [
-        'h264' => 'H.264',
-        'hevc' => 'HEVC',
-        'av1' => 'AV1',
-        'vp9' => 'VP9',
-        'mpeg2video' => 'MPEG-2',
-        'mpeg4' => 'MPEG-4 Part 2',
-        'vc1' => 'VC-1',
-        'aac' => 'AAC',
-        'ac3' => 'AC3',
-        'eac3' => 'EAC3',
-        'dts' => 'DTS',
-        'truehd' => 'TrueHD',
-        'flac' => 'FLAC',
-        'opus' => 'Opus',
-        'vorbis' => 'Vorbis',
-        'mp3' => 'MP3',
-        'hdmv_pgs_subtitle' => 'PGS',
-        'dvd_subtitle' => 'VobSub',
-        'dvb_subtitle' => 'DVB',
-        'matroska' => 'Matroska',
-        'avi' => 'AVI',
-        'mpegts' => 'MPEG-TS',
-    ];
 
     public function __construct(private PickMainAudioTracks $pickMainAudioTracks) {}
 
@@ -85,7 +63,7 @@ final readonly class CheckPlaybackCompatibility
                     ProblemArea::Container,
                     'Container',
                     false,
-                    'The container is '.self::name($info->formats->first() ?? 'unknown').'; it needs to be MP4.',
+                    'The container is '.($info->formats->first() !== null ? MediaLabel::container($info->formats->first()) : 'unknown').'; it needs to be MP4.',
                 ),
                 $isQuickTime => new CompatibilityCheck(
                     ProblemArea::Container,
@@ -100,7 +78,7 @@ final readonly class CheckPlaybackCompatibility
         if ($info->faststart !== null) {
             $checks->push(new CompatibilityCheck(
                 ProblemArea::Container,
-                'Faststart',
+                self::FASTSTART_CHECK,
                 $info->faststart,
                 $info->faststart
                     ? 'Index at front of file'
@@ -138,19 +116,22 @@ final readonly class CheckPlaybackCompatibility
                 ProblemArea::Video,
                 'Video codec',
                 $isH264,
-                $isH264 ? 'H.264' : 'The video is '.self::name($video->codec).'; it needs to be H.264.',
+                $isH264 ? 'H.264' : 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.264.',
             ),
         ]);
 
         if ($isH264) {
             $profilePassed = in_array($video->profile, $profile->videoProfiles, true);
+            $profileLabel = $video->profile !== null && Str::trim($video->profile) !== '' ? $video->profile : null;
             $checks->push(new CompatibilityCheck(
                 ProblemArea::Video,
                 'H.264 profile',
                 $profilePassed,
-                $profilePassed
-                    ? (string) $video->profile
-                    : "H.264 profile {$video->profile} isn't supported everywhere; it needs to be High, Main or Baseline.",
+                match (true) {
+                    $profilePassed => (string) $video->profile,
+                    $profileLabel !== null => "H.264 profile {$profileLabel} isn't supported everywhere; it needs to be High, Main or Baseline.",
+                    default => 'Unknown H.264 profile; it needs to be High, Main or Baseline.',
+                },
             ));
 
             if ($video->level !== null) {
@@ -263,14 +244,14 @@ final readonly class CheckPlaybackCompatibility
             ->reject(fn (AudioStream $main, string $language): bool => $mainStereo->contains(
                 fn (AudioStream $stream): bool => self::languageOf($stream) === $language,
             ))
-            ->map(fn (AudioStream $main, string $language): string => 'There is no AAC stereo track in '.self::language($language).'; '
+            ->map(fn (AudioStream $main, string $language): string => 'There is no AAC stereo track '.self::languageScope($language).'; '
                 .($main->channels <= 2 ? "audio {$main->describe()} will be converted to AAC." : "one will be made from {$main->describe()}."));
 
         $defaultLanguageHasStereo = ! $missingStereo->has(self::languageOf($default));
 
         $unsupported = $streams
             ->reject(fn (AudioStream $stream): bool => in_array($stream->codec, $profile->keptAudioCodecs, true))
-            ->map(fn (AudioStream $stream): string => "Audio {$stream->describe()} is ".self::name($stream->codec).'; it will be converted.');
+            ->map(fn (AudioStream $stream): string => "Audio {$stream->describe()} isn't supported everywhere; it will be converted.");
 
         $checks = collect();
 
@@ -332,7 +313,7 @@ final readonly class CheckPlaybackCompatibility
                 'Subtitles',
                 false,
                 Str::plural('Subtitle', $images->count()).' '.$images->map(fn (SubtitleStream $stream): string => "#{$stream->index}")->join(', ', ' and ')
-                    .' '.($images->count() === 1 ? 'is a ' : 'are ').self::name($codec).' image '.Str::plural('subtitle', $images->count())
+                    .' '.($images->count() === 1 ? 'is a ' : 'are ').MediaLabel::codec($codec).' image '.Str::plural('subtitle', $images->count())
                     .'; MP4 can\'t hold '.($images->count() === 1 ? 'it' : 'them').', so '.($images->count() === 1 ? 'it' : 'they').' will be dropped.',
             ))
             ->values();
@@ -346,18 +327,15 @@ final readonly class CheckPlaybackCompatibility
     {
         return $subtitles
             ->filter(fn (SubtitleStream $stream): bool => in_array($stream->codec, ['ass', 'ssa'], true))
-            ->map(fn (SubtitleStream $stream): string => "Subtitle #{$stream->index} is ".Str::upper($stream->codec).'; it will become plain text and lose its styling.')
+            ->map(fn (SubtitleStream $stream): string => "Subtitle #{$stream->index} is ".MediaLabel::codec($stream->codec).'; it will become plain text and lose its styling.')
             ->values();
     }
 
-    private static function name(string $codec): string
+    private static function languageScope(string $language): string
     {
-        return self::CODEC_NAMES[$codec] ?? Str::upper($codec);
-    }
-
-    private static function language(string $language): string
-    {
-        return $language === PickMainAudioTracks::UNKNOWN_LANGUAGE ? 'tracks without a language' : PickMainAudioTracks::languageName($language);
+        return $language === PickMainAudioTracks::UNKNOWN_LANGUAGE
+            ? 'for untagged audio'
+            : 'in '.PickMainAudioTracks::languageName($language);
     }
 
     private static function languageOf(AudioStream $stream): string

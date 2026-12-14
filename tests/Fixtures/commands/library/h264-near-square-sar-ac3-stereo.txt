@@ -1,10 +1,10 @@
-# Copy video #0 (h264 1920×796) as it is.
-# Convert audio #1 (ac3 2 ch) to AAC as the stereo track in French, the default track.
-# Convert audio #2 (ac3 2 ch) to AAC as the stereo track in English.
-# Keep subtitle #3 (subrip) as MP4 text.
-# Keep subtitle #4 (subrip) as MP4 text.
-# Keep subtitle #5 (subrip) as MP4 text.
-# Keep subtitle #6 (subrip) as MP4 text.
+# Copy video #0 (H.264 1920×796) as it is.
+# Convert audio #1 (AC-3 Stereo) to AAC as the default stereo track in French.
+# Convert audio #2 (AC-3 Stereo) to AAC as the stereo track in English.
+# Keep subtitle #3 (SRT) as MP4 text.
+# Keep subtitle #4 (SRT) as MP4 text.
+# Keep subtitle #5 (SRT) as MP4 text.
+# Keep subtitle #6 (SRT) as MP4 text.
 -hide_banner
 -nostdin
 -i

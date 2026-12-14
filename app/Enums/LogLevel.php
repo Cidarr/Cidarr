@@ -7,8 +7,8 @@ use Illuminate\Support\Facades\Log;
 
 enum LogLevel: string
 {
-    case Info = 'info';
     case Debug = 'debug';
+    case Info = 'info';
     case Warning = 'warning';
 
     private const string SETTING = 'log_level';

@@ -1,5 +1,5 @@
-# Copy video #0 (h264 1920×1080) as it is.
-# Copy audio #2 (aac 2 ch) as the AAC stereo track (no language), the default track.
+# Copy video #0 (H.264 1920×1080) as it is.
+# Copy audio #2 (AAC Stereo) as the default AAC stereo track.
 -hide_banner
 -nostdin
 -i

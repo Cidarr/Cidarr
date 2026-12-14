@@ -20,21 +20,29 @@ class MediaManagementController extends Controller
     {
         $current = MediaManagementSettings::current();
 
+        $recycleBin = $request->boolean('recycle_bin');
+        $skipFreeSpaceCheck = $request->boolean('skip_free_space_check');
+        $setPermissions = $request->has('set_permissions')
+            ? $request->boolean('set_permissions')
+            : $current->setPermissions;
+
         new MediaManagementSettings(
-            recycleBin: $request->boolean('recycle_bin'),
-            recycleBinCleanupDays: $request->integer('recycle_bin_cleanup_days'),
-            skipFreeSpaceCheck: $request->boolean('skip_free_space_check'),
-            minimumFreeSpaceMb: $request->integer('minimum_free_space_mb'),
+            recycleBin: $recycleBin,
+            recycleBinCleanupDays: $recycleBin
+                ? $request->integer('recycle_bin_cleanup_days')
+                : $current->recycleBinCleanupDays,
+            skipFreeSpaceCheck: $skipFreeSpaceCheck,
+            minimumFreeSpaceMb: $skipFreeSpaceCheck
+                ? $current->minimumFreeSpaceMb
+                : $request->integer('minimum_free_space_mb'),
             preserveFileDate: $request->has('preserve_file_date')
                 ? $request->boolean('preserve_file_date')
                 : $current->preserveFileDate,
-            setPermissions: $request->has('set_permissions')
-                ? $request->boolean('set_permissions')
-                : $current->setPermissions,
-            chmodFile: $request->has('chmod_file')
+            setPermissions: $setPermissions,
+            chmodFile: $setPermissions && $request->has('chmod_file')
                 ? $request->string('chmod_file')->toString()
                 : $current->chmodFile,
-            chownGroup: $request->has('chown_group')
+            chownGroup: $setPermissions && $request->has('chown_group')
                 ? ($request->filled('chown_group') ? $request->string('chown_group')->toString() : null)
                 : $current->chownGroup,
             requireApproval: $request->has('require_approval')
