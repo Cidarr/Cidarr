@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM ghcr.io/linuxserver/baseimage-alpine:3.24 AS base
+FROM ghcr.io/linuxserver/baseimage-alpine:3.25 AS base
 
 RUN \
   apk add --no-cache \
