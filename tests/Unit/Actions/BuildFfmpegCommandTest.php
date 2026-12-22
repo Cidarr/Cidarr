@@ -10,6 +10,9 @@ use App\Actions\PlanVideoTrack;
 use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
+use App\Enums\AudioLanguageMode;
+use App\Enums\AudioMode;
+use App\Enums\ContainerFormat;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Str;
 
@@ -316,4 +319,144 @@ test('omits maxrate and bufsize when max bitrate limiting is disabled', function
         ->and($command->arguments->contains('-bufsize:v:0'))->toBeFalse()
         ->and($command->steps->first())->toContain('CRF 19')
         ->and($command->steps->first())->not->toContain('up to');
+});
+
+test('muxes to MKV without faststart and copies audio, PGS, and ASS subtitles in MKV copy mode', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'MKV Copy',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mkv,
+        audioMode: AudioMode::Copy,
+    );
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([
+                compliantVideo(),
+                audioTrack('truehd', 8, disposition: ['default' => 1]),
+                ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'tags' => ['language' => 'eng']],
+                ['codec_type' => 'subtitle', 'codec_name' => 'ass', 'tags' => ['language' => 'eng']],
+                ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'eng']],
+            ], format: 'mov,mp4,m4a,3gp,3g2,mj2'),
+            $profile,
+            'in.mp4',
+            'out.mkv',
+        );
+
+    expect(option($command, '-f'))->toBe('matroska')
+        ->and($command->arguments->contains('-movflags'))->toBeFalse()
+        ->and(option($command, '-c:a:0'))->toBe('copy')
+        ->and(option($command, '-disposition:a:0'))->toBe('default')
+        ->and(option($command, '-c:s:0'))->toBe('copy')
+        ->and(option($command, '-c:s:1'))->toBe('copy')
+        ->and(option($command, '-c:s:2'))->toBe('subrip');
+});
+
+test('drops surround, commentary, accessibility, and excluded languages in stereo-only mode', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'English Stereo',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        audioMode: AudioMode::StereoOnly,
+        dropCommentary: true,
+        dropAccessibility: true,
+        audioLanguageMode: AudioLanguageMode::Skip,
+        audioLanguages: ['fra'],
+    );
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([
+                compliantVideo(),
+                audioTrack('eac3', 6, ['language' => 'eng'], ['default' => 1]),
+                audioTrack('aac', 2, ['language' => 'eng', 'title' => 'Commentary'], ['comment' => 1]),
+                audioTrack('aac', 2, ['language' => 'eng', 'title' => 'Audio Description'], ['visual_impaired' => 1]),
+                audioTrack('aac', 2, ['language' => 'fre']),
+            ]),
+            $profile,
+            'in.mkv',
+            'out.mp4',
+        );
+
+    $mapped = $command->arguments->filter(fn (string $argument): bool => Str::startsWith($argument, '0:'))->values()->all();
+
+    expect($mapped)->toBe(['0:0', '0:1'])
+        ->and(option($command, '-c:a:0'))->toBe('aac')
+        ->and(option($command, '-ac:a:0'))->toBe('2')
+        ->and(option($command, '-disposition:a:0'))->toBe('default')
+        ->and($command->arguments->contains('-c:a:1'))->toBeFalse();
+});
+
+test('keepMainAudioOnly with stereo-only and keep English guarantees a single audio track even with unlabelled stereo and multi-dub fallback', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'Single Track',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        audioMode: AudioMode::StereoOnly,
+        audioLanguageMode: AudioLanguageMode::Keep,
+        audioLanguages: ['eng'],
+        keepMainAudioOnly: true,
+    );
+
+    $builder = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks);
+
+    $englishMultiStereo = $builder->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('eac3', 6, ['language' => 'eng'], ['default' => 1]),
+            audioTrack('ac3', 2, ['language' => 'eng']),
+            audioTrack('aac', 2, ['language' => 'eng', 'title' => 'Isolated Score']),
+        ]),
+        $profile,
+        'in.mkv',
+        'out.mp4',
+    );
+
+    $foreignMultiDub = $builder->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('eac3', 6, ['language' => 'jpn'], ['default' => 1]),
+            audioTrack('aac', 2, ['language' => 'fre']),
+            audioTrack('aac', 2, ['language' => 'ger']),
+        ]),
+        $profile,
+        'in.mkv',
+        'out.mp4',
+    );
+
+    expect($englishMultiStereo->arguments->filter(fn (string $arg): bool => Str::startsWith($arg, '0:'))->values()->all())->toBe(['0:0', '0:1'])
+        ->and($englishMultiStereo->arguments->contains('-c:a:1'))->toBeFalse()
+        ->and($foreignMultiDub->arguments->filter(fn (string $arg): bool => Str::startsWith($arg, '0:'))->values()->all())->toBe(['0:0', '0:1'])
+        ->and($foreignMultiDub->arguments->contains('-c:a:1'))->toBeFalse();
 });

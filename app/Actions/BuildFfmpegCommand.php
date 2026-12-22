@@ -6,6 +6,7 @@ use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
+use App\Enums\ContainerFormat;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use InvalidArgumentException;
@@ -26,7 +27,7 @@ final readonly class BuildFfmpegCommand
 
         $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report)])
             ->concat($this->planAudioTracks->handle($info->audioStreams, $report->mainAudioTracks, $profile))
-            ->concat($this->planSubtitleTracks->handle($info->subtitleStreams));
+            ->concat($this->planSubtitleTracks->handle($info->subtitleStreams, $profile));
 
         $kept = $tracks->reject(fn (PlannedTrack $track): bool => $track->dropped)->values();
 
@@ -42,8 +43,10 @@ final readonly class BuildFfmpegCommand
                 ->concat([
                     '-map_metadata', '0',
                     '-map_chapters', '0',
-                    '-movflags', '+faststart', // moves the index (moov) to the front so players can start before the whole file has arrived
-                    '-f', 'mp4',
+                    ...($profile->container === ContainerFormat::Mp4
+                        ? ['-movflags', '+faststart'] // moves the index (moov) to the front so players can start before the whole file has arrived
+                        : []),
+                    '-f', $profile->container->ffmpegFormat(),
                     $output,
                 ])
                 ->values(),
@@ -54,9 +57,11 @@ final readonly class BuildFfmpegCommand
         );
     }
 
-    public static function defaultOutputFor(string $input): string
+    public static function defaultOutputFor(string $input, ContainerFormat $container = ContainerFormat::Mp4): string
     {
-        return File::dirname($input).'/'.File::name($input).(File::extension($input) === 'mp4' ? '.converted' : '').'.mp4';
+        $extension = $container->extension();
+
+        return File::dirname($input).'/'.File::name($input).(File::extension($input) === $extension ? '.converted' : '').".{$extension}";
     }
 
     /**

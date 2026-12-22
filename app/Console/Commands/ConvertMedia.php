@@ -8,6 +8,7 @@ use App\Actions\CheckPlaybackCompatibility;
 use App\Actions\ConvertMediaFile;
 use App\Actions\ReplaceOriginal;
 use App\Data\ConversionProgress;
+use App\Enums\ContainerFormat;
 use App\Exceptions\ConversionFailed;
 use App\Exceptions\ProbeFailed;
 use App\Exceptions\ReplaceFailed;
@@ -36,26 +37,26 @@ class ConvertMedia extends Command
             return self::FAILURE;
         }
 
-        $replace = (bool) $this->option('replace');
-        $useRecycleBin = (bool) $this->option('recycle-bin');
-        $output = $replace
-            ? ReplaceOriginal::replacementPathFor($path)
-            : (string) ($this->argument('output') ?? BuildFfmpegCommand::defaultOutputFor($path));
-        $outputProblem = $replace
-            ? $this->replaceProblem($replaceOriginal, $path, $useRecycleBin)
-            : $this->outputProblem($path, $output);
-
-        if ($outputProblem !== null) {
-            $this->components->error($outputProblem);
-
-            return self::FAILURE;
-        }
-
         $profileOption = $this->option('profile');
         $profile = Profile::resolvePlaybackProfile(is_string($profileOption) ? $profileOption : null);
 
         if ($profile === null) {
             $this->components->error("Profile not found: {$profileOption}");
+
+            return self::FAILURE;
+        }
+
+        $replace = (bool) $this->option('replace');
+        $useRecycleBin = (bool) $this->option('recycle-bin');
+        $output = $replace
+            ? ReplaceOriginal::replacementPathFor($path, $profile->container)
+            : (string) ($this->argument('output') ?? BuildFfmpegCommand::defaultOutputFor($path, $profile->container));
+        $outputProblem = $replace
+            ? $this->replaceProblem($replaceOriginal, $path, $useRecycleBin, $profile->container)
+            : $this->outputProblem($path, $output);
+
+        if ($outputProblem !== null) {
+            $this->components->error($outputProblem);
 
             return self::FAILURE;
         }
@@ -144,14 +145,14 @@ class ConvertMedia extends Command
         return self::SUCCESS;
     }
 
-    private function replaceProblem(ReplaceOriginal $replaceOriginal, string $path, bool $useRecycleBin): ?string
+    private function replaceProblem(ReplaceOriginal $replaceOriginal, string $path, bool $useRecycleBin, ContainerFormat $container): ?string
     {
         if ($this->argument('output') !== null) {
             return 'Leave out the output when using --replace: the converted file takes the place of the original.';
         }
 
         try {
-            $replaceOriginal->recycleBinPathFor($path, $useRecycleBin);
+            $replaceOriginal->recycleBinPathFor($path, $useRecycleBin, $container);
         } catch (ReplaceFailed $exception) {
             return $exception->getMessage();
         }

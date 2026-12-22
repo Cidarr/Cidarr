@@ -4,8 +4,8 @@ namespace App\Actions;
 
 use App\Data\AudioStream;
 use App\Data\MediaInfo;
+use App\Support\LanguageCode;
 use Illuminate\Support\Collection;
-use Locale;
 
 final class PickMainAudioTracks
 {
@@ -16,23 +16,37 @@ final class PickMainAudioTracks
      */
     public function handle(MediaInfo $info): Collection
     {
-        $mainTracks = $info->audioStreams
+        return $this->handleStreams($info->audioStreams);
+    }
+
+    /**
+     * @param  Collection<int, AudioStream>  $streams
+     * @return Collection<string, AudioStream>
+     */
+    public function handleStreams(Collection $streams): Collection
+    {
+        $mainTracks = $streams
             ->reject(fn (AudioStream $stream): bool => $stream->isSecondary())
-            ->groupBy(fn (AudioStream $stream): string => $stream->language ?? self::UNKNOWN_LANGUAGE)
-            ->map(fn (Collection $streams): AudioStream => $this->best($streams));
+            ->groupBy(fn (AudioStream $stream): string => self::languageKey($stream->language))
+            ->map(fn (Collection $group): AudioStream => $this->best($group));
 
-        if ($mainTracks->isEmpty() && $info->audioStreams->isNotEmpty()) {
-            $best = $this->best($info->audioStreams);
+        if ($mainTracks->isEmpty() && $streams->isNotEmpty()) {
+            $best = $this->best($streams);
 
-            return collect([$best->language ?? self::UNKNOWN_LANGUAGE => $best]);
+            return collect([self::languageKey($best->language) => $best]);
         }
 
         return $mainTracks;
     }
 
+    public static function languageKey(?string $language): string
+    {
+        return LanguageCode::normalize($language) ?? self::UNKNOWN_LANGUAGE;
+    }
+
     public static function languageName(string $language): string
     {
-        return $language === self::UNKNOWN_LANGUAGE ? 'No language' : (Locale::getDisplayLanguage($language, 'en') ?: $language);
+        return $language === self::UNKNOWN_LANGUAGE ? 'No language' : LanguageCode::label($language);
     }
 
     /**

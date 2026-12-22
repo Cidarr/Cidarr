@@ -3,6 +3,10 @@
 namespace App\Models;
 
 use App\Data\PlaybackProfile;
+use App\Enums\AudioLanguageMode;
+use App\Enums\AudioMode;
+use App\Enums\ContainerFormat;
+use App\Support\LanguageCode;
 use Database\Factories\ProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -17,6 +21,7 @@ use Illuminate\Support\Str;
  * @property string $name
  * @property string|null $builtin_key
  * @property bool $is_default
+ * @property ContainerFormat $container
  * @property int|null $max_long_side
  * @property int|null $max_short_side
  * @property float|null $max_frame_rate
@@ -26,6 +31,12 @@ use Illuminate\Support\Str;
  * @property array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}> $bitrate_ladder
  * @property int $stereo_bitrate
  * @property int $surround_bitrate
+ * @property AudioMode $audio_mode
+ * @property bool $keep_main_audio_only
+ * @property bool $drop_commentary
+ * @property bool $drop_accessibility
+ * @property AudioLanguageMode $audio_language_mode
+ * @property array<int, string>|null $audio_languages
  * @property array<int, string>|null $arr_tags
  * @property string $rules_hash
  * @property Carbon|null $created_at
@@ -35,6 +46,7 @@ use Illuminate\Support\Str;
     'name',
     'builtin_key',
     'is_default',
+    'container',
     'max_long_side',
     'max_short_side',
     'max_frame_rate',
@@ -44,6 +56,12 @@ use Illuminate\Support\Str;
     'bitrate_ladder',
     'stereo_bitrate',
     'surround_bitrate',
+    'audio_mode',
+    'keep_main_audio_only',
+    'drop_commentary',
+    'drop_accessibility',
+    'audio_language_mode',
+    'audio_languages',
     'arr_tags',
     'rules_hash',
 ])]
@@ -58,6 +76,7 @@ class Profile extends Model
     {
         static::saving(function (self $profile): void {
             $profile->arr_tags = self::normalizeTags($profile->arr_tags);
+            $profile->audio_languages = LanguageCode::normalizeList($profile->audio_languages);
             $profile->rules_hash = self::computeRulesHash($profile->rulesPayload());
         });
     }
@@ -111,6 +130,7 @@ class Profile extends Model
      * @return array<string, array{
      *     name: string,
      *     builtin_key: string,
+     *     container: ContainerFormat,
      *     max_long_side: int|null,
      *     max_short_side: int|null,
      *     max_frame_rate: float|null,
@@ -119,7 +139,13 @@ class Profile extends Model
      *     limit_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
      *     stereo_bitrate: int,
-     *     surround_bitrate: int
+     *     surround_bitrate: int,
+     *     audio_mode: AudioMode,
+     *     keep_main_audio_only: bool,
+     *     drop_commentary: bool,
+     *     drop_accessibility: bool,
+     *     audio_language_mode: AudioLanguageMode,
+     *     audio_languages: array<int, string>
      * }>
      */
     public static function builtinDefinitions(): array
@@ -130,6 +156,7 @@ class Profile extends Model
             self::BUILTIN_UNIVERSAL => [
                 'name' => $universal->name,
                 'builtin_key' => self::BUILTIN_UNIVERSAL,
+                'container' => $universal->container,
                 'max_long_side' => $universal->maxLongSide,
                 'max_short_side' => $universal->maxShortSide,
                 'max_frame_rate' => $universal->maxFrameRate,
@@ -139,6 +166,12 @@ class Profile extends Model
                 'bitrate_ladder' => $universal->bitrateLadder,
                 'stereo_bitrate' => $universal->stereoBitrate,
                 'surround_bitrate' => $universal->surroundBitrate,
+                'audio_mode' => $universal->audioMode,
+                'keep_main_audio_only' => $universal->keepMainAudioOnly,
+                'drop_commentary' => $universal->dropCommentary,
+                'drop_accessibility' => $universal->dropAccessibility,
+                'audio_language_mode' => $universal->audioLanguageMode,
+                'audio_languages' => $universal->audioLanguages,
             ],
         ];
     }
@@ -166,6 +199,7 @@ class Profile extends Model
 
     /**
      * @param  array{
+     *     container?: ContainerFormat|string|null,
      *     max_long_side: int|null,
      *     max_short_side: int|null,
      *     max_frame_rate: float|null,
@@ -174,7 +208,13 @@ class Profile extends Model
      *     limit_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
      *     stereo_bitrate: int,
-     *     surround_bitrate: int
+     *     surround_bitrate: int,
+     *     audio_mode?: AudioMode|string|null,
+     *     keep_main_audio_only?: bool,
+     *     drop_commentary?: bool,
+     *     drop_accessibility?: bool,
+     *     audio_language_mode?: AudioLanguageMode|string|null,
+     *     audio_languages?: array<int, string>|null
      * }  $rules
      */
     public static function computeRulesHash(array $rules): string
@@ -185,7 +225,20 @@ class Profile extends Model
             $rules['max_frame_rate'],
         );
 
-        return hash('sha256', json_encode([
+        $container = $rules['container'] ?? ContainerFormat::Mp4;
+        $containerValue = $container instanceof ContainerFormat ? $container->value : (string) $container;
+
+        $audioMode = $rules['audio_mode'] ?? AudioMode::Universal;
+        $audioModeValue = $audioMode instanceof AudioMode ? $audioMode->value : (string) $audioMode;
+
+        $languageMode = $rules['audio_language_mode'] ?? AudioLanguageMode::All;
+        $languageModeValue = $languageMode instanceof AudioLanguageMode ? $languageMode->value : (string) $languageMode;
+
+        $languages = $languageModeValue === AudioLanguageMode::All->value
+            ? []
+            : LanguageCode::normalizeList($rules['audio_languages'] ?? []);
+
+        $payload = [
             'max_long_side' => $rules['max_long_side'],
             'max_short_side' => $rules['max_short_side'],
             'max_frame_rate' => $rules['max_frame_rate'] !== null ? round((float) $rules['max_frame_rate'], 3) : null,
@@ -196,7 +249,27 @@ class Profile extends Model
             'bitrate_ladder' => $rules['limit_max_bitrate'] ? $rules['bitrate_ladder'] : null,
             'stereo_bitrate' => (int) $rules['stereo_bitrate'],
             'surround_bitrate' => (int) $rules['surround_bitrate'],
-        ], JSON_THROW_ON_ERROR));
+        ];
+
+        $hasNonDefaultContainerOrAudio = $containerValue !== ContainerFormat::Mp4->value
+            || $audioModeValue !== AudioMode::Universal->value
+            || (bool) ($rules['keep_main_audio_only'] ?? false)
+            || (bool) ($rules['drop_commentary'] ?? false)
+            || (bool) ($rules['drop_accessibility'] ?? false)
+            || $languageModeValue !== AudioLanguageMode::All->value
+            || $languages !== [];
+
+        if ($hasNonDefaultContainerOrAudio) {
+            $payload['container'] = $containerValue;
+            $payload['audio_mode'] = $audioModeValue;
+            $payload['keep_main_audio_only'] = (bool) ($rules['keep_main_audio_only'] ?? false);
+            $payload['drop_commentary'] = (bool) ($rules['drop_commentary'] ?? false);
+            $payload['drop_accessibility'] = (bool) ($rules['drop_accessibility'] ?? false);
+            $payload['audio_language_mode'] = $languageModeValue;
+            $payload['audio_languages'] = $languages;
+        }
+
+        return hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -284,6 +357,7 @@ class Profile extends Model
         return $this->name !== $defaults['name']
             || self::normalizeTags($this->arr_tags) !== []
             || $this->rules_hash !== self::computeRulesHash([
+                'container' => $defaults['container'],
                 'max_long_side' => $defaults['max_long_side'],
                 'max_short_side' => $defaults['max_short_side'],
                 'max_frame_rate' => $defaults['max_frame_rate'],
@@ -293,6 +367,12 @@ class Profile extends Model
                 'bitrate_ladder' => $defaults['bitrate_ladder'],
                 'stereo_bitrate' => $defaults['stereo_bitrate'],
                 'surround_bitrate' => $defaults['surround_bitrate'],
+                'audio_mode' => $defaults['audio_mode'],
+                'keep_main_audio_only' => $defaults['keep_main_audio_only'],
+                'drop_commentary' => $defaults['drop_commentary'],
+                'drop_accessibility' => $defaults['drop_accessibility'],
+                'audio_language_mode' => $defaults['audio_language_mode'],
+                'audio_languages' => $defaults['audio_languages'],
             ]);
     }
 
@@ -306,6 +386,7 @@ class Profile extends Model
 
         $this->update([
             'name' => self::availableBuiltInName($defaults['name'], $this->id),
+            'container' => $defaults['container'],
             'max_long_side' => $defaults['max_long_side'],
             'max_short_side' => $defaults['max_short_side'],
             'max_frame_rate' => $defaults['max_frame_rate'],
@@ -315,6 +396,12 @@ class Profile extends Model
             'bitrate_ladder' => $defaults['bitrate_ladder'],
             'stereo_bitrate' => $defaults['stereo_bitrate'],
             'surround_bitrate' => $defaults['surround_bitrate'],
+            'audio_mode' => $defaults['audio_mode'],
+            'keep_main_audio_only' => $defaults['keep_main_audio_only'],
+            'drop_commentary' => $defaults['drop_commentary'],
+            'drop_accessibility' => $defaults['drop_accessibility'],
+            'audio_language_mode' => $defaults['audio_language_mode'],
+            'audio_languages' => $defaults['audio_languages'],
             'arr_tags' => [],
         ]);
 
@@ -348,6 +435,10 @@ class Profile extends Model
 
     public function toPlaybackProfile(): PlaybackProfile
     {
+        $container = $this->container ?? ContainerFormat::Mp4;
+        $audioMode = $this->audio_mode ?? AudioMode::Universal;
+        $audioLanguageMode = $this->audio_language_mode ?? AudioLanguageMode::All;
+
         return new PlaybackProfile(
             name: $this->name,
             maxLongSide: $this->max_long_side,
@@ -362,11 +453,19 @@ class Profile extends Model
             stereoBitrate: $this->stereo_bitrate,
             surroundBitrate: $this->surround_bitrate,
             limitMaxBitrate: $this->limit_max_bitrate,
+            container: $container,
+            audioMode: $audioMode,
+            keepMainAudioOnly: (bool) $this->keep_main_audio_only,
+            dropCommentary: (bool) $this->drop_commentary,
+            dropAccessibility: (bool) $this->drop_accessibility,
+            audioLanguageMode: $audioLanguageMode,
+            audioLanguages: LanguageCode::normalizeList($this->audio_languages),
         );
     }
 
     /**
      * @return array{
+     *     container: ContainerFormat,
      *     max_long_side: int|null,
      *     max_short_side: int|null,
      *     max_frame_rate: float|null,
@@ -375,12 +474,19 @@ class Profile extends Model
      *     limit_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
      *     stereo_bitrate: int,
-     *     surround_bitrate: int
+     *     surround_bitrate: int,
+     *     audio_mode: AudioMode,
+     *     keep_main_audio_only: bool,
+     *     drop_commentary: bool,
+     *     drop_accessibility: bool,
+     *     audio_language_mode: AudioLanguageMode,
+     *     audio_languages: array<int, string>
      * }
      */
     private function rulesPayload(): array
     {
         return [
+            'container' => $this->container ?? ContainerFormat::Mp4,
             'max_long_side' => $this->max_long_side,
             'max_short_side' => $this->max_short_side,
             'max_frame_rate' => $this->max_frame_rate,
@@ -390,6 +496,12 @@ class Profile extends Model
             'bitrate_ladder' => $this->bitrate_ladder,
             'stereo_bitrate' => $this->stereo_bitrate,
             'surround_bitrate' => $this->surround_bitrate,
+            'audio_mode' => $this->audio_mode ?? AudioMode::Universal,
+            'keep_main_audio_only' => (bool) $this->keep_main_audio_only,
+            'drop_commentary' => (bool) $this->drop_commentary,
+            'drop_accessibility' => (bool) $this->drop_accessibility,
+            'audio_language_mode' => $this->audio_language_mode ?? AudioLanguageMode::All,
+            'audio_languages' => LanguageCode::normalizeList($this->audio_languages),
         ];
     }
 
@@ -416,6 +528,7 @@ class Profile extends Model
     {
         return [
             'is_default' => 'boolean',
+            'container' => ContainerFormat::class,
             'max_long_side' => 'integer',
             'max_short_side' => 'integer',
             'max_frame_rate' => 'float',
@@ -424,6 +537,12 @@ class Profile extends Model
             'bitrate_ladder' => 'array',
             'stereo_bitrate' => 'integer',
             'surround_bitrate' => 'integer',
+            'audio_mode' => AudioMode::class,
+            'keep_main_audio_only' => 'boolean',
+            'drop_commentary' => 'boolean',
+            'drop_accessibility' => 'boolean',
+            'audio_language_mode' => AudioLanguageMode::class,
+            'audio_languages' => 'array',
             'arr_tags' => 'array',
         ];
     }

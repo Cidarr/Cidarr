@@ -1,5 +1,8 @@
 <?php
 
+use App\Enums\AudioLanguageMode;
+use App\Enums\AudioMode;
+use App\Enums\ContainerFormat;
 use App\Models\Profile;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -242,4 +245,60 @@ test('restores deleted and modified built-in profiles without deleting custom pr
         ->and($restored->isCustomized())->toBeFalse()
         ->and($custom->fresh())->not->toBeNull()
         ->and($custom->fresh()->is_default)->toBeTrue();
+});
+
+test('persists container and audio policies, normalizes language codes, updates rules_hash, and resets built-ins', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+    $originalHash = $universal->rules_hash;
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'MKV Clean Audio',
+            'container' => 'mkv',
+            'audio_mode' => 'copy',
+            'keep_main_audio_only' => true,
+            'drop_commentary' => true,
+            'drop_accessibility' => true,
+            'audio_language_mode' => 'keep',
+            'audio_languages' => ['en', 'dut', 'FR'],
+        ]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $created = Profile::query()->where('name', 'MKV Clean Audio')->firstOrFail();
+
+    expect($created->container)->toBe(ContainerFormat::Mkv)
+        ->and($created->audio_mode)->toBe(AudioMode::Copy)
+        ->and($created->keep_main_audio_only)->toBeTrue()
+        ->and($created->drop_commentary)->toBeTrue()
+        ->and($created->drop_accessibility)->toBeTrue()
+        ->and($created->audio_language_mode)->toBe(AudioLanguageMode::Keep)
+        ->and($created->audio_languages)->toBe(['eng', 'fra', 'nld']);
+
+    $universal->update([
+        'container' => ContainerFormat::Mkv,
+        'audio_mode' => AudioMode::StereoOnly,
+        'drop_commentary' => true,
+        'drop_accessibility' => true,
+        'audio_language_mode' => AudioLanguageMode::Skip,
+        'audio_languages' => ['fra'],
+    ]);
+
+    expect($universal->fresh()->rules_hash)->not->toBe($originalHash)
+        ->and($universal->fresh()->isCustomized())->toBeTrue();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.reset', $universal))
+        ->assertSessionHasNoErrors();
+
+    $universal->refresh();
+
+    expect($universal->container)->toBe(ContainerFormat::Mp4)
+        ->and($universal->audio_mode)->toBe(AudioMode::Universal)
+        ->and($universal->drop_commentary)->toBeFalse()
+        ->and($universal->drop_accessibility)->toBeFalse()
+        ->and($universal->audio_language_mode)->toBe(AudioLanguageMode::All)
+        ->and($universal->audio_languages)->toBe([])
+        ->and($universal->rules_hash)->toBe($originalHash);
 });

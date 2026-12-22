@@ -53,7 +53,6 @@ final readonly class ProcessConversion
         }
 
         $path = $conversion->path;
-        $replacement = ReplaceOriginal::replacementPathFor($path);
         $mediaManagement = MediaManagementSettings::current();
         $useRecycleBin = $mediaManagement->recycleBin;
         $ffmpegOutput = null;
@@ -65,6 +64,7 @@ final readonly class ProcessConversion
                 ? $this->resolveMediaProfile->forMediaFile($mediaFile)
                 : $this->resolveMediaProfile->resolve(null, null);
             $profile = $resolved->playback;
+            $replacement = ReplaceOriginal::replacementPathFor($path, $profile->container);
             $report = $this->checkPlaybackCompatibility->handle($info, $profile);
 
             if ($report->playsEverywhere()) {
@@ -81,7 +81,7 @@ final readonly class ProcessConversion
                 return;
             }
 
-            $this->replaceOriginal->recycleBinPathFor($path, $useRecycleBin);
+            $this->replaceOriginal->recycleBinPathFor($path, $useRecycleBin, $profile->container);
             $this->checkFreeDiskSpace->handle($path, $mediaManagement);
 
             if ($isInterrupted !== null && $isInterrupted()) {
@@ -137,7 +137,7 @@ final readonly class ProcessConversion
                 'ffmpeg_output' => $ffmpegOutput,
             ]);
 
-            $this->syncConvertedMediaFile($conversion, $path, $replacement);
+            $this->syncConvertedMediaFile($conversion, $path, $replacement, $profile);
 
             Log::info("Converted {$conversion->fileName()}.", [
                 'output_path' => $replacement,
@@ -211,7 +211,7 @@ final readonly class ProcessConversion
         return true;
     }
 
-    private function syncConvertedMediaFile(Conversion $conversion, string $originalPath, string $replacementPath): void
+    private function syncConvertedMediaFile(Conversion $conversion, string $originalPath, string $replacementPath, PlaybackProfile $profile): void
     {
         $mediaFile = $this->resolveMediaFile($conversion, $originalPath);
 
@@ -221,7 +221,7 @@ final readonly class ProcessConversion
 
         $mediaFile->update([
             'path' => $replacementPath,
-            'arr_path' => ReplaceOriginal::replacementPathFor($mediaFile->arr_path),
+            'arr_path' => ReplaceOriginal::replacementPathFor($mediaFile->arr_path, $profile->container),
         ]);
 
         $this->analyseLibraryFile->handle($mediaFile, force: true);

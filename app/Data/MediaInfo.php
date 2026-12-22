@@ -51,9 +51,14 @@ final readonly class MediaInfo
         return $this->formats->contains('mp4');
     }
 
+    public function isMkv(): bool
+    {
+        return $this->formats->contains('matroska');
+    }
+
     public function isLegacyContainer(): bool
     {
-        return ! $this->isMp4() && ! $this->formats->contains('matroska');
+        return ! $this->isMp4() && ! $this->isMkv();
     }
 
     public function tag(string $name): ?string

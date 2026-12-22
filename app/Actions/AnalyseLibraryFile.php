@@ -96,7 +96,7 @@ final readonly class AnalyseLibraryFile
         $plannedSteps = [];
 
         if (! $playsEverywhere && $info->primaryVideo() !== null) {
-            $replacement = ReplaceOriginal::replacementPathFor($mediaFile->path);
+            $replacement = ReplaceOriginal::replacementPathFor($mediaFile->path, $profile->container);
             $plannedSteps = $this->buildFfmpegCommand
                 ->handle($info, $profile, $mediaFile->path, $replacement)
                 ->steps

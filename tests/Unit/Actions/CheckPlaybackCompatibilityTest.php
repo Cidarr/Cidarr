@@ -6,6 +6,9 @@ use App\Actions\PickMainAudioTracks;
 use App\Data\CompatibilityReport;
 use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
+use App\Enums\AudioLanguageMode;
+use App\Enums\AudioMode;
+use App\Enums\ContainerFormat;
 use App\Enums\ProblemArea;
 
 function checkUniversal(MediaInfo $info): CompatibilityReport
@@ -240,4 +243,242 @@ test('skips resolution and frame rate limits when the profile leaves them unlimi
 
     expect($report->playsEverywhere())->toBeTrue()
         ->and($report->reasonsFor(ProblemArea::Video)->all())->toBe([]);
+});
+
+test('accepts MKV with PGS subtitles and TrueHD audio when container is MKV and audio mode is copy', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'MKV Passthrough',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mkv,
+        audioMode: AudioMode::Copy,
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('truehd', 8, disposition: ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'tags' => ['language' => 'eng']],
+            ['codec_type' => 'subtitle', 'codec_name' => 'ass', 'tags' => ['language' => 'eng']],
+        ], format: 'matroska,webm'),
+        $profile,
+    );
+
+    expect($report->playsEverywhere())->toBeTrue()
+        ->and($report->problems)->toBeEmpty()
+        ->and($report->notes)->toBeEmpty();
+});
+
+test('in MP4 copy mode flags only audio codecs that MP4 cannot hold', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'MP4 Copy',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mp4,
+        audioMode: AudioMode::Copy,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $eac3Only = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('eac3', 6, disposition: ['default' => 1]),
+        ]),
+        $profile,
+    );
+
+    $withTruehd = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('truehd', 8, disposition: ['default' => 1]),
+        ]),
+        $profile,
+    );
+
+    expect($eac3Only->playsEverywhere())->toBeTrue()
+        ->and($withTruehd->playsEverywhere())->toBeFalse()
+        ->and($withTruehd->reasonsFor(ProblemArea::Audio)->all())->toBe([
+            "Audio #1 (TrueHD 7.1) can't be stored in MP4; it will be converted.",
+        ]);
+});
+
+test('flags commentary, accessibility, surround, and filtered language tracks according to profile rules', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'Clean Stereo',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        audioMode: AudioMode::StereoOnly,
+        dropCommentary: true,
+        dropAccessibility: false,
+        audioLanguageMode: AudioLanguageMode::Keep,
+        audioLanguages: ['eng', 'nld'],
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            audioTrack('eac3', 6, ['language' => 'dut']),
+            audioTrack('aac', 2, ['language' => 'eng', 'title' => 'Director Commentary'], ['comment' => 1]),
+            audioTrack('aac', 2, ['language' => 'eng', 'title' => 'Audio Description'], ['visual_impaired' => 1]),
+            audioTrack('aac', 2, ['language' => 'fre']),
+        ]),
+        $profile,
+    );
+
+    $audioReasons = $report->reasonsFor(ProblemArea::Audio)->all();
+
+    expect($audioReasons)->toContain(
+        'Audio #3 (AAC Stereo) is a commentary track; it will be dropped.',
+        'Audio #5 (AAC Stereo) is in French; it will be dropped.',
+        'There is no AAC stereo track in Dutch; one will be made from #2 (E-AC-3 5.1).',
+        'Audio #2 (E-AC-3 5.1) is surround; it will be dropped.',
+    )->and(collect($audioReasons)->contains(fn (string $reason): bool => str_contains($reason, '#4')))->toBeFalse();
+});
+
+test('never drops all audio when no track matches the language filter', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'English Only',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        audioLanguageMode: AudioLanguageMode::Keep,
+        audioLanguages: ['eng'],
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'kor'], ['default' => 1]),
+        ]),
+        $profile,
+    );
+
+    expect($report->playsEverywhere())->toBeTrue()
+        ->and($report->notes->all())->toContain('No audio tracks matched the kept languages, so the original audio (Korean) will be kept.');
+});
+
+test('falls back to only the primary language when a multi-dub file has no matching kept language', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'English Only',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        audioLanguageMode: AudioLanguageMode::Keep,
+        audioLanguages: ['eng'],
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'jpn'], ['default' => 1]),
+            audioTrack('aac', 2, ['language' => 'fre']),
+            audioTrack('aac', 2, ['language' => 'ger']),
+        ]),
+        $profile,
+    );
+
+    $audioReasons = $report->reasonsFor(ProblemArea::Audio)->all();
+
+    expect($audioReasons)->toContain(
+        'Audio #2 (AAC Stereo) is in French; it will be dropped.',
+        'Audio #3 (AAC Stereo) is in German; it will be dropped.',
+    )->and(collect($audioReasons)->contains(fn (string $reason): bool => str_contains($reason, '#1')))->toBeFalse()
+        ->and($report->notes->all())->toContain('No audio tracks matched the kept languages, so the original audio (Japanese) will be kept.');
+});
+
+test('keepMainAudioOnly drops duplicate tracks and stays compliant after conversion in universal and stereo-only modes', function () {
+    $universal = PlaybackProfile::universal();
+    $universalMainOnly = new PlaybackProfile(
+        name: 'Universal Main Only',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        audioMode: AudioMode::Universal,
+        keepMainAudioOnly: true,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $alreadyConverted = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            audioTrack('ac3', 6, ['language' => 'eng']),
+        ]),
+        $universalMainOnly,
+    );
+
+    $withDuplicateSurround = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('eac3', 6, ['language' => 'eng'], ['default' => 1]),
+            audioTrack('ac3', 6, ['language' => 'eng']),
+            audioTrack('ac3', 2, ['language' => 'eng']),
+        ]),
+        $universalMainOnly,
+    );
+
+    expect($alreadyConverted->playsEverywhere())->toBeTrue()
+        ->and($withDuplicateSurround->reasonsFor(ProblemArea::Audio)->all())->toContain(
+            'Audio #2 (AC-3 5.1) is an extra audio track; it will be dropped.',
+            'Audio #3 (AC-3 Stereo) is an extra audio track; it will be dropped.',
+        );
 });

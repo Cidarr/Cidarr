@@ -2,6 +2,8 @@
 
 use App\Actions\AnalyseLibraryFile;
 use App\Actions\ProcessConversion;
+use App\Actions\ReplaceOriginal;
+use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
 use App\Models\Conversion;
@@ -137,4 +139,24 @@ test('cidarr:check and cidarr:plan accept --profile and fail clearly on an unkno
     $this->artisan('cidarr:check', ['path' => $path, '--profile' => 'Missing'])
         ->expectsOutputToContain('Profile not found: Missing')
         ->assertFailed();
+});
+
+test('ReplaceOriginal replaces an MP4 with an MKV when the target container is MKV', function () {
+    Storage::put('movie.mp4', 'original-mp4');
+    Storage::put('.movie.mkv.partial', 'converted-mkv');
+
+    $original = Storage::path('movie.mp4');
+    $partial = Storage::path('.movie.mkv.partial');
+
+    $recycled = app(ReplaceOriginal::class)->handle(
+        $original,
+        $partial,
+        useRecycleBin: true,
+        container: ContainerFormat::Mkv,
+    );
+
+    expect($recycled)->not->toBeNull();
+    Storage::assertExists('movie.mkv');
+    Storage::assertMissing('movie.mp4');
+    expect(Storage::get('movie.mkv'))->toBe('converted-mkv');
 });

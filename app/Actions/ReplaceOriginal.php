@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Data\MediaManagementSettings;
+use App\Enums\ContainerFormat;
 use App\Exceptions\ReplaceFailed;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -15,12 +16,12 @@ final readonly class ReplaceOriginal
 
     public function __construct(private FindMountPoint $findMountPoint) {}
 
-    public static function replacementPathFor(string $original): string
+    public static function replacementPathFor(string $original, ContainerFormat $container = ContainerFormat::Mp4): string
     {
-        return File::dirname($original).'/'.File::name($original).'.mp4';
+        return File::dirname($original).'/'.File::name($original).".{$container->extension()}";
     }
 
-    public function recycleBinPathFor(string $original, bool $useRecycleBin): ?string
+    public function recycleBinPathFor(string $original, bool $useRecycleBin, ContainerFormat $container = ContainerFormat::Mp4): ?string
     {
         $mountPoint = $this->mountPointOf($original);
 
@@ -28,7 +29,7 @@ final readonly class ReplaceOriginal
             throw new ReplaceFailed($original, 'it is not on a mounted volume, so it lives inside the container. Mount the media folder into the container.');
         }
 
-        $replacement = self::replacementPathFor($original);
+        $replacement = self::replacementPathFor($original, $container);
 
         if ($replacement !== $original && File::exists($replacement)) {
             throw new ReplaceFailed($original, "{$replacement} already exists.");
@@ -43,10 +44,15 @@ final readonly class ReplaceOriginal
         return $this->unusedPath($recycled);
     }
 
-    public function handle(string $original, string $converted, bool $useRecycleBin, ?MediaManagementSettings $settings = null): ?string
-    {
-        $recycled = $this->recycleBinPathFor($original, $useRecycleBin);
-        $replacement = self::replacementPathFor($original);
+    public function handle(
+        string $original,
+        string $converted,
+        bool $useRecycleBin,
+        ?MediaManagementSettings $settings = null,
+        ContainerFormat $container = ContainerFormat::Mp4,
+    ): ?string {
+        $recycled = $this->recycleBinPathFor($original, $useRecycleBin, $container);
+        $replacement = self::replacementPathFor($original, $container);
         $mountPoint = $this->mountPointOf($original);
 
         if ($this->mountPointOf($converted) !== $mountPoint) {

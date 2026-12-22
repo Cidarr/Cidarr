@@ -22,6 +22,7 @@ class ProfileFactory extends Factory
             'name' => fake()->unique()->words(2, true),
             'builtin_key' => null,
             'is_default' => false,
+            'container' => $universal->container,
             'max_long_side' => $universal->maxLongSide,
             'max_short_side' => $universal->maxShortSide,
             'max_frame_rate' => $universal->maxFrameRate,
@@ -31,6 +32,12 @@ class ProfileFactory extends Factory
             'bitrate_ladder' => $universal->bitrateLadder,
             'stereo_bitrate' => $universal->stereoBitrate,
             'surround_bitrate' => $universal->surroundBitrate,
+            'audio_mode' => $universal->audioMode,
+            'keep_main_audio_only' => $universal->keepMainAudioOnly,
+            'drop_commentary' => $universal->dropCommentary,
+            'drop_accessibility' => $universal->dropAccessibility,
+            'audio_language_mode' => $universal->audioLanguageMode,
+            'audio_languages' => $universal->audioLanguages,
         ];
     }
 }

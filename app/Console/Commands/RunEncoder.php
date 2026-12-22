@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Actions\ConvertMediaFile;
 use App\Actions\ReplaceOriginal;
+use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
 use Illuminate\Console\Attributes\Description;
@@ -180,7 +181,10 @@ class RunEncoder extends Command
         }
 
         $fresh->finish(ConversionStatus::Failed, $error);
-        File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($fresh->path)));
+
+        foreach (ContainerFormat::cases() as $container) {
+            File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($fresh->path, $container)));
+        }
     }
 
     private function recordHeartbeat(): void

@@ -7,9 +7,16 @@ use Illuminate\Support\Str;
 
 final readonly class AudioStream
 {
-    private const array SECONDARY_TITLE_WORDS = [
+    private const array COMMENTARY_TITLE_WORDS = [
         'comment', 'coment', 'koment', 'komment', 'коммент', 'コメンタリー', '코멘터리', 'director',
+    ];
+
+    private const array ACCESSIBILITY_TITLE_WORDS = [
         'descri', 'deskri', 'deskry', 'hörfilm', 'syntolk', 'synstolk',
+    ];
+
+    private const array MP4_MUXABLE_CODECS = [
+        'aac', 'ac3', 'eac3', 'mp3', 'opus', 'flac', 'alac',
     ];
 
     public function __construct(
@@ -34,12 +41,27 @@ final readonly class AudioStream
             && in_array($this->sampleRate, [null, 44100, 48000], true);
     }
 
-    public function isSecondary(): bool
+    public function isCommentary(): bool
     {
         return $this->disposition->comment
-            || $this->disposition->visualImpaired
+            || Str::contains((string) $this->title, self::COMMENTARY_TITLE_WORDS, ignoreCase: true);
+    }
+
+    public function isAccessibility(): bool
+    {
+        return $this->disposition->visualImpaired
             || $this->disposition->hearingImpaired
-            || Str::contains((string) $this->title, self::SECONDARY_TITLE_WORDS, ignoreCase: true);
+            || Str::contains((string) $this->title, self::ACCESSIBILITY_TITLE_WORDS, ignoreCase: true);
+    }
+
+    public function isSecondary(): bool
+    {
+        return $this->isCommentary() || $this->isAccessibility();
+    }
+
+    public function isMp4Muxable(): bool
+    {
+        return in_array($this->codec, self::MP4_MUXABLE_CODECS, true);
     }
 
     public function describe(): string

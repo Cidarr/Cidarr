@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Actions\ConvertMediaFile;
 use App\Actions\ReplaceOriginal;
+use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
 use Illuminate\Console\Attributes\Description;
@@ -25,7 +26,9 @@ class RecoverConversions extends Command
                 ->whereIn('status', [ConversionStatus::Converting, ConversionStatus::Verifying])
                 ->get()
                 ->each(function (Conversion $conversion) use (&$messages): void {
-                    File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($conversion->path)));
+                    foreach (ContainerFormat::cases() as $container) {
+                        File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($conversion->path, $container)));
+                    }
 
                     if ($conversion->cancel_requested) {
                         $conversion->finish(ConversionStatus::Cancelled);

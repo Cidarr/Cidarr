@@ -119,19 +119,21 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 ### Profiles and quality
 
 - [ ] Profiles that you can edit, with "universal" and "modern TV" built in.
-- [ ] A different profile for a series or movie, set by hand or through Sonarr and Radarr tags.
-- [ ] Check the library again when a profile changes.
-- [ ] Keep 4K and 50 or 60 fps. Today Cidarr limits video to 1080p and 30 fps.
-- [ ] Quality settings for the CRF value, the encoding speed and the maximum bitrate for each resolution. You can turn the maximum bitrate off. A slower x264 preset such as `slow` makes files about 10% smaller.
+- [x] Choose MP4 or MKV per profile.
+- [x] A different profile for a series or movie, set by hand or through Sonarr and Radarr tags.
+- [x] Check the library again when a profile changes.
+- [x] Keep 4K and 50 or 60 fps.
+- [x] Quality settings for the CRF value, the encoding speed and the maximum bitrate for each resolution. You can turn the maximum bitrate off. A slower x264 preset such as `slow` makes files about 10% smaller.
 - [ ] Optional smart quality. Cidarr encodes short samples, measures them with VMAF and picks the CRF value that reaches a score of 93 to 95. This needs an ffmpeg build with libvmaf.
 - [ ] Estimate the converted size before encoding and show it in Needs Work, so you can skip files that would grow.
 - [ ] Support for Dolby Vision sources.
 
 ### Audio
 
-- [ ] Optionally keep one AAC stereo track per language and drop all other audio.
-- [ ] Optionally drop surround tracks, and keep stereo tracks such as commentary.
-- [ ] Optionally shrink surround tracks above a bitrate you choose, such as EAC3 from 768 kb/s to 448 kb/s. Cidarr warns you that this removes Dolby Atmos, because ffmpeg cannot write it.
+- [x] Optionally leave audio untouched (100% passthrough in MKV; converts only codecs MP4 cannot hold).
+- [x] Optionally drop surround tracks, and keep stereo tracks.
+- [x] Optionally remove commentary tracks and accessibility tracks (audio description / impaired).
+- [x] Optionally keep or remove specific audio languages, keeping the original audio if no tracks match.
 
 ### Subtitles, chapters and languages
 

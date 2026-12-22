@@ -10,7 +10,10 @@ use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
 use App\Data\SubtitleStream;
 use App\Data\VideoStream;
+use App\Enums\AudioLanguageMode;
+use App\Enums\AudioMode;
 use App\Enums\ChromaSubsampling;
+use App\Enums\ContainerFormat;
 use App\Enums\ProblemArea;
 use App\Support\MediaLabel;
 use Illuminate\Support\Collection;
@@ -25,15 +28,19 @@ final readonly class CheckPlaybackCompatibility
 
     public const string CLOSED_CAPTIONS_CHECK = 'Embedded captions';
 
-    public function __construct(private PickMainAudioTracks $pickMainAudioTracks) {}
+    public function __construct(
+        private PickMainAudioTracks $pickMainAudioTracks,
+        private FilterAudioTracks $filterAudioTracks = new FilterAudioTracks,
+    ) {}
 
     public function handle(MediaInfo $info, PlaybackProfile $profile): CompatibilityReport
     {
-        $mainAudioTracks = $this->pickMainAudioTracks->handle($info);
-        $checks = $this->container($info)
+        $filteredAudio = $this->filterAudioTracks->handle($info->audioStreams, $profile);
+        $mainAudioTracks = $this->pickMainAudioTracks->handleStreams($filteredAudio['kept']);
+        $checks = $this->container($info, $profile)
             ->concat($this->video($info->primaryVideo(), $profile))
-            ->concat($this->audio($info->audioStreams, $mainAudioTracks, $profile))
-            ->concat($this->subtitles($info->subtitleStreams))
+            ->concat($this->audio($info->audioStreams, $filteredAudio['kept'], $filteredAudio['dropped'], $mainAudioTracks, $profile))
+            ->concat($this->subtitles($info->subtitleStreams, $profile))
             ->values();
 
         $problems = $checks
@@ -45,7 +52,12 @@ final readonly class CheckPlaybackCompatibility
             profile: $profile,
             problems: $problems,
             mainAudioTracks: $mainAudioTracks,
-            notes: $this->notes($info->subtitleStreams),
+            notes: $this->notes(
+                $info->subtitleStreams,
+                $profile,
+                $filteredAudio['languageFallback'],
+                $filteredAudio['languageFallbackLanguage'],
+            ),
             checks: $checks,
         );
     }
@@ -53,8 +65,21 @@ final readonly class CheckPlaybackCompatibility
     /**
      * @return Collection<int, CompatibilityCheck>
      */
-    private function container(MediaInfo $info): Collection
+    private function container(MediaInfo $info, PlaybackProfile $profile): Collection
     {
+        if ($profile->container === ContainerFormat::Mkv) {
+            return collect([
+                $info->isMkv()
+                    ? new CompatibilityCheck(ProblemArea::Container, 'Container', true, 'MKV')
+                    : new CompatibilityCheck(
+                        ProblemArea::Container,
+                        'Container',
+                        false,
+                        'The container is '.($info->formats->first() !== null ? MediaLabel::container($info->formats->first()) : 'unknown').'; it needs to be MKV.',
+                    ),
+            ]);
+        }
+
         $isQuickTime = Str::trim((string) $info->tag('major_brand')) === 'qt';
 
         $checks = collect([
@@ -228,20 +253,55 @@ final readonly class CheckPlaybackCompatibility
     }
 
     /**
-     * @param  Collection<int, AudioStream>  $streams
+     * @param  Collection<int, AudioStream>  $allStreams
+     * @param  Collection<int, AudioStream>  $keptStreams
+     * @param  Collection<int, array{stream: AudioStream, reason: string}>  $droppedStreams
      * @param  Collection<string, AudioStream>  $mainAudioTracks
      * @return Collection<int, CompatibilityCheck>
      */
-    private function audio(Collection $streams, Collection $mainAudioTracks, PlaybackProfile $profile): Collection
-    {
-        if ($streams->isEmpty()) {
+    private function audio(
+        Collection $allStreams,
+        Collection $keptStreams,
+        Collection $droppedStreams,
+        Collection $mainAudioTracks,
+        PlaybackProfile $profile,
+    ): Collection {
+        if ($allStreams->isEmpty()) {
             return collect([
                 new CompatibilityCheck(ProblemArea::Audio, 'Audio', true, 'No audio tracks'),
             ]);
         }
 
-        $default = $streams->first(fn (AudioStream $stream): bool => $stream->disposition->default) ?? $streams->firstOrFail();
-        $mainStereo = $streams->filter(fn (AudioStream $stream): bool => $stream->isAacStereo() && ! $stream->isSecondary());
+        $checks = collect();
+
+        foreach ($droppedStreams as $dropped) {
+            $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio track', false, $dropped['reason']));
+        }
+
+        if ($profile->audioMode === AudioMode::Copy) {
+            if ($profile->container === ContainerFormat::Mkv) {
+                $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio', true, 'Audio copied untouched'));
+
+                return $checks;
+            }
+
+            $incompatible = $keptStreams
+                ->reject(fn (AudioStream $stream): bool => $stream->isMp4Muxable())
+                ->map(fn (AudioStream $stream): string => "Audio {$stream->describe()} can't be stored in MP4; it will be converted.");
+
+            if ($incompatible->isEmpty()) {
+                $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio', true, 'All audio tracks fit in MP4'));
+            } else {
+                foreach ($incompatible as $reason) {
+                    $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio codec', false, $reason));
+                }
+            }
+
+            return $checks;
+        }
+
+        $default = $keptStreams->first(fn (AudioStream $stream): bool => $stream->disposition->default) ?? $keptStreams->firstOrFail();
+        $mainStereo = $keptStreams->filter(fn (AudioStream $stream): bool => $stream->isAacStereo() && ! $stream->isSecondary());
 
         $missingStereo = $mainAudioTracks
             ->reject(fn (AudioStream $main, string $language): bool => $mainStereo->contains(
@@ -251,12 +311,6 @@ final readonly class CheckPlaybackCompatibility
                 .($main->channels <= 2 ? "audio {$main->describe()} will be converted to AAC." : "one will be made from {$main->describe()}."));
 
         $defaultLanguageHasStereo = ! $missingStereo->has(self::languageOf($default));
-
-        $unsupported = $streams
-            ->reject(fn (AudioStream $stream): bool => in_array($stream->codec, $profile->keptAudioCodecs, true))
-            ->map(fn (AudioStream $stream): string => "Audio {$stream->describe()} isn't supported everywhere; it will be converted.");
-
-        $checks = collect();
 
         if ($missingStereo->isEmpty()) {
             $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'AAC stereo', true, 'Every language has an AAC stereo track'));
@@ -277,6 +331,38 @@ final readonly class CheckPlaybackCompatibility
             ));
         }
 
+        if ($profile->audioMode === AudioMode::StereoOnly) {
+            $surroundTracks = $keptStreams->filter(fn (AudioStream $stream): bool => $stream->channels > 2);
+
+            foreach ($surroundTracks as $stream) {
+                $checks->push(new CompatibilityCheck(
+                    ProblemArea::Audio,
+                    'Surround audio',
+                    false,
+                    "Audio {$stream->describe()} is surround; it will be dropped.",
+                ));
+            }
+
+            $unsupportedStereo = $keptStreams
+                ->filter(fn (AudioStream $stream): bool => $stream->channels <= 2)
+                ->reject(fn (AudioStream $stream): bool => in_array($stream->codec, $profile->keptAudioCodecs, true))
+                ->map(fn (AudioStream $stream): string => "Audio {$stream->describe()} isn't supported everywhere; it will be converted.");
+
+            if ($unsupportedStereo->isEmpty() && $surroundTracks->isEmpty()) {
+                $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio codecs', true, 'All audio tracks are compatible stereo'));
+            } else {
+                foreach ($unsupportedStereo as $reason) {
+                    $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio codec', false, $reason));
+                }
+            }
+
+            return $checks;
+        }
+
+        $unsupported = $keptStreams
+            ->reject(fn (AudioStream $stream): bool => in_array($stream->codec, $profile->keptAudioCodecs, true))
+            ->map(fn (AudioStream $stream): string => "Audio {$stream->describe()} isn't supported everywhere; it will be converted.");
+
         if ($unsupported->isEmpty()) {
             $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio codecs', true, 'All audio tracks use supported codecs'));
         } else {
@@ -292,11 +378,17 @@ final readonly class CheckPlaybackCompatibility
      * @param  Collection<int, SubtitleStream>  $streams
      * @return Collection<int, CompatibilityCheck>
      */
-    private function subtitles(Collection $streams): Collection
+    private function subtitles(Collection $streams, PlaybackProfile $profile): Collection
     {
         if ($streams->isEmpty()) {
             return collect([
                 new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'No subtitles'),
+            ]);
+        }
+
+        if ($profile->container === ContainerFormat::Mkv) {
+            return collect([
+                new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'All subtitles are supported in MKV'),
             ]);
         }
 
@@ -326,12 +418,29 @@ final readonly class CheckPlaybackCompatibility
      * @param  Collection<int, SubtitleStream>  $subtitles
      * @return Collection<int, non-falsy-string>
      */
-    private function notes(Collection $subtitles): Collection
+    private function notes(Collection $subtitles, PlaybackProfile $profile, bool $languageFallback, ?string $fallbackLanguage = null): Collection
     {
-        return $subtitles
-            ->filter(fn (SubtitleStream $stream): bool => in_array($stream->codec, ['ass', 'ssa'], true))
-            ->map(fn (SubtitleStream $stream): string => "Subtitle #{$stream->index} is ".MediaLabel::codec($stream->codec).'; it will become plain text and lose its styling.')
-            ->values();
+        $notes = collect();
+
+        if ($languageFallback) {
+            $keptLabel = $fallbackLanguage !== null
+                ? 'the original audio ('.PickMainAudioTracks::languageName($fallbackLanguage).')'
+                : 'the original audio';
+
+            $notes->push(
+                $profile->audioLanguageMode === AudioLanguageMode::Skip
+                    ? "Removing the excluded languages would leave no audio tracks, so {$keptLabel} will be kept."
+                    : "No audio tracks matched the kept languages, so {$keptLabel} will be kept.",
+            );
+        }
+
+        if ($profile->container === ContainerFormat::Mp4) {
+            foreach ($subtitles->filter(fn (SubtitleStream $stream): bool => in_array($stream->codec, ['ass', 'ssa'], true)) as $stream) {
+                $notes->push("Subtitle #{$stream->index} is ".MediaLabel::codec($stream->codec).'; it will become plain text and lose its styling.');
+            }
+        }
+
+        return $notes->values();
     }
 
     private static function languageScope(string $language): string
@@ -343,6 +452,6 @@ final readonly class CheckPlaybackCompatibility
 
     private static function languageOf(AudioStream $stream): string
     {
-        return $stream->language ?? PickMainAudioTracks::UNKNOWN_LANGUAGE;
+        return PickMainAudioTracks::languageKey($stream->language);
     }
 }

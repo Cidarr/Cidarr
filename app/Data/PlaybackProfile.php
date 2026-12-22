@@ -2,6 +2,10 @@
 
 namespace App\Data;
 
+use App\Enums\AudioLanguageMode;
+use App\Enums\AudioMode;
+use App\Enums\ContainerFormat;
+
 final readonly class PlaybackProfile
 {
     /**
@@ -23,6 +27,7 @@ final readonly class PlaybackProfile
      * @param  array<int, string>  $videoProfiles
      * @param  array<int, string>  $keptAudioCodecs
      * @param  array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>  $bitrateLadder
+     * @param  array<int, string>  $audioLanguages
      */
     public function __construct(
         public string $name,
@@ -38,6 +43,13 @@ final readonly class PlaybackProfile
         public int $stereoBitrate,
         public int $surroundBitrate,
         public bool $limitMaxBitrate = true,
+        public ContainerFormat $container = ContainerFormat::Mp4,
+        public AudioMode $audioMode = AudioMode::Universal,
+        public bool $keepMainAudioOnly = false,
+        public bool $dropCommentary = false,
+        public bool $dropAccessibility = false,
+        public AudioLanguageMode $audioLanguageMode = AudioLanguageMode::All,
+        public array $audioLanguages = [],
     ) {}
 
     public static function universal(): self

@@ -5,12 +5,18 @@ namespace App\Actions;
 use App\Data\AudioStream;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
+use App\Enums\AudioMode;
+use App\Enums\ContainerFormat;
 use App\Support\MediaLabel;
 use Illuminate\Support\Collection;
 
 final class PlanAudioTracks
 {
     private const array KEPT_SAMPLE_RATES = [44100, 48000];
+
+    public function __construct(
+        private readonly FilterAudioTracks $filterAudioTracks = new FilterAudioTracks,
+    ) {}
 
     /**
      * @param  Collection<int, AudioStream>  $streams
@@ -19,22 +25,46 @@ final class PlanAudioTracks
      */
     public function handle(Collection $streams, Collection $mainAudioTracks, PlaybackProfile $profile): Collection
     {
+        $filtered = $this->filterAudioTracks->handle($streams, $profile);
+        $kept = $filtered['kept'];
+        $dropped = $filtered['dropped']->map(
+            fn (array $entry): PlannedTrack => PlannedTrack::drop('a', $entry['stream']->index, "Drop audio {$entry['stream']->describe()}: {$entry['reason']}"),
+        );
+
+        if ($profile->audioMode === AudioMode::Copy) {
+            $planned = $kept->map(function (AudioStream $stream) use ($profile): PlannedTrack {
+                if ($profile->container === ContainerFormat::Mkv || $stream->isMp4Muxable()) {
+                    return $this->copyUntouched($stream);
+                }
+
+                return $this->convert($stream, $profile, preserveDefault: true);
+            });
+
+            return $planned->concat($dropped)->values();
+        }
+
         $stereoTracks = $mainAudioTracks
             ->sortBy(fn (AudioStream $main): int => $main->index)
             ->values()
-            ->map(fn (AudioStream $main, int $position): PlannedTrack => $this->stereoTrack($streams, $main, $position === 0, $profile));
+            ->map(fn (AudioStream $main, int $position): PlannedTrack => $this->stereoTrack($kept, $main, $position === 0, $profile));
 
         $replacedSources = $stereoTracks
             ->filter(fn (PlannedTrack $track): bool => $track->replacesSource)
             ->map(fn (PlannedTrack $track): int => $track->source);
 
-        $otherTracks = $streams
+        $otherTracks = $kept
             ->reject(fn (AudioStream $stream): bool => $replacedSources->contains($stream->index))
-            ->map(fn (AudioStream $stream): PlannedTrack => in_array($stream->codec, $profile->keptAudioCodecs, true)
-                ? $this->copy($stream)
-                : $this->convert($stream, $profile));
+            ->map(function (AudioStream $stream) use ($profile): PlannedTrack {
+                if ($profile->audioMode === AudioMode::StereoOnly && $stream->channels > 2) {
+                    return PlannedTrack::drop('a', $stream->index, "Drop audio {$stream->describe()}: profile drops surround tracks.");
+                }
 
-        return $stereoTracks->concat($otherTracks)->values();
+                return in_array($stream->codec, $profile->keptAudioCodecs, true)
+                    ? $this->copy($stream)
+                    : $this->convert($stream, $profile);
+            });
+
+        return $stereoTracks->concat($otherTracks)->concat($dropped)->values();
     }
 
     /**
@@ -42,11 +72,12 @@ final class PlanAudioTracks
      */
     private function stereoTrack(Collection $streams, AudioStream $main, bool $isDefault, PlaybackProfile $profile): PlannedTrack
     {
+        $mainLanguageKey = PickMainAudioTracks::languageKey($main->language);
         $existing = $streams->first(fn (AudioStream $stream): bool => $stream->isAacStereo()
             && ! $stream->isSecondary()
-            && $stream->language === $main->language);
+            && PickMainAudioTracks::languageKey($stream->language) === $mainLanguageKey);
         $disposition = $isDefault ? 'default' : '0';
-        $languageSuffix = $main->language === null ? '' : ' in '.PickMainAudioTracks::languageName($main->language);
+        $languageSuffix = $mainLanguageKey === PickMainAudioTracks::UNKNOWN_LANGUAGE ? '' : ' in '.PickMainAudioTracks::languageName($mainLanguageKey);
         $trackPrefix = $isDefault ? 'the default ' : 'the ';
 
         if ($existing !== null) {
@@ -89,9 +120,20 @@ final class PlanAudioTracks
         );
     }
 
-    private function convert(AudioStream $stream, PlaybackProfile $profile): PlannedTrack
+    private function copyUntouched(AudioStream $stream): PlannedTrack
+    {
+        return new PlannedTrack(
+            type: 'a',
+            source: $stream->index,
+            options: ['-c:{track}', 'copy', ...PlannedTrack::titleOptions($stream->title), '-disposition:{track}', $stream->disposition->forCopiedAudio()],
+            step: "Copy audio {$stream->describe()} as it is.",
+        );
+    }
+
+    private function convert(AudioStream $stream, PlaybackProfile $profile, bool $preserveDefault = false): PlannedTrack
     {
         $surround = $stream->channels > 2;
+        $disposition = $preserveDefault ? $stream->disposition->forCopiedAudio() : $stream->disposition->forAudio();
 
         return new PlannedTrack(
             type: 'a',
@@ -102,7 +144,7 @@ final class PlanAudioTracks
                 '-b:{track}', ($surround ? $profile->surroundBitrate : $profile->stereoBitrate).'k',
                 ...($surround ? [] : $this->sampleRateOptions($stream)),
                 ...PlannedTrack::titleOptions($stream->title),
-                '-disposition:{track}', $stream->disposition->forAudio(),
+                '-disposition:{track}', $disposition,
             ],
             step: "Convert audio {$stream->describe()} to ".($surround ? 'AC-3 '.MediaLabel::channels(min($stream->channels, 6)) : 'AAC').'.',
         );

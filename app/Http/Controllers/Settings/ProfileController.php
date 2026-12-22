@@ -4,11 +4,15 @@ namespace App\Http\Controllers\Settings;
 
 use App\Actions\QueueProfileReanalysis;
 use App\Data\PlaybackProfile;
+use App\Enums\AudioLanguageMode;
+use App\Enums\AudioMode;
+use App\Enums\ContainerFormat;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileRequest;
 use App\Models\Movie;
 use App\Models\Profile;
 use App\Models\Series;
+use App\Support\LanguageCode;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -35,6 +39,7 @@ class ProfileController extends Controller
                 'isDefault' => $profile->is_default,
                 'isBuiltIn' => $profile->isBuiltIn(),
                 'isCustomized' => $profile->isCustomized(),
+                'container' => $profile->container->value,
                 'maxLongSide' => $profile->max_long_side,
                 'maxShortSide' => $profile->max_short_side,
                 'maxFrameRate' => $profile->max_frame_rate,
@@ -43,12 +48,19 @@ class ProfileController extends Controller
                 'videoCrf' => $profile->video_crf,
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
                 'bitrateLimits' => $profile->bitrateLimits(),
+                'audioMode' => $profile->audio_mode->value,
+                'keepMainAudioOnly' => $profile->keep_main_audio_only,
+                'dropCommentary' => $profile->drop_commentary,
+                'dropAccessibility' => $profile->drop_accessibility,
+                'audioLanguageMode' => $profile->audio_language_mode->value,
+                'audioLanguages' => LanguageCode::normalizeList($profile->audio_languages),
                 'arrTags' => Profile::normalizeTags($profile->arr_tags),
                 'moviesCount' => (int) ($profile->getAttribute('movies_count') ?? 0),
                 'seriesCount' => (int) ($profile->getAttribute('series_count') ?? 0),
             ])->values()->all(),
             'presets' => PlaybackProfile::VIDEO_PRESETS,
             'availableTags' => $this->availableArrTags($profiles),
+            'languageOptions' => LanguageCode::options(),
             'defaultBitrateLimits' => [
                 'uhd' => 12000,
                 'fhd' => 6000,
@@ -163,9 +175,26 @@ class ProfileController extends Controller
             )
             : ($existing !== null ? $existing->bitrate_ladder : $defaults->bitrateLadder);
 
+        $container = $request->has('container')
+            ? ContainerFormat::from($request->string('container')->toString())
+            : ($existing !== null ? $existing->container : $defaults->container);
+
+        $audioMode = $request->has('audio_mode')
+            ? AudioMode::from($request->string('audio_mode')->toString())
+            : ($existing !== null ? $existing->audio_mode : $defaults->audioMode);
+
+        $audioLanguageMode = $request->has('audio_language_mode')
+            ? AudioLanguageMode::from($request->string('audio_language_mode')->toString())
+            : ($existing !== null ? $existing->audio_language_mode : $defaults->audioLanguageMode);
+
+        $audioLanguages = $audioLanguageMode === AudioLanguageMode::All
+            ? ($existing !== null ? LanguageCode::normalizeList($existing->audio_languages) : [])
+            : LanguageCode::normalizeList($request->input('audio_languages'));
+
         return [
             'name' => $request->string('name')->toString(),
             'is_default' => $request->boolean('is_default'),
+            'container' => $container,
             'max_long_side' => $request->filled('max_long_side') ? $request->integer('max_long_side') : null,
             'max_short_side' => $request->filled('max_short_side') ? $request->integer('max_short_side') : null,
             'max_frame_rate' => $request->filled('max_frame_rate') ? (float) $request->input('max_frame_rate') : null,
@@ -175,6 +204,18 @@ class ProfileController extends Controller
             'bitrate_ladder' => $bitrateLadder,
             'stereo_bitrate' => $existing !== null ? $existing->stereo_bitrate : $defaults->stereoBitrate,
             'surround_bitrate' => $existing !== null ? $existing->surround_bitrate : $defaults->surroundBitrate,
+            'audio_mode' => $audioMode,
+            'keep_main_audio_only' => $request->has('keep_main_audio_only')
+                ? $request->boolean('keep_main_audio_only')
+                : ($existing !== null ? $existing->keep_main_audio_only : $defaults->keepMainAudioOnly),
+            'drop_commentary' => $request->has('drop_commentary')
+                ? $request->boolean('drop_commentary')
+                : ($existing !== null ? $existing->drop_commentary : $defaults->dropCommentary),
+            'drop_accessibility' => $request->has('drop_accessibility')
+                ? $request->boolean('drop_accessibility')
+                : ($existing !== null ? $existing->drop_accessibility : $defaults->dropAccessibility),
+            'audio_language_mode' => $audioLanguageMode,
+            'audio_languages' => $audioLanguages,
             'arr_tags' => $request->boolean('is_default')
                 ? []
                 : Profile::normalizeTags($request->input('arr_tags')),

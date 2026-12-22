@@ -60,7 +60,7 @@ class PlanMedia extends Command
             return self::FAILURE;
         }
 
-        $output = (string) ($this->argument('output') ?? BuildFfmpegCommand::defaultOutputFor($path));
+        $output = (string) ($this->argument('output') ?? BuildFfmpegCommand::defaultOutputFor($path, $profile->container));
         $command = $buildFfmpegCommand->handle($info, $profile, $path, $output);
 
         foreach ($command->steps as $step) {

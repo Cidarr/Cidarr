@@ -22,6 +22,16 @@ final readonly class Disposition
         ]);
     }
 
+    public function forCopiedAudio(): string
+    {
+        return self::ffmpegValue([
+            'default' => $this->default,
+            'comment' => $this->comment,
+            'visual_impaired' => $this->visualImpaired,
+            'hearing_impaired' => $this->hearingImpaired,
+        ]);
+    }
+
     public function forSubtitles(): string
     {
         return self::ffmpegValue([

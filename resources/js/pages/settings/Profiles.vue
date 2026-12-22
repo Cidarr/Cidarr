@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {
+    faCircleInfo,
     faClone,
     faPlus,
     faRotateLeft,
+    faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import { Head, router, useForm } from '@inertiajs/vue3';
@@ -13,10 +15,14 @@ import RestoreDefaultProfilesController from '@/actions/App/Http/Controllers/Set
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import FieldSet from '@/components/FieldSet.vue';
 import FormGroup from '@/components/FormGroup.vue';
+import LanguagePicker, {
+    type LanguageOption,
+} from '@/components/LanguagePicker.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import TagInput from '@/components/TagInput.vue';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -44,6 +50,11 @@ type BitrateLimits = {
     sd: number;
 };
 
+type ContainerValue = 'mp4' | 'mkv';
+type AudioModeValue = 'universal' | 'stereo_only' | 'copy';
+type AudioLanguageModeValue = 'all' | 'keep' | 'skip';
+type ModalTab = 'general' | 'video' | 'audio';
+
 type ProfileItem = {
     id: number;
     name: string;
@@ -51,6 +62,7 @@ type ProfileItem = {
     isDefault: boolean;
     isBuiltIn: boolean;
     isCustomized: boolean;
+    container: ContainerValue;
     maxLongSide: number | null;
     maxShortSide: number | null;
     maxFrameRate: number | null;
@@ -59,6 +71,12 @@ type ProfileItem = {
     videoCrf: number;
     limitMaxBitrate: boolean;
     bitrateLimits: BitrateLimits;
+    audioMode: AudioModeValue;
+    keepMainAudioOnly: boolean;
+    dropCommentary: boolean;
+    dropAccessibility: boolean;
+    audioLanguageMode: AudioLanguageModeValue;
+    audioLanguages: string[];
     arrTags: string[];
     moviesCount: number;
     seriesCount: number;
@@ -71,9 +89,68 @@ const props = defineProps<{
     profiles: ProfileItem[];
     presets: string[];
     availableTags: string[];
+    languageOptions: LanguageOption[];
     defaultBitrateLimits: BitrateLimits;
     hasBuiltInDrift: boolean;
 }>();
+
+const containerOptions: {
+    value: ContainerValue;
+    title: string;
+    useCase: string;
+    description: string;
+}[] = [
+    {
+        value: 'mp4',
+        title: 'MP4',
+        useCase: 'Best for browsers, phones & Apple TV',
+        description: 'Text subtitles only; image subtitles are dropped.',
+    },
+    {
+        value: 'mkv',
+        title: 'MKV',
+        useCase: 'Best for smart TVs, Shield & native apps',
+        description:
+            'Keeps PGS/VobSub & styled ASS subtitles, and lossless audio.',
+    },
+];
+
+const audioModeOptions: {
+    value: AudioModeValue;
+    title: string;
+    useCase: string;
+    description: string;
+}[] = [
+    {
+        value: 'universal',
+        title: 'AAC stereo + keep surround',
+        useCase: 'Best for mixed devices (phones + soundbar/AVR)',
+        description:
+            'Adds a default AAC stereo track per language and keeps or converts surround.',
+    },
+    {
+        value: 'stereo_only',
+        title: 'Stereo only',
+        useCase: 'Best for TV speakers, phones & smaller files',
+        description: 'Keeps AAC stereo per language and drops surround tracks.',
+    },
+    {
+        value: 'copy',
+        title: 'Leave untouched (copy)',
+        useCase: 'Best for receivers & passthrough setups',
+        description:
+            'Copies audio as-is without adding stereo tracks or changing defaults.',
+    },
+];
+
+const languageModeOptions: {
+    value: AudioLanguageModeValue;
+    label: string;
+}[] = [
+    { value: 'all', label: 'Keep all' },
+    { value: 'keep', label: 'Keep only' },
+    { value: 'skip', label: 'Remove selected' },
+];
 
 const resolutionOptions: {
     value: ResolutionChoice;
@@ -119,7 +196,30 @@ const presetLabels: Record<string, string> = {
     veryslow: 'Very slow (smallest files)',
 };
 
+const generalErrorFields = ['name', 'is_default', 'container', 'arr_tags'];
+const videoErrorFields = [
+    'max_long_side',
+    'max_short_side',
+    'max_frame_rate',
+    'video_crf',
+    'video_preset',
+    'limit_max_bitrate',
+    'max_bitrate_uhd',
+    'max_bitrate_fhd',
+    'max_bitrate_hd',
+    'max_bitrate_sd',
+];
+const audioErrorFields = [
+    'audio_mode',
+    'keep_main_audio_only',
+    'drop_commentary',
+    'drop_accessibility',
+    'audio_language_mode',
+    'audio_languages',
+];
+
 const isModalOpen = ref(false);
+const activeTab = ref<ModalTab>('general');
 const editing = ref<ProfileItem | null>(null);
 const isDeleteConfirmOpen = ref(false);
 const isResetConfirmOpen = ref(false);
@@ -134,6 +234,7 @@ const frameRateChoice = ref<FrameRateChoice>('30');
 const form = useForm({
     name: '',
     is_default: false,
+    container: 'mp4' as ContainerValue,
     max_long_side: 1920 as number | null,
     max_short_side: 1080 as number | null,
     max_frame_rate: 30 as number | null,
@@ -144,8 +245,30 @@ const form = useForm({
     max_bitrate_fhd: props.defaultBitrateLimits.fhd,
     max_bitrate_hd: props.defaultBitrateLimits.hd,
     max_bitrate_sd: props.defaultBitrateLimits.sd,
+    audio_mode: 'universal' as AudioModeValue,
+    keep_main_audio_only: false,
+    drop_commentary: false,
+    drop_accessibility: false,
+    audio_language_mode: 'all' as AudioLanguageModeValue,
+    audio_languages: [] as string[],
     arr_tags: [] as string[],
 });
+
+const languageLabelMap = computed(() => {
+    const map: Record<string, string> = {};
+
+    for (const option of props.languageOptions) {
+        map[option.code] = option.label;
+    }
+
+    return map;
+});
+
+function formatLanguages(codes: string[]): string {
+    return codes
+        .map((code) => languageLabelMap.value[code] ?? code.toUpperCase())
+        .join(', ');
+}
 
 const tagsUsedByOtherProfiles = computed<Record<string, string>>(() => {
     const map: Record<string, string> = {};
@@ -207,6 +330,144 @@ const computedLevel = computed(() => {
     return exceeds30Fps ? '4.2' : '4.1';
 });
 
+const liveSummary = computed(() => {
+    const res =
+        form.max_long_side === null || form.max_short_side === null
+            ? 'Original res'
+            : form.max_long_side === 3840
+              ? '≤ 4K'
+              : form.max_long_side === 1920
+                ? '≤ 1080p'
+                : '≤ 720p';
+    const fps =
+        form.max_frame_rate === null
+            ? 'Original fps'
+            : `${form.max_frame_rate} fps`;
+
+    const audio =
+        form.audio_mode === 'copy'
+            ? form.container === 'mkv'
+                ? 'Audio copy (100%)'
+                : 'Audio copy (MP4-safe)'
+            : form.audio_mode === 'stereo_only'
+              ? 'Stereo only'
+              : 'AAC stereo + surround';
+
+    const extras: string[] = [];
+
+    if (form.keep_main_audio_only) {
+        extras.push(
+            form.audio_mode === 'universal'
+                ? 'main track only'
+                : '1 track/lang',
+        );
+    } else {
+        if (form.drop_commentary) {
+            extras.push('no commentary');
+        }
+
+        if (form.drop_accessibility) {
+            extras.push('no accessibility');
+        }
+    }
+
+    if (
+        form.audio_language_mode === 'keep' &&
+        form.audio_languages.length > 0
+    ) {
+        extras.push(`keep ${formatLanguages(form.audio_languages)}`);
+    } else if (
+        form.audio_language_mode === 'skip' &&
+        form.audio_languages.length > 0
+    ) {
+        extras.push(`skip ${formatLanguages(form.audio_languages)}`);
+    }
+
+    return [
+        form.container.toUpperCase(),
+        `H.264 ${res} @ ${fps}`,
+        `CRF ${form.video_crf} (${form.video_preset})`,
+        extras.length > 0 ? `${audio} · ${extras.join(', ')}` : audio,
+    ].join(' · ');
+});
+
+const audioOutcomePreview = computed(() => {
+    const langCount = form.audio_languages.length;
+    const singleKeptLanguage =
+        form.audio_language_mode === 'keep' && langCount === 1
+            ? formatLanguages(form.audio_languages)
+            : null;
+
+    const languageClause =
+        form.audio_language_mode === 'keep' && langCount > 0
+            ? `for ${formatLanguages(form.audio_languages)}`
+            : form.audio_language_mode === 'skip' && langCount > 0
+              ? `for all languages except ${formatLanguages(form.audio_languages)}`
+              : 'for every language in the file';
+
+    if (form.keep_main_audio_only) {
+        if (form.audio_mode === 'stereo_only') {
+            return singleKeptLanguage
+                ? `Result: 1 audio track (${singleKeptLanguage} AAC stereo), or the file's original language if ${singleKeptLanguage} is missing.`
+                : `Result: strictly 1 AAC stereo track per language (${languageClause}).`;
+        }
+
+        if (form.audio_mode === 'copy') {
+            return singleKeptLanguage
+                ? `Result: 1 original audio track (${singleKeptLanguage}), dropping commentary, accessibility and extra tracks.`
+                : `Result: strictly 1 original audio track per language (${languageClause}).`;
+        }
+
+        return `Result: 1 main track + its AAC stereo pair per language (${languageClause}), dropping duplicates, commentary and accessibility tracks.`;
+    }
+
+    const removed: string[] = [];
+
+    if (form.audio_mode === 'stereo_only') {
+        removed.push('surround');
+    }
+
+    if (form.drop_commentary) {
+        removed.push('commentary');
+    }
+
+    if (form.drop_accessibility) {
+        removed.push('accessibility');
+    }
+
+    const modePhrase =
+        form.audio_mode === 'copy'
+            ? form.container === 'mkv'
+                ? 'Copies original audio tracks untouched'
+                : 'Copies MP4-compatible audio tracks untouched'
+            : form.audio_mode === 'stereo_only'
+              ? 'Outputs AAC stereo and other stereo tracks'
+              : 'Outputs a default AAC stereo track plus surround';
+
+    const dropPhrase =
+        removed.length > 0 ? `, dropping ${removed.join(', ')}` : '';
+
+    return `Result: ${modePhrase} ${languageClause}${dropPhrase}.`;
+});
+
+const tabHasErrors = computed<Record<ModalTab, boolean>>(() => {
+    const keys = Object.keys(form.errors);
+
+    return {
+        general: keys.some((key) =>
+            generalErrorFields.some(
+                (field) => key === field || key.startsWith(`${field}.`),
+            ),
+        ),
+        video: keys.some((key) => videoErrorFields.includes(key)),
+        audio: keys.some((key) =>
+            audioErrorFields.some(
+                (field) => key === field || key.startsWith(`${field}.`),
+            ),
+        ),
+    };
+});
+
 function resolutionFromProfile(profile: ProfileItem): ResolutionChoice {
     if (profile.maxLongSide === null || profile.maxShortSide === null) {
         return 'unlimited';
@@ -256,8 +517,10 @@ function applyFrameRateChoice(value: string): void {
 
 function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.clearErrors();
+    activeTab.value = 'general';
     form.name = cloned ? `${profile.name} (Copy)` : profile.name;
     form.is_default = cloned ? false : profile.isDefault;
+    form.container = profile.container;
     form.max_long_side = profile.maxLongSide;
     form.max_short_side = profile.maxShortSide;
     form.max_frame_rate = profile.maxFrameRate;
@@ -268,6 +531,12 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.max_bitrate_fhd = profile.bitrateLimits.fhd;
     form.max_bitrate_hd = profile.bitrateLimits.hd;
     form.max_bitrate_sd = profile.bitrateLimits.sd;
+    form.audio_mode = profile.audioMode;
+    form.keep_main_audio_only = profile.keepMainAudioOnly;
+    form.drop_commentary = profile.dropCommentary;
+    form.drop_accessibility = profile.dropAccessibility;
+    form.audio_language_mode = profile.audioLanguageMode;
+    form.audio_languages = [...profile.audioLanguages];
     form.arr_tags = cloned ? [] : [...profile.arrTags];
     resolutionChoice.value = resolutionFromProfile(profile);
     frameRateChoice.value = frameRateFromProfile(profile);
@@ -276,8 +545,10 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
 function openAdd(): void {
     editing.value = null;
     form.clearErrors();
+    activeTab.value = 'general';
     form.name = '';
     form.is_default = false;
+    form.container = 'mp4';
     form.max_long_side = 1920;
     form.max_short_side = 1080;
     form.max_frame_rate = 30;
@@ -288,6 +559,12 @@ function openAdd(): void {
     form.max_bitrate_fhd = props.defaultBitrateLimits.fhd;
     form.max_bitrate_hd = props.defaultBitrateLimits.hd;
     form.max_bitrate_sd = props.defaultBitrateLimits.sd;
+    form.audio_mode = 'universal';
+    form.keep_main_audio_only = false;
+    form.drop_commentary = false;
+    form.drop_accessibility = false;
+    form.audio_language_mode = 'all';
+    form.audio_languages = [];
     form.arr_tags = [];
     resolutionChoice.value = '1080p';
     frameRateChoice.value = '30';
@@ -311,6 +588,15 @@ function save(): void {
         preserveScroll: true,
         onSuccess: () => {
             isModalOpen.value = false;
+        },
+        onError: () => {
+            if (tabHasErrors.value.general) {
+                activeTab.value = 'general';
+            } else if (tabHasErrors.value.video) {
+                activeTab.value = 'video';
+            } else if (tabHasErrors.value.audio) {
+                activeTab.value = 'audio';
+            }
         },
     };
 
@@ -412,6 +698,18 @@ function frameRateLabel(profile: ProfileItem): string {
 
     return `≤ ${profile.maxFrameRate} fps`;
 }
+
+function audioBadgeLabel(profile: ProfileItem): string | null {
+    if (profile.audioMode === 'stereo_only') {
+        return 'Stereo only';
+    }
+
+    if (profile.audioMode === 'copy') {
+        return 'Audio copy';
+    }
+
+    return null;
+}
 </script>
 
 <template>
@@ -432,10 +730,9 @@ function frameRateLabel(profile: ProfileItem): string {
         <PageContentBody>
             <FieldSet legend="Playback Profiles">
                 <p class="mb-4 text-sm text-muted-foreground">
-                    Profiles define the resolution, frame rate, and quality
-                    rules Cidarr checks and converts files against. You can edit
-                    built-in profiles freely and restore their defaults at any
-                    time.
+                    Profiles define the container, video, and audio rules Cidarr
+                    checks and converts files against. You can edit built-in
+                    profiles freely and restore their defaults at any time.
                 </p>
 
                 <div class="flex flex-wrap gap-2.5">
@@ -458,6 +755,7 @@ function frameRateLabel(profile: ProfileItem): string {
                                 <div
                                     class="mb-2.5 text-xs text-muted-foreground"
                                 >
+                                    {{ profile.container.toUpperCase() }} ·
                                     H.264 L{{
                                         (profile.maxLevel / 10).toFixed(1)
                                     }}
@@ -513,12 +811,55 @@ function frameRateLabel(profile: ProfileItem): string {
                             <Badge variant="secondary">
                                 {{ frameRateLabel(profile) }}
                             </Badge>
-                            <Badge variant="outline">
+                            <Badge
+                                v-if="audioBadgeLabel(profile)"
+                                variant="secondary"
+                            >
+                                {{ audioBadgeLabel(profile) }}
+                            </Badge>
+                            <Badge
+                                v-if="profile.keepMainAudioOnly"
+                                variant="outline"
+                            >
                                 {{
-                                    profile.limitMaxBitrate
-                                        ? 'Bitrate cap on'
-                                        : 'No bitrate cap'
+                                    profile.audioMode === 'universal'
+                                        ? 'Main track only'
+                                        : '1 track / lang'
                                 }}
+                            </Badge>
+                            <template v-else>
+                                <Badge
+                                    v-if="profile.dropCommentary"
+                                    variant="outline"
+                                >
+                                    No commentary
+                                </Badge>
+                                <Badge
+                                    v-if="profile.dropAccessibility"
+                                    variant="outline"
+                                >
+                                    No accessibility
+                                </Badge>
+                            </template>
+                            <Badge
+                                v-if="
+                                    profile.audioLanguageMode !== 'all' &&
+                                    profile.audioLanguages.length > 0
+                                "
+                                variant="outline"
+                            >
+                                {{
+                                    profile.audioLanguageMode === 'keep'
+                                        ? 'Keep'
+                                        : 'Skip'
+                                }}:
+                                {{ formatLanguages(profile.audioLanguages) }}
+                            </Badge>
+                            <Badge
+                                v-if="!profile.limitMaxBitrate"
+                                variant="outline"
+                            >
+                                No bitrate cap
                             </Badge>
                             <Badge
                                 v-for="tag in profile.arrTags"
@@ -557,297 +898,661 @@ function frameRateLabel(profile: ProfileItem): string {
 
         <Dialog v-model:open="isModalOpen">
             <DialogContent
-                class="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
+                class="flex max-h-[90vh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
                 data-test="profile-modal"
             >
-                <DialogHeader>
-                    <DialogTitle>
-                        {{
-                            editing
-                                ? `Edit Profile - ${editing.name}`
-                                : 'Add Profile'
-                        }}
-                    </DialogTitle>
-                    <DialogDescription>
-                        Configure the resolution, frame rate, and video encoding
-                        quality used when checking and converting files.
-                    </DialogDescription>
-                </DialogHeader>
+                <div class="border-b border-border px-6 pt-5 pb-0">
+                    <DialogHeader>
+                        <DialogTitle>
+                            {{
+                                editing
+                                    ? `Edit Profile - ${editing.name}`
+                                    : 'Add Profile'
+                            }}
+                        </DialogTitle>
+                        <DialogDescription class="sr-only">
+                            Configure container, video, and audio rules for this
+                            playback profile.
+                        </DialogDescription>
+                    </DialogHeader>
 
-                <form class="space-y-4" @submit.prevent="save">
-                    <FormGroup
-                        label="Name"
-                        for="profile_name"
-                        :error="form.errors.name"
+                    <div
+                        class="mt-3 rounded-md bg-muted/60 px-3 py-2 text-xs text-muted-foreground"
+                        data-test="profile-live-summary"
                     >
-                        <Input
-                            id="profile_name"
-                            v-model="form.name"
-                            type="text"
-                            maxlength="80"
-                            required
-                            data-test="profile-name-input"
-                        />
-                    </FormGroup>
+                        {{ liveSummary }}
+                    </div>
 
-                    <FormGroup
-                        label="Default Profile"
-                        for="profile_is_default"
-                        :help-text="
-                            editing?.isDefault
-                                ? 'This is currently the default profile. Mark another profile as default to switch.'
-                                : 'Use this profile when checking and converting library files.'
-                        "
-                        :error="form.errors.is_default"
+                    <div
+                        class="mt-3 flex gap-1"
+                        role="tablist"
+                        aria-label="Profile sections"
                     >
-                        <div class="pt-1.5">
-                            <Checkbox
-                                id="profile_is_default"
-                                v-model="form.is_default"
-                                :disabled="Boolean(editing?.isDefault)"
-                                data-test="profile-default-checkbox"
-                            />
-                        </div>
-                    </FormGroup>
-
-                    <FormGroup
-                        label="Maximum Resolution"
-                        for="profile_resolution"
-                        :help-text="`Videos above this size are scaled down. Resulting H.264 ceiling: Level ${computedLevel}.`"
-                        :error="
-                            form.errors.max_long_side ||
-                            form.errors.max_short_side
-                        "
-                    >
-                        <Select
-                            :model-value="resolutionChoice"
-                            @update:model-value="
-                                (value) => applyResolutionChoice(String(value))
+                        <button
+                            v-for="tab in [
+                                { key: 'general', label: 'General' },
+                                { key: 'video', label: 'Video' },
+                                { key: 'audio', label: 'Audio' },
+                            ] as const"
+                            :key="tab.key"
+                            type="button"
+                            role="tab"
+                            :aria-selected="activeTab === tab.key"
+                            :data-test="`profile-tab-${tab.key}`"
+                            class="relative flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            :class="
+                                activeTab === tab.key
+                                    ? 'border-primary text-foreground'
+                                    : 'border-transparent text-muted-foreground hover:text-foreground'
                             "
+                            @click="activeTab = tab.key"
                         >
-                            <SelectTrigger
-                                id="profile_resolution"
-                                class="w-full"
-                                data-test="profile-resolution-select"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem
-                                    v-for="option in resolutionOptions"
-                                    :key="option.value"
-                                    :value="option.value"
-                                >
-                                    {{ option.label }}
-                                </SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </FormGroup>
-
-                    <FormGroup
-                        label="Maximum Frame Rate"
-                        for="profile_frame_rate"
-                        help-text="Videos above this frame rate are reduced cleanly by an integer divisor."
-                        :error="form.errors.max_frame_rate"
-                    >
-                        <Select
-                            :model-value="frameRateChoice"
-                            @update:model-value="
-                                (value) => applyFrameRateChoice(String(value))
-                            "
-                        >
-                            <SelectTrigger
-                                id="profile_frame_rate"
-                                class="w-full"
-                                data-test="profile-frame-rate-select"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem
-                                    v-for="option in frameRateOptions"
-                                    :key="option.value"
-                                    :value="option.value"
-                                >
-                                    {{ option.label }}
-                                </SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </FormGroup>
-
-                    <FormGroup
-                        label="Quality (CRF)"
-                        for="profile_crf"
-                        help-text="Constant Rate Factor (14–32). Lower numbers preserve more detail and make larger files; 22 is the default."
-                        :error="form.errors.video_crf"
-                    >
-                        <Input
-                            id="profile_crf"
-                            v-model.number="form.video_crf"
-                            type="number"
-                            min="14"
-                            max="32"
-                            required
-                            data-test="profile-crf-input"
-                        />
-                    </FormGroup>
-
-                    <FormGroup
-                        label="Encoding Speed"
-                        for="profile_preset"
-                        help-text="Slower x264 presets compress better at the same CRF — slow makes files roughly 10% smaller than medium."
-                        :error="form.errors.video_preset"
-                    >
-                        <Select v-model="form.video_preset">
-                            <SelectTrigger
-                                id="profile_preset"
-                                class="w-full"
-                                data-test="profile-preset-select"
-                            >
-                                <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem
-                                    v-for="preset in presets"
-                                    :key="preset"
-                                    :value="preset"
-                                >
-                                    {{ presetLabels[preset] ?? preset }}
-                                </SelectItem>
-                            </SelectContent>
-                        </Select>
-                    </FormGroup>
-
-                    <FormGroup
-                        label="Limit Maximum Bitrate"
-                        for="profile_limit_max_bitrate"
-                        help-text="Caps peak video bitrate per resolution so weak clients and remote streams do not buffer. Turn off to let CRF decide freely."
-                        :error="form.errors.limit_max_bitrate"
-                    >
-                        <div class="pt-1.5">
-                            <Checkbox
-                                id="profile_limit_max_bitrate"
-                                v-model="form.limit_max_bitrate"
-                                data-test="profile-limit-bitrate-checkbox"
+                            <span>{{ tab.label }}</span>
+                            <span
+                                v-if="tabHasErrors[tab.key]"
+                                class="size-1.5 rounded-full bg-destructive"
+                                aria-label="Has validation errors"
                             />
-                        </div>
-                    </FormGroup>
+                        </button>
+                    </div>
+                </div>
 
-                    <FormGroup
-                        v-if="form.limit_max_bitrate"
-                        label="Max Bitrate (kb/s)"
-                        help-text="Peak bitrate limit for each resolution tier when re-encoding."
-                        :error="
-                            form.errors.max_bitrate_uhd ||
-                            form.errors.max_bitrate_fhd ||
-                            form.errors.max_bitrate_hd ||
-                            form.errors.max_bitrate_sd
-                        "
+                <form
+                    class="flex min-h-0 flex-1 flex-col"
+                    @submit.prevent="save"
+                >
+                    <div
+                        class="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5"
                     >
-                        <div class="grid grid-cols-2 gap-3">
-                            <div>
-                                <label
-                                    for="profile_bitrate_uhd"
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    4K (&gt; 1080p)
-                                </label>
+                        <template v-if="activeTab === 'general'">
+                            <FormGroup
+                                label="Name"
+                                for="profile_name"
+                                :error="form.errors.name"
+                            >
                                 <Input
-                                    id="profile_bitrate_uhd"
-                                    v-model.number="form.max_bitrate_uhd"
-                                    type="number"
-                                    min="250"
-                                    max="100000"
+                                    id="profile_name"
+                                    v-model="form.name"
+                                    type="text"
+                                    maxlength="80"
                                     required
-                                    data-test="profile-bitrate-uhd-input"
+                                    data-test="profile-name-input"
                                 />
-                            </div>
-                            <div>
-                                <label
-                                    for="profile_bitrate_fhd"
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    1080p (&gt; 720p)
-                                </label>
-                                <Input
-                                    id="profile_bitrate_fhd"
-                                    v-model.number="form.max_bitrate_fhd"
-                                    type="number"
-                                    min="250"
-                                    max="100000"
-                                    required
-                                    data-test="profile-bitrate-fhd-input"
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    for="profile_bitrate_hd"
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    720p (&gt; 576p)
-                                </label>
-                                <Input
-                                    id="profile_bitrate_hd"
-                                    v-model.number="form.max_bitrate_hd"
-                                    type="number"
-                                    min="250"
-                                    max="100000"
-                                    required
-                                    data-test="profile-bitrate-hd-input"
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    for="profile_bitrate_sd"
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    SD (≤ 576p)
-                                </label>
-                                <Input
-                                    id="profile_bitrate_sd"
-                                    v-model.number="form.max_bitrate_sd"
-                                    type="number"
-                                    min="250"
-                                    max="100000"
-                                    required
-                                    data-test="profile-bitrate-sd-input"
-                                />
-                            </div>
-                        </div>
-                    </FormGroup>
+                            </FormGroup>
 
-                    <FormGroup
-                        label="Apply for Sonarr / Radarr Tags"
-                        for="profile_arr_tags"
-                        :help-text="
-                            form.is_default
-                                ? undefined
-                                : 'Movies or series carrying any of these tags in Sonarr or Radarr use this profile automatically, unless overridden in Cidarr. Tags from your synced library appear as suggestions.'
-                        "
-                        :error="form.errors.arr_tags"
-                    >
-                        <p
-                            v-if="form.is_default"
-                            class="pt-1.5 text-sm text-muted-foreground"
-                            data-test="profile-default-tags-note"
-                        >
-                            This is the default profile — it already applies to
-                            all movies and series that don't match another
-                            profile by tag or manual override.
-                        </p>
-                        <TagInput
-                            v-else
-                            id="profile_arr_tags"
-                            v-model="form.arr_tags"
-                            :suggestions="availableTags"
-                            :used-by-other-profile="tagsUsedByOtherProfiles"
-                            placeholder="Pick a synced tag or type one and press Enter"
-                            data-test="profile-arr-tags-input"
-                        />
-                    </FormGroup>
+                            <FormGroup
+                                label="Default Profile"
+                                for="profile_is_default"
+                                :help-text="
+                                    editing?.isDefault
+                                        ? 'This is currently the default profile. Mark another profile as default to switch.'
+                                        : 'Use this profile when checking and converting library files.'
+                                "
+                                :error="form.errors.is_default"
+                            >
+                                <div class="pt-1.5">
+                                    <Checkbox
+                                        id="profile_is_default"
+                                        v-model="form.is_default"
+                                        :disabled="Boolean(editing?.isDefault)"
+                                        data-test="profile-default-checkbox"
+                                    />
+                                </div>
+                            </FormGroup>
+
+                            <FormGroup
+                                label="Container"
+                                :error="form.errors.container"
+                            >
+                                <div
+                                    class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                                    role="radiogroup"
+                                    aria-label="Output container"
+                                >
+                                    <button
+                                        v-for="option in containerOptions"
+                                        :key="option.value"
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="
+                                            form.container === option.value
+                                        "
+                                        :data-test="`profile-container-${option.value}`"
+                                        class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            form.container === option.value
+                                                ? 'border-primary bg-primary/5'
+                                                : 'border-border hover:border-foreground/30'
+                                        "
+                                        @click="form.container = option.value"
+                                    >
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            {{ option.title }}
+                                        </span>
+                                        <span
+                                            class="text-xs font-medium text-foreground/80"
+                                        >
+                                            {{ option.useCase }}
+                                        </span>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            {{ option.description }}
+                                        </span>
+                                    </button>
+                                </div>
+                            </FormGroup>
+
+                            <FormGroup
+                                label="Apply for Sonarr / Radarr Tags"
+                                for="profile_arr_tags"
+                                :help-text="
+                                    form.is_default
+                                        ? undefined
+                                        : 'Movies or series carrying any of these tags in Sonarr or Radarr use this profile automatically, unless overridden in Cidarr. Tags from your synced library appear as suggestions.'
+                                "
+                                :error="form.errors.arr_tags"
+                            >
+                                <p
+                                    v-if="form.is_default"
+                                    class="pt-1.5 text-sm text-muted-foreground"
+                                    data-test="profile-default-tags-note"
+                                >
+                                    This is the default profile — it already
+                                    applies to all movies and series that don't
+                                    match another profile by tag or manual
+                                    override.
+                                </p>
+                                <TagInput
+                                    v-else
+                                    id="profile_arr_tags"
+                                    v-model="form.arr_tags"
+                                    :suggestions="availableTags"
+                                    :used-by-other-profile="
+                                        tagsUsedByOtherProfiles
+                                    "
+                                    placeholder="Pick a synced tag or type one and press Enter"
+                                    data-test="profile-arr-tags-input"
+                                />
+                            </FormGroup>
+                        </template>
+
+                        <template v-else-if="activeTab === 'video'">
+                            <FormGroup
+                                label="Maximum Resolution"
+                                for="profile_resolution"
+                                :help-text="`Videos above this size are scaled down. Resulting H.264 ceiling: Level ${computedLevel}.`"
+                                :error="
+                                    form.errors.max_long_side ||
+                                    form.errors.max_short_side
+                                "
+                            >
+                                <Select
+                                    :model-value="resolutionChoice"
+                                    @update:model-value="
+                                        (value) =>
+                                            applyResolutionChoice(String(value))
+                                    "
+                                >
+                                    <SelectTrigger
+                                        id="profile_resolution"
+                                        class="w-full"
+                                        data-test="profile-resolution-select"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem
+                                            v-for="option in resolutionOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                        >
+                                            {{ option.label }}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </FormGroup>
+
+                            <FormGroup
+                                label="Maximum Frame Rate"
+                                for="profile_frame_rate"
+                                help-text="Videos above this frame rate are reduced cleanly by an integer divisor."
+                                :error="form.errors.max_frame_rate"
+                            >
+                                <Select
+                                    :model-value="frameRateChoice"
+                                    @update:model-value="
+                                        (value) =>
+                                            applyFrameRateChoice(String(value))
+                                    "
+                                >
+                                    <SelectTrigger
+                                        id="profile_frame_rate"
+                                        class="w-full"
+                                        data-test="profile-frame-rate-select"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem
+                                            v-for="option in frameRateOptions"
+                                            :key="option.value"
+                                            :value="option.value"
+                                        >
+                                            {{ option.label }}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </FormGroup>
+
+                            <FormGroup
+                                label="Quality (CRF)"
+                                for="profile_crf"
+                                help-text="Constant Rate Factor (14–32). Lower numbers preserve more detail and make larger files; 22 is the default."
+                                :error="form.errors.video_crf"
+                            >
+                                <Input
+                                    id="profile_crf"
+                                    v-model.number="form.video_crf"
+                                    type="number"
+                                    min="14"
+                                    max="32"
+                                    required
+                                    data-test="profile-crf-input"
+                                />
+                            </FormGroup>
+
+                            <FormGroup
+                                label="Encoding Speed"
+                                for="profile_preset"
+                                help-text="Slower x264 presets compress better at the same CRF — slow makes files roughly 10% smaller than medium."
+                                :error="form.errors.video_preset"
+                            >
+                                <Select v-model="form.video_preset">
+                                    <SelectTrigger
+                                        id="profile_preset"
+                                        class="w-full"
+                                        data-test="profile-preset-select"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem
+                                            v-for="preset in presets"
+                                            :key="preset"
+                                            :value="preset"
+                                        >
+                                            {{ presetLabels[preset] ?? preset }}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </FormGroup>
+
+                            <FormGroup
+                                label="Limit Maximum Bitrate"
+                                for="profile_limit_max_bitrate"
+                                help-text="Caps peak video bitrate per resolution so weak clients and remote streams do not buffer. Turn off to let CRF decide freely."
+                                :error="form.errors.limit_max_bitrate"
+                            >
+                                <div class="pt-1.5">
+                                    <Checkbox
+                                        id="profile_limit_max_bitrate"
+                                        v-model="form.limit_max_bitrate"
+                                        data-test="profile-limit-bitrate-checkbox"
+                                    />
+                                </div>
+                            </FormGroup>
+
+                            <FormGroup
+                                v-if="form.limit_max_bitrate"
+                                label="Max Bitrate (kb/s)"
+                                help-text="Peak bitrate limit for each resolution tier when re-encoding."
+                                :error="
+                                    form.errors.max_bitrate_uhd ||
+                                    form.errors.max_bitrate_fhd ||
+                                    form.errors.max_bitrate_hd ||
+                                    form.errors.max_bitrate_sd
+                                "
+                            >
+                                <div class="grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label
+                                            for="profile_bitrate_uhd"
+                                            class="mb-1 block text-xs font-medium text-muted-foreground"
+                                        >
+                                            4K (&gt; 1080p)
+                                        </label>
+                                        <Input
+                                            id="profile_bitrate_uhd"
+                                            v-model.number="
+                                                form.max_bitrate_uhd
+                                            "
+                                            type="number"
+                                            min="250"
+                                            max="100000"
+                                            required
+                                            data-test="profile-bitrate-uhd-input"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label
+                                            for="profile_bitrate_fhd"
+                                            class="mb-1 block text-xs font-medium text-muted-foreground"
+                                        >
+                                            1080p (&gt; 720p)
+                                        </label>
+                                        <Input
+                                            id="profile_bitrate_fhd"
+                                            v-model.number="
+                                                form.max_bitrate_fhd
+                                            "
+                                            type="number"
+                                            min="250"
+                                            max="100000"
+                                            required
+                                            data-test="profile-bitrate-fhd-input"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label
+                                            for="profile_bitrate_hd"
+                                            class="mb-1 block text-xs font-medium text-muted-foreground"
+                                        >
+                                            720p (&gt; 576p)
+                                        </label>
+                                        <Input
+                                            id="profile_bitrate_hd"
+                                            v-model.number="form.max_bitrate_hd"
+                                            type="number"
+                                            min="250"
+                                            max="100000"
+                                            required
+                                            data-test="profile-bitrate-hd-input"
+                                        />
+                                    </div>
+                                    <div>
+                                        <label
+                                            for="profile_bitrate_sd"
+                                            class="mb-1 block text-xs font-medium text-muted-foreground"
+                                        >
+                                            SD (≤ 576p)
+                                        </label>
+                                        <Input
+                                            id="profile_bitrate_sd"
+                                            v-model.number="form.max_bitrate_sd"
+                                            type="number"
+                                            min="250"
+                                            max="100000"
+                                            required
+                                            data-test="profile-bitrate-sd-input"
+                                        />
+                                    </div>
+                                </div>
+                            </FormGroup>
+                        </template>
+
+                        <template v-else>
+                            <FormGroup
+                                label="Audio Handling"
+                                :error="form.errors.audio_mode"
+                            >
+                                <div
+                                    class="space-y-2"
+                                    role="radiogroup"
+                                    aria-label="Audio handling"
+                                >
+                                    <button
+                                        v-for="option in audioModeOptions"
+                                        :key="option.value"
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="
+                                            form.audio_mode === option.value
+                                        "
+                                        :data-test="`profile-audio-mode-${option.value}`"
+                                        class="flex w-full flex-col gap-0.5 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            form.audio_mode === option.value
+                                                ? 'border-primary bg-primary/5'
+                                                : 'border-border hover:border-foreground/30'
+                                        "
+                                        @click="form.audio_mode = option.value"
+                                    >
+                                        <div
+                                            class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5"
+                                        >
+                                            <span
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                {{ option.title }}
+                                            </span>
+                                            <span
+                                                class="text-[11px] text-muted-foreground"
+                                            >
+                                                {{ option.useCase }}
+                                            </span>
+                                        </div>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            {{ option.description }}
+                                        </span>
+                                    </button>
+                                </div>
+
+                                <Alert
+                                    v-if="
+                                        form.audio_mode === 'copy' &&
+                                        form.container === 'mkv'
+                                    "
+                                    class="mt-3 border-info/30 bg-info/10"
+                                    data-test="audio-copy-mkv-note"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faCircleInfo"
+                                        class="text-info"
+                                    />
+                                    <AlertDescription class="inline text-xs">
+                                        MKV supports every audio codec — all
+                                        kept audio tracks pass through 100%
+                                        untouched.
+                                    </AlertDescription>
+                                </Alert>
+
+                                <Alert
+                                    v-else-if="
+                                        form.audio_mode === 'copy' &&
+                                        form.container === 'mp4'
+                                    "
+                                    class="mt-3 border-warning/40 bg-warning/10"
+                                    data-test="audio-copy-mp4-warning"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faTriangleExclamation"
+                                        class="text-warning"
+                                    />
+                                    <AlertDescription class="inline text-xs">
+                                        MP4 can't store codecs such as TrueHD,
+                                        DTS or PCM, so Cidarr will still convert
+                                        only tracks that don't fit.
+                                        <button
+                                            type="button"
+                                            class="ml-1 font-medium text-link underline underline-offset-2 hover:text-link-hover"
+                                            data-test="switch-to-mkv-button"
+                                            @click="form.container = 'mkv'"
+                                        >
+                                            Switch container to MKV
+                                        </button>
+                                        for 100% passthrough.
+                                    </AlertDescription>
+                                </Alert>
+                            </FormGroup>
+
+                            <FormGroup label="Extra Tracks">
+                                <div class="space-y-2.5 pt-1">
+                                    <label
+                                        for="profile_keep_main_audio_only"
+                                        class="flex cursor-pointer items-start gap-2.5"
+                                    >
+                                        <Checkbox
+                                            id="profile_keep_main_audio_only"
+                                            v-model="form.keep_main_audio_only"
+                                            class="mt-0.5"
+                                            data-test="profile-keep-main-audio-only-checkbox"
+                                        />
+                                        <span class="flex flex-col">
+                                            <span
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                Keep only the main track per
+                                                language
+                                            </span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Best when you just want one
+                                                clean track — drops commentary,
+                                                accessibility, and duplicate
+                                                mixes.
+                                            </span>
+                                        </span>
+                                    </label>
+
+                                    <div
+                                        v-if="!form.keep_main_audio_only"
+                                        class="space-y-2.5 border-l-2 border-border/70 pl-3.5"
+                                    >
+                                        <label
+                                            for="profile_drop_commentary"
+                                            class="flex cursor-pointer items-start gap-2.5"
+                                        >
+                                            <Checkbox
+                                                id="profile_drop_commentary"
+                                                v-model="form.drop_commentary"
+                                                class="mt-0.5"
+                                                data-test="profile-drop-commentary-checkbox"
+                                            />
+                                            <span class="flex flex-col">
+                                                <span
+                                                    class="text-sm font-medium text-foreground"
+                                                >
+                                                    Remove commentary tracks
+                                                </span>
+                                                <span
+                                                    class="text-xs text-muted-foreground"
+                                                >
+                                                    Drops director and cast
+                                                    commentary tracks.
+                                                </span>
+                                            </span>
+                                        </label>
+
+                                        <label
+                                            for="profile_drop_accessibility"
+                                            class="flex cursor-pointer items-start gap-2.5"
+                                        >
+                                            <Checkbox
+                                                id="profile_drop_accessibility"
+                                                v-model="
+                                                    form.drop_accessibility
+                                                "
+                                                class="mt-0.5"
+                                                data-test="profile-drop-accessibility-checkbox"
+                                            />
+                                            <span class="flex flex-col">
+                                                <span
+                                                    class="text-sm font-medium text-foreground"
+                                                >
+                                                    Remove accessibility tracks
+                                                </span>
+                                                <span
+                                                    class="text-xs text-muted-foreground"
+                                                >
+                                                    Drops audio description
+                                                    (visually impaired) and
+                                                    hearing-impaired tracks.
+                                                </span>
+                                            </span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </FormGroup>
+
+                            <FormGroup
+                                label="Languages"
+                                :error="
+                                    form.errors.audio_language_mode ||
+                                    form.errors.audio_languages
+                                "
+                            >
+                                <div
+                                    class="inline-flex rounded-md border border-border p-0.5"
+                                    role="radiogroup"
+                                    aria-label="Audio language filter"
+                                >
+                                    <button
+                                        v-for="option in languageModeOptions"
+                                        :key="option.value"
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="
+                                            form.audio_language_mode ===
+                                            option.value
+                                        "
+                                        :data-test="`profile-language-mode-${option.value}`"
+                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            form.audio_language_mode ===
+                                            option.value
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        @click="
+                                            form.audio_language_mode =
+                                                option.value
+                                        "
+                                    >
+                                        {{ option.label }}
+                                    </button>
+                                </div>
+
+                                <div
+                                    v-if="form.audio_language_mode !== 'all'"
+                                    class="mt-3 space-y-1.5"
+                                >
+                                    <LanguagePicker
+                                        id="profile_audio_languages"
+                                        v-model="form.audio_languages"
+                                        :options="languageOptions"
+                                        :placeholder="
+                                            form.audio_language_mode === 'keep'
+                                                ? 'Choose languages to keep (e.g. English, Dutch)'
+                                                : 'Choose languages to remove (e.g. French, German)'
+                                        "
+                                    />
+                                    <p class="text-xs text-muted-foreground">
+                                        {{
+                                            form.audio_language_mode === 'keep'
+                                                ? 'If a file has none of these languages, Cidarr keeps its original audio so nothing is ever muted.'
+                                                : 'If removing these languages would leave no audio tracks, Cidarr keeps the file’s original audio so nothing is ever muted.'
+                                        }}
+                                    </p>
+                                </div>
+                            </FormGroup>
+
+                            <div
+                                class="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                                data-test="audio-outcome-preview"
+                            >
+                                {{ audioOutcomePreview }}
+                            </div>
+                        </template>
+                    </div>
 
                     <DialogFooter
-                        class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between"
+                        class="flex flex-col-reverse gap-2 border-t border-border px-6 py-4 sm:flex-row sm:items-center sm:justify-between"
                     >
                         <div class="flex flex-wrap items-center gap-2">
                             <Button
