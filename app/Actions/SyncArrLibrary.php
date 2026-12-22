@@ -12,11 +12,13 @@ use App\Http\Integrations\Arr\Requests\GetEpisodeFiles;
 use App\Http\Integrations\Arr\Requests\GetEpisodes;
 use App\Http\Integrations\Arr\Requests\GetMovies;
 use App\Http\Integrations\Arr\Requests\GetSeries;
+use App\Http\Integrations\Arr\Requests\GetTags;
 use App\Jobs\AnalyseLibraryFileJob;
 use App\Models\ArrConnection;
 use App\Models\Episode;
 use App\Models\MediaFile;
 use App\Models\Movie;
+use App\Models\Profile;
 use App\Models\Series;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -27,6 +29,7 @@ final readonly class SyncArrLibrary
 {
     public function __construct(
         private MapArrPath $mapArrPath,
+        private QueueProfileReanalysis $queueProfileReanalysis,
     ) {}
 
     /**
@@ -97,9 +100,11 @@ final readonly class SyncArrLibrary
 
         /** @var Collection<int, ArrMovie> $remoteMovies */
         $remoteMovies = $response->dto();
+        $tagLabels = $this->fetchTagLabels($connection, $apiVersion, $remoteMovies->flatMap(fn (ArrMovie $movie): array => $movie->tagIds));
 
         $seenMovieIds = collect();
         $seenFileIds = collect();
+        $tagChangedMovieIds = collect();
         $queued = 0;
 
         foreach ($remoteMovies as $remoteMovie) {
@@ -122,6 +127,9 @@ final readonly class SyncArrLibrary
                 'arr_id' => $remoteMovie->arrId,
             ]);
 
+            $previousTags = Profile::normalizeTags($movie->arr_tags);
+            $nextTags = $this->resolveTags($remoteMovie->tagIds, $tagLabels);
+
             $movie->fill([
                 'media_file_id' => $mediaFileId,
                 'title' => $remoteMovie->title,
@@ -137,14 +145,25 @@ final readonly class SyncArrLibrary
                 'path' => $remoteMovie->path,
                 'root_folder_path' => $remoteMovie->rootFolderPath,
                 'arr_monitored' => $remoteMovie->monitored,
+                'arr_tags' => $nextTags,
                 'added_at' => $remoteMovie->addedAt,
             ]);
 
-            if (! $movie->exists) {
+            $wasExisting = $movie->exists;
+
+            if (! $wasExisting) {
                 $movie->managed = true;
             }
 
             $movie->save();
+
+            if ($wasExisting && $previousTags !== $nextTags) {
+                $tagChangedMovieIds->push($movie->id);
+            }
+        }
+
+        if ($tagChangedMovieIds->isNotEmpty()) {
+            $queued += $this->queueProfileReanalysis->forMovieIds($tagChangedMovieIds);
         }
 
         $this->pruneRemoved(Movie::query()->where('arr_connection_id', $connection->id), 'arr_id', $seenMovieIds);
@@ -168,9 +187,11 @@ final readonly class SyncArrLibrary
 
         /** @var Collection<int, ArrSeries> $remoteSeriesList */
         $remoteSeriesList = $connector->send(new GetSeries($apiVersion))->dto();
+        $tagLabels = $this->fetchTagLabels($connection, $apiVersion, $remoteSeriesList->flatMap(fn (ArrSeries $series): array => $series->tagIds));
 
         $seenSeriesIds = collect();
         $seenFileIds = collect();
+        $tagChangedSeriesIds = collect();
         $episodeCount = 0;
         $queued = 0;
 
@@ -181,6 +202,9 @@ final readonly class SyncArrLibrary
                 'arr_connection_id' => $connection->id,
                 'arr_id' => $remoteSeries->arrId,
             ]);
+
+            $previousTags = Profile::normalizeTags($series->arr_tags);
+            $nextTags = $this->resolveTags($remoteSeries->tagIds, $tagLabels);
 
             $series->fill([
                 'title' => $remoteSeries->title,
@@ -197,14 +221,21 @@ final readonly class SyncArrLibrary
                 'path' => $remoteSeries->path,
                 'root_folder_path' => $remoteSeries->rootFolderPath,
                 'arr_monitored' => $remoteSeries->monitored,
+                'arr_tags' => $nextTags,
                 'added_at' => $remoteSeries->addedAt,
             ]);
 
-            if (! $series->exists) {
+            $wasExisting = $series->exists;
+
+            if (! $wasExisting) {
                 $series->managed = true;
             }
 
             $series->save();
+
+            if ($wasExisting && $previousTags !== $nextTags) {
+                $tagChangedSeriesIds->push($series->id);
+            }
 
             /** @var Collection<int, ArrMediaFile> $remoteFiles */
             $remoteFiles = $connector->send(new GetEpisodeFiles($apiVersion, $remoteSeries->arrId))->dto();
@@ -254,6 +285,10 @@ final readonly class SyncArrLibrary
             }
 
             $this->pruneRemoved(Episode::query()->where('series_id', $series->id), 'arr_id', $seenEpisodeIds);
+        }
+
+        if ($tagChangedSeriesIds->isNotEmpty()) {
+            $queued += $this->queueProfileReanalysis->forSeriesIds($tagChangedSeriesIds);
         }
 
         $this->pruneRemoved(Series::query()->where('arr_connection_id', $connection->id), 'arr_id', $seenSeriesIds);
@@ -318,5 +353,40 @@ final readonly class SyncArrLibrary
         }
 
         $query->whereNotIn($column, $seenIds->unique()->values()->all())->delete();
+    }
+
+    /**
+     * @param  Collection<int, int>  $tagIds
+     * @return Collection<int, string>
+     */
+    private function fetchTagLabels(ArrConnection $connection, string $apiVersion, Collection $tagIds): Collection
+    {
+        if ($tagIds->isEmpty()) {
+            return collect();
+        }
+
+        /** @var array<int, string> $labels */
+        $labels = $connection->connector()->send(new GetTags($apiVersion))->dto();
+
+        return collect($labels);
+    }
+
+    /**
+     * @param  array<int, int>  $tagIds
+     * @param  Collection<int, string>  $tagLabels
+     * @return array<int, string>
+     */
+    private function resolveTags(array $tagIds, Collection $tagLabels): array
+    {
+        if ($tagIds === []) {
+            return [];
+        }
+
+        return Profile::normalizeTags(
+            collect($tagIds)
+                ->map(fn (int $id): ?string => $tagLabels->get($id))
+                ->filter()
+                ->all(),
+        );
     }
 }

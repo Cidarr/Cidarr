@@ -2,12 +2,17 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\QueueProfileReanalysis;
 use App\Data\PlaybackProfile;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileRequest;
+use App\Models\Movie;
 use App\Models\Profile;
+use App\Models\Series;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -17,6 +22,7 @@ class ProfileController extends Controller
     public function index(): Response
     {
         $profiles = Profile::query()
+            ->withCount(['movies', 'series'])
             ->orderByDesc('is_default')
             ->orderBy('name')
             ->get();
@@ -37,8 +43,12 @@ class ProfileController extends Controller
                 'videoCrf' => $profile->video_crf,
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
                 'bitrateLimits' => $profile->bitrateLimits(),
+                'arrTags' => Profile::normalizeTags($profile->arr_tags),
+                'moviesCount' => (int) ($profile->getAttribute('movies_count') ?? 0),
+                'seriesCount' => (int) ($profile->getAttribute('series_count') ?? 0),
             ])->values()->all(),
             'presets' => PlaybackProfile::VIDEO_PRESETS,
+            'availableTags' => $this->availableArrTags($profiles),
             'defaultBitrateLimits' => [
                 'uhd' => 12000,
                 'fhd' => 6000,
@@ -49,7 +59,7 @@ class ProfileController extends Controller
         ]);
     }
 
-    public function store(ProfileRequest $request): RedirectResponse
+    public function store(ProfileRequest $request, QueueProfileReanalysis $queueProfileReanalysis): RedirectResponse
     {
         $attributes = $this->attributesFromRequest($request);
 
@@ -61,13 +71,25 @@ class ProfileController extends Controller
             Profile::query()->create($attributes);
         });
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile added.')]);
+        $requeued = ($attributes['is_default'] || $attributes['arr_tags'] !== [])
+            ? $queueProfileReanalysis->forLibrary()
+            : 0;
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $requeued > 0
+                ? __('Profile added. Queued :count :files for re-analysis.', ['count' => $requeued, 'files' => Str::plural('file', $requeued)])
+                : __('Profile added.'),
+        ]);
 
         return back();
     }
 
-    public function update(ProfileRequest $request, Profile $profile): RedirectResponse
+    public function update(ProfileRequest $request, Profile $profile, QueueProfileReanalysis $queueProfileReanalysis): RedirectResponse
     {
+        $previousHash = $profile->rules_hash;
+        $previousDefault = $profile->is_default;
+        $previousTags = Profile::normalizeTags($profile->arr_tags);
         $attributes = $this->attributesFromRequest($request, $profile);
 
         DB::transaction(function () use ($profile, $attributes): void {
@@ -78,7 +100,19 @@ class ProfileController extends Controller
             $profile->update($attributes);
         });
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile saved.')]);
+        $profile->refresh();
+        $rulesChanged = $profile->rules_hash !== $previousHash
+            || $profile->is_default !== $previousDefault
+            || Profile::normalizeTags($profile->arr_tags) !== $previousTags;
+
+        $requeued = $rulesChanged ? $queueProfileReanalysis->forLibrary() : 0;
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $requeued > 0
+                ? __('Profile saved. Queued :count :files for re-analysis.', ['count' => $requeued, 'files' => Str::plural('file', $requeued)])
+                : __('Profile saved.'),
+        ]);
 
         return back();
     }
@@ -88,6 +122,20 @@ class ProfileController extends Controller
         if ($profile->is_default) {
             throw ValidationException::withMessages([
                 'profile' => "You can't delete the default profile. Set another profile as default first.",
+            ]);
+        }
+
+        $moviesCount = $profile->movies()->count();
+        $seriesCount = $profile->series()->count();
+
+        if ($moviesCount > 0 || $seriesCount > 0) {
+            $parts = collect([
+                $moviesCount > 0 ? "{$moviesCount} ".Str::plural('movie', $moviesCount) : null,
+                $seriesCount > 0 ? "{$seriesCount} series" : null,
+            ])->filter()->join(' and ');
+
+            throw ValidationException::withMessages([
+                'profile' => "This profile is assigned to {$parts}. Reassign them before deleting it.",
             ]);
         }
 
@@ -127,6 +175,34 @@ class ProfileController extends Controller
             'bitrate_ladder' => $bitrateLadder,
             'stereo_bitrate' => $existing !== null ? $existing->stereo_bitrate : $defaults->stereoBitrate,
             'surround_bitrate' => $existing !== null ? $existing->surround_bitrate : $defaults->surroundBitrate,
+            'arr_tags' => $request->boolean('is_default')
+                ? []
+                : Profile::normalizeTags($request->input('arr_tags')),
         ];
+    }
+
+    /**
+     * @param  Collection<int, Profile>  $profiles
+     * @return array<int, string>
+     */
+    private function availableArrTags(Collection $profiles): array
+    {
+        $movieTags = Movie::query()
+            ->whereNotNull('arr_tags')
+            ->pluck('arr_tags')
+            ->flatten();
+
+        $seriesTags = Series::query()
+            ->whereNotNull('arr_tags')
+            ->pluck('arr_tags')
+            ->flatten();
+
+        $profileTags = $profiles
+            ->pluck('arr_tags')
+            ->flatten();
+
+        return Profile::normalizeTags(
+            $movieTags->concat($seriesTags)->concat($profileTags)->all(),
+        );
     }
 }

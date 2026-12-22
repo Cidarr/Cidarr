@@ -3,27 +3,61 @@ import { faBookmark as faBookmarkRegular } from '@fortawesome/free-regular-svg-i
 import {
     faArrowsRotate,
     faBookmark as faBookmarkSolid,
+    faChevronDown,
     faPlay,
+    faSliders,
     faSpinner,
     faXmark,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
+import { computed } from 'vue';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuSeparator,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
-export type BulkAction = 'manage' | 'unmanage' | 'convert' | 'analyse';
+export type BulkAction =
+    | 'manage'
+    | 'unmanage'
+    | 'convert'
+    | 'analyse'
+    | 'profile';
 
-defineProps<{
-    selectedCount: number;
-    singularLabel: string;
-    pluralLabel: string;
-    busyAction: BulkAction | null;
-}>();
+export type ProfileOption = {
+    id: number;
+    name: string;
+    isDefault: boolean;
+};
+
+const props = withDefaults(
+    defineProps<{
+        selectedCount: number;
+        singularLabel: string;
+        pluralLabel: string;
+        busyAction: BulkAction | null;
+        profiles?: ProfileOption[];
+    }>(),
+    {
+        profiles: () => [],
+    },
+);
 
 defineEmits<{
-    action: [action: BulkAction];
+    action: [action: Exclude<BulkAction, 'profile'>];
+    assignProfile: [profileId: number | null];
     clear: [];
     done: [];
 }>();
+
+const defaultProfileName = computed(
+    () =>
+        props.profiles.find((profile) => profile.isDefault)?.name ?? 'Default',
+);
 </script>
 
 <template>
@@ -100,6 +134,49 @@ defineEmits<{
                 />
                 Re-analyse
             </Button>
+
+            <DropdownMenu v-if="profiles.length > 1">
+                <DropdownMenuTrigger as-child>
+                    <Button
+                        type="button"
+                        size="sm"
+                        variant="secondary"
+                        :disabled="selectedCount === 0 || busyAction !== null"
+                        data-test="bulk-profile"
+                    >
+                        <FontAwesomeIcon
+                            :icon="
+                                busyAction === 'profile' ? faSpinner : faSliders
+                            "
+                            :spin="busyAction === 'profile'"
+                            class="mr-1.5 text-xs"
+                        />
+                        Set Profile
+                        <FontAwesomeIcon
+                            :icon="faChevronDown"
+                            class="ml-1.5 text-[10px]"
+                        />
+                    </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                    <DropdownMenuLabel>Assign Profile</DropdownMenuLabel>
+                    <DropdownMenuItem
+                        data-test="bulk-profile-default"
+                        @click="$emit('assignProfile', null)"
+                    >
+                        Default ({{ defaultProfileName }})
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                        v-for="profile in profiles"
+                        :key="profile.id"
+                        :data-test="`bulk-profile-${profile.id}`"
+                        @click="$emit('assignProfile', profile.id)"
+                    >
+                        {{ profile.name }}
+                    </DropdownMenuItem>
+                </DropdownMenuContent>
+            </DropdownMenu>
         </div>
 
         <div class="flex items-center gap-2">

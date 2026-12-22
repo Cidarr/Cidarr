@@ -19,6 +19,7 @@ final readonly class AnalyseLibraryFile
         private AnalyseMediaFile $analyseMediaFile,
         private CheckPlaybackCompatibility $checkPlaybackCompatibility,
         private BuildFfmpegCommand $buildFfmpegCommand,
+        private ResolveMediaProfile $resolveMediaProfile,
     ) {}
 
     public function handle(MediaFile $mediaFile, bool $force = false): MediaFile
@@ -49,6 +50,7 @@ final readonly class AnalyseLibraryFile
 
         $fileSize = File::size($mediaFile->path);
         $fileMtime = File::lastModified($mediaFile->path);
+        $resolved = $this->resolveMediaProfile->forMediaFile($mediaFile);
 
         if (
             ! $force
@@ -56,6 +58,8 @@ final readonly class AnalyseLibraryFile
             && in_array($mediaFile->status, [MediaFileStatus::DirectPlay, MediaFileStatus::NeedsWork], true)
             && $mediaFile->file_size === $fileSize
             && $mediaFile->file_mtime === $fileMtime
+            && $mediaFile->profile_id === $resolved->profile?->id
+            && $mediaFile->profile_rules_hash === $resolved->profile?->rules_hash
         ) {
             return $mediaFile;
         }
@@ -75,7 +79,7 @@ final readonly class AnalyseLibraryFile
             return $mediaFile;
         }
 
-        return $this->recordAnalysis($mediaFile, $info, Profile::defaultPlaybackProfile(), $fileSize, $fileMtime);
+        return $this->recordAnalysis($mediaFile, $info, $resolved->playback, $fileSize, $fileMtime, $resolved->profile);
     }
 
     public function recordAnalysis(
@@ -84,6 +88,7 @@ final readonly class AnalyseLibraryFile
         PlaybackProfile $profile,
         ?int $fileSize = null,
         ?int $fileMtime = null,
+        ?Profile $profileModel = null,
     ): MediaFile {
         $report = $this->checkPlaybackCompatibility->handle($info, $profile);
         $playsEverywhere = $report->playsEverywhere();
@@ -100,6 +105,8 @@ final readonly class AnalyseLibraryFile
 
         $mediaFile->update([
             'status' => $playsEverywhere ? MediaFileStatus::DirectPlay : MediaFileStatus::NeedsWork,
+            'profile_id' => $profileModel?->id,
+            'profile_rules_hash' => $profileModel?->rules_hash,
             'file_size' => $fileSize,
             'file_mtime' => $fileMtime,
             'size' => $fileSize ?? $mediaFile->size,

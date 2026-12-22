@@ -23,6 +23,13 @@ import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { useDateFormat } from '@/composables/useDateFormat';
 import { useNavigationHistory } from '@/composables/useNavigationHistory';
 import { formatBytes } from '@/lib/formatBytes';
@@ -80,6 +87,12 @@ type SeasonGroup = {
     episodes: EpisodeRow[];
 };
 
+type ProfileOption = {
+    id: number;
+    name: string;
+    isDefault: boolean;
+};
+
 type SeriesDetail = {
     id: number;
     title: string;
@@ -94,6 +107,12 @@ type SeriesDetail = {
     path: string | null;
     managed: boolean;
     arrMonitored: boolean;
+    arrTags: string[];
+    profileId: number | null;
+    effectiveProfileId: number | null;
+    effectiveProfileName: string;
+    profileSource: 'manual' | 'tag' | 'default';
+    matchedTag: string | null;
     addedAt: string | null;
     connectionName: string | null;
     fileCount: number;
@@ -108,6 +127,7 @@ type SeriesDetail = {
 
 const props = defineProps<{
     series: SeriesDetail;
+    profiles: ProfileOption[];
     seasons: SeasonGroup[];
 }>();
 
@@ -136,7 +156,24 @@ const page = usePage<{ recycleBinEnabled?: boolean }>();
 const recycleBinEnabled = computed(() => Boolean(page.props.recycleBinEnabled));
 
 const isTogglingManaged = ref(false);
+const isUpdatingProfile = ref(false);
 const togglingSeasons = ref<number[]>([]);
+
+const selectedProfileValue = computed(() =>
+    props.series.profileId === null ? 'auto' : String(props.series.profileId),
+);
+
+const autoProfileLabel = computed(() => {
+    if (props.series.profileSource === 'tag' && props.series.matchedTag) {
+        return `Auto (${props.series.effectiveProfileName} via #${props.series.matchedTag})`;
+    }
+
+    const defaultName =
+        props.profiles.find((profile) => profile.isDefault)?.name ??
+        props.series.effectiveProfileName;
+
+    return `Default (${defaultName})`;
+});
 const isConvertingSeries = ref(false);
 const isAnalysingSeries = ref(false);
 const convertingSeasons = ref<number[]>([]);
@@ -361,6 +398,27 @@ function submitConfirmConvert(): void {
     }
 
     convertSeason(confirmConvertTarget.value.season.seasonNumber);
+}
+
+function updateProfile(value: string): void {
+    const profileId = value === 'auto' ? null : Number(value);
+
+    if (profileId === props.series.profileId || isUpdatingProfile.value) {
+        return;
+    }
+
+    isUpdatingProfile.value = true;
+
+    router.patch(
+        SeriesController.updateProfile.url(props.series.id),
+        { profile_id: profileId },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isUpdatingProfile.value = false;
+            },
+        },
+    );
 }
 
 function convertSeries(): void {
@@ -731,6 +789,42 @@ function formatEpisodeMedia(episode: EpisodeRow): string {
                         <Badge v-if="series.connectionName" variant="outline">
                             {{ series.connectionName }}
                         </Badge>
+                    </div>
+
+                    <div
+                        v-if="profiles.length > 1"
+                        class="flex flex-wrap items-center gap-2"
+                    >
+                        <span class="text-xs font-medium text-muted-foreground">
+                            Profile:
+                        </span>
+                        <Select
+                            :model-value="selectedProfileValue"
+                            :disabled="isUpdatingProfile"
+                            @update:model-value="
+                                (value) => updateProfile(String(value))
+                            "
+                        >
+                            <SelectTrigger
+                                class="h-7 w-auto min-w-[180px] text-xs"
+                                aria-label="Playback profile"
+                                data-test="series-profile-select"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="auto">
+                                    {{ autoProfileLabel }}
+                                </SelectItem>
+                                <SelectItem
+                                    v-for="profile in profiles"
+                                    :key="profile.id"
+                                    :value="String(profile.id)"
+                                >
+                                    {{ profile.name }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
                     </div>
 
                     <p

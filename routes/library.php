@@ -15,6 +15,7 @@ Route::middleware(RequireAuthentication::class)->group(function () {
     Route::post('movies/bulk', [MovieController::class, 'bulk'])->name('movies.bulk');
     Route::get('movies/{movie}', [MovieController::class, 'show'])->name('movies.show');
     Route::patch('movies/{movie}/managed', [MovieController::class, 'toggleManaged'])->name('movies.managed');
+    Route::patch('movies/{movie}/profile', [MovieController::class, 'updateProfile'])->name('movies.profile');
     Route::post('movies/{movie}/convert', [MovieController::class, 'convert'])->name('movies.convert');
     Route::post('movies/{movie}/analyse', [MovieController::class, 'analyse'])->name('movies.analyse');
 
@@ -23,6 +24,7 @@ Route::middleware(RequireAuthentication::class)->group(function () {
     Route::post('series/bulk', [SeriesController::class, 'bulk'])->name('series.bulk');
     Route::get('series/{series}', [SeriesController::class, 'show'])->name('series.show');
     Route::patch('series/{series}/managed', [SeriesController::class, 'toggleManaged'])->name('series.managed');
+    Route::patch('series/{series}/profile', [SeriesController::class, 'updateProfile'])->name('series.profile');
     Route::patch('series/{series}/seasons/{season}/managed', [SeriesController::class, 'toggleSeasonManaged'])->name('series.seasons.managed');
     Route::post('series/{series}/convert', [SeriesController::class, 'convert'])->name('series.convert');
 

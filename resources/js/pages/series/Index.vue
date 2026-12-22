@@ -25,6 +25,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
 import MassEditFooter, {
     type BulkAction,
+    type ProfileOption,
 } from '@/components/library/MassEditFooter.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
@@ -59,6 +60,10 @@ type SeriesRow = {
     seriesStatus: string | null;
     posterUrl: string | null;
     managed: boolean;
+    profileId: number | null;
+    effectiveProfileName: string;
+    profileSource: 'manual' | 'tag' | 'default';
+    matchedTag: string | null;
     addedAt: string | null;
     connectionName: string | null;
     seasonCount: number;
@@ -113,6 +118,7 @@ const props = defineProps<{
     pageSize: number;
     hasSonarrConnection: boolean;
     multipleConnections: boolean;
+    profiles: ProfileOption[];
     summary: SeriesSummary;
     series: PaginatedSeries;
 }>();
@@ -134,6 +140,7 @@ const isLibrarySyncing = computed(
 type ColumnKey =
     | 'year'
     | 'network'
+    | 'profile'
     | 'seasons'
     | 'progress'
     | 'size'
@@ -143,6 +150,7 @@ type ColumnKey =
 const ALL_COLUMNS: Array<{ key: ColumnKey; label: string }> = [
     { key: 'year', label: 'Year' },
     { key: 'network', label: 'Network' },
+    { key: 'profile', label: 'Profile' },
     { key: 'seasons', label: 'Seasons' },
     { key: 'progress', label: 'Direct Play' },
     { key: 'size', label: 'Size' },
@@ -177,10 +185,31 @@ const SORTS = [
     { value: 'added', label: 'Added' },
 ];
 
+const hasMultipleProfiles = computed(() => props.profiles.length > 1);
+const availableColumns = computed(() =>
+    ALL_COLUMNS.filter(
+        (column) => column.key !== 'profile' || hasMultipleProfiles.value,
+    ),
+);
+
+function defaultVisibleColumns(): ColumnKey[] {
+    const columns: ColumnKey[] = [...DEFAULT_COLUMNS];
+
+    if (hasMultipleProfiles.value) {
+        columns.splice(2, 0, 'profile');
+    }
+
+    if (props.multipleConnections) {
+        columns.push('instance');
+    }
+
+    return columns;
+}
+
 const searchInput = ref(props.search);
 const lastRequestedSearch = ref(props.search);
 const viewMode = ref<'table' | 'posters'>('table');
-const visibleColumns = ref<ColumnKey[]>([...DEFAULT_COLUMNS]);
+const visibleColumns = ref<ColumnKey[]>(defaultVisibleColumns());
 const isSyncing = ref(false);
 const isOptionsOpen = ref(false);
 const isConfirmBulkConvertOpen = ref(false);
@@ -224,8 +253,6 @@ onMounted(() => {
                     ALL_COLUMNS.some((col) => col.key === key),
                 );
             }
-        } else if (props.multipleConnections) {
-            visibleColumns.value = [...DEFAULT_COLUMNS, 'instance'];
         }
     } catch {
         return;
@@ -423,6 +450,10 @@ function saveOptions(nextPageSize: number, nextColumns: string[]): void {
 }
 
 function hasColumn(key: ColumnKey): boolean {
+    if (key === 'profile' && !hasMultipleProfiles.value) {
+        return false;
+    }
+
     return visibleColumns.value.includes(key);
 }
 
@@ -595,7 +626,7 @@ function handleRowCheckboxUpdate(index: number): void {
     toggleSelectionAt(index, shiftKey);
 }
 
-function handleBulkAction(action: BulkAction): void {
+function handleBulkAction(action: Exclude<BulkAction, 'profile'>): void {
     if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
         return;
     }
@@ -609,7 +640,26 @@ function handleBulkAction(action: BulkAction): void {
     executeBulkAction(action);
 }
 
-function executeBulkAction(action: BulkAction): void {
+function assignBulkProfile(profileId: number | null): void {
+    if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
+        return;
+    }
+
+    busyBulkAction.value = 'profile';
+
+    router.post(
+        SeriesController.bulk.url(),
+        { ids: selectedIds.value, action: 'profile', profile_id: profileId },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                busyBulkAction.value = null;
+            },
+        },
+    );
+}
+
+function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
     if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
         return;
     }
@@ -1046,6 +1096,12 @@ function executeBulkAction(action: BulkAction): void {
                                         Network
                                     </th>
                                     <th
+                                        v-if="hasColumn('profile')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Profile
+                                    </th>
+                                    <th
                                         v-if="hasColumn('seasons')"
                                         class="w-24 px-3 py-2.5 font-medium"
                                     >
@@ -1178,6 +1234,30 @@ function executeBulkAction(action: BulkAction): void {
                                         class="px-3 py-2 text-muted-foreground"
                                     >
                                         {{ item.network ?? '—' }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('profile')"
+                                        class="px-3 py-2 whitespace-nowrap"
+                                    >
+                                        <Badge
+                                            variant="outline"
+                                            :title="
+                                                item.profileSource === 'tag' &&
+                                                item.matchedTag
+                                                    ? `Matched via Sonarr tag #${item.matchedTag}`
+                                                    : item.profileSource ===
+                                                        'manual'
+                                                      ? 'Manually assigned in Cidarr'
+                                                      : 'Default profile'
+                                            "
+                                            :class="
+                                                item.profileSource === 'default'
+                                                    ? 'text-muted-foreground'
+                                                    : 'border-primary/40 text-foreground'
+                                            "
+                                        >
+                                            {{ item.effectiveProfileName }}
+                                        </Badge>
                                     </td>
                                     <td
                                         v-if="hasColumn('seasons')"
@@ -1567,7 +1647,9 @@ function executeBulkAction(action: BulkAction): void {
             singular-label="series"
             plural-label="series"
             :busy-action="busyBulkAction"
+            :profiles="profiles"
             @action="handleBulkAction"
+            @assign-profile="assignBulkProfile"
             @clear="clearSelection"
             @done="toggleSelectMode"
         />
@@ -1616,7 +1698,7 @@ function executeBulkAction(action: BulkAction): void {
             v-model:open="isOptionsOpen"
             :page-size="pageSize"
             page-size-help-text="Number of series to show on each page."
-            :columns="ALL_COLUMNS"
+            :columns="availableColumns"
             :selected-columns="visibleColumns"
             :columns-hint="
                 viewMode === 'posters'

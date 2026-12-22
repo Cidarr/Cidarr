@@ -7,6 +7,7 @@ use Database\Factories\ProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,6 +26,7 @@ use Illuminate\Support\Str;
  * @property array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}> $bitrate_ladder
  * @property int $stereo_bitrate
  * @property int $surround_bitrate
+ * @property array<int, string>|null $arr_tags
  * @property string $rules_hash
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -42,6 +44,7 @@ use Illuminate\Support\Str;
     'bitrate_ladder',
     'stereo_bitrate',
     'surround_bitrate',
+    'arr_tags',
     'rules_hash',
 ])]
 class Profile extends Model
@@ -54,8 +57,54 @@ class Profile extends Model
     protected static function booted(): void
     {
         static::saving(function (self $profile): void {
+            $profile->arr_tags = self::normalizeTags($profile->arr_tags);
             $profile->rules_hash = self::computeRulesHash($profile->rulesPayload());
         });
+    }
+
+    /**
+     * @return HasMany<Movie, $this>
+     */
+    public function movies(): HasMany
+    {
+        return $this->hasMany(Movie::class);
+    }
+
+    /**
+     * @return HasMany<Series, $this>
+     */
+    public function series(): HasMany
+    {
+        return $this->hasMany(Series::class);
+    }
+
+    /**
+     * @param  array<int, mixed>|string|null  $tags
+     * @return array<int, string>
+     */
+    public static function normalizeTags(array|string|null $tags): array
+    {
+        if ($tags === null) {
+            return [];
+        }
+
+        $items = is_string($tags) ? Str::of($tags)->explode(',') : collect($tags);
+
+        return $items
+            ->map(fn (mixed $tag): string => is_string($tag) ? Str::lower(Str::trim($tag)) : '')
+            ->filter(fn (string $tag): bool => $tag !== '')
+            ->unique()
+            ->sort()
+            ->values()
+            ->all();
+    }
+
+    public static function defaultModel(): ?self
+    {
+        return self::query()
+            ->where('is_default', true)
+            ->first()
+            ?? self::query()->orderBy('id')->first();
     }
 
     /**
@@ -96,12 +145,7 @@ class Profile extends Model
 
     public static function defaultPlaybackProfile(): PlaybackProfile
     {
-        $profile = self::query()
-            ->where('is_default', true)
-            ->first()
-            ?? self::query()->orderBy('id')->first();
-
-        return $profile?->toPlaybackProfile() ?? PlaybackProfile::universal();
+        return self::defaultModel()?->toPlaybackProfile() ?? PlaybackProfile::universal();
     }
 
     public static function resolvePlaybackProfile(?string $identifier = null): ?PlaybackProfile
@@ -238,6 +282,7 @@ class Profile extends Model
         $defaults = self::builtinDefinitions()[$this->builtin_key];
 
         return $this->name !== $defaults['name']
+            || self::normalizeTags($this->arr_tags) !== []
             || $this->rules_hash !== self::computeRulesHash([
                 'max_long_side' => $defaults['max_long_side'],
                 'max_short_side' => $defaults['max_short_side'],
@@ -270,6 +315,7 @@ class Profile extends Model
             'bitrate_ladder' => $defaults['bitrate_ladder'],
             'stereo_bitrate' => $defaults['stereo_bitrate'],
             'surround_bitrate' => $defaults['surround_bitrate'],
+            'arr_tags' => [],
         ]);
 
         return true;
@@ -378,6 +424,7 @@ class Profile extends Model
             'bitrate_ladder' => 'array',
             'stereo_bitrate' => 'integer',
             'surround_bitrate' => 'integer',
+            'arr_tags' => 'array',
         ];
     }
 }

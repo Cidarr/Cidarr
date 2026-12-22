@@ -20,9 +20,22 @@ import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PageToolbarSeparator from '@/components/PageToolbarSeparator.vue';
 import { Badge } from '@/components/ui/badge';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { useNavigationHistory } from '@/composables/useNavigationHistory';
 import { formatBytes } from '@/lib/formatBytes';
 import { index as moviesIndex } from '@/routes/movies';
+
+type ProfileOption = {
+    id: number;
+    name: string;
+    isDefault: boolean;
+};
 
 type MovieDetail = {
     id: number;
@@ -37,6 +50,12 @@ type MovieDetail = {
     path: string | null;
     managed: boolean;
     arrMonitored: boolean;
+    arrTags: string[];
+    profileId: number | null;
+    effectiveProfileId: number | null;
+    effectiveProfileName: string;
+    profileSource: 'manual' | 'tag' | 'default';
+    matchedTag: string | null;
     addedAt: string | null;
     connectionName: string | null;
     file: FileDetail | null;
@@ -44,14 +63,32 @@ type MovieDetail = {
 
 const props = defineProps<{
     movie: MovieDetail;
+    profiles: ProfileOption[];
     history: FileHistoryItem[];
 }>();
 
 const { goBackOrVisit } = useNavigationHistory();
 
 const isTogglingManaged = ref(false);
+const isUpdatingProfile = ref(false);
 const isConverting = ref(false);
 const isAnalysing = ref(false);
+
+const selectedProfileValue = computed(() =>
+    props.movie.profileId === null ? 'auto' : String(props.movie.profileId),
+);
+
+const autoProfileLabel = computed(() => {
+    if (props.movie.profileSource === 'tag' && props.movie.matchedTag) {
+        return `Auto (${props.movie.effectiveProfileName} via #${props.movie.matchedTag})`;
+    }
+
+    const defaultName =
+        props.profiles.find((profile) => profile.isDefault)?.name ??
+        props.movie.effectiveProfileName;
+
+    return `Default (${defaultName})`;
+});
 
 const canConvert = computed(
     () =>
@@ -95,6 +132,27 @@ function toggleManaged(): void {
             preserveScroll: true,
             onFinish: () => {
                 isTogglingManaged.value = false;
+            },
+        },
+    );
+}
+
+function updateProfile(value: string): void {
+    const profileId = value === 'auto' ? null : Number(value);
+
+    if (profileId === props.movie.profileId || isUpdatingProfile.value) {
+        return;
+    }
+
+    isUpdatingProfile.value = true;
+
+    router.patch(
+        MovieController.updateProfile.url(props.movie.id),
+        { profile_id: profileId },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isUpdatingProfile.value = false;
             },
         },
     );
@@ -287,6 +345,42 @@ function reAnalyse(): void {
                         <Badge v-if="movie.connectionName" variant="outline">
                             {{ movie.connectionName }}
                         </Badge>
+                    </div>
+
+                    <div
+                        v-if="profiles.length > 1"
+                        class="flex flex-wrap items-center gap-2"
+                    >
+                        <span class="text-xs font-medium text-muted-foreground">
+                            Profile:
+                        </span>
+                        <Select
+                            :model-value="selectedProfileValue"
+                            :disabled="isUpdatingProfile"
+                            @update:model-value="
+                                (value) => updateProfile(String(value))
+                            "
+                        >
+                            <SelectTrigger
+                                class="h-7 w-auto min-w-[180px] text-xs"
+                                aria-label="Playback profile"
+                                data-test="movie-profile-select"
+                            >
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="auto">
+                                    {{ autoProfileLabel }}
+                                </SelectItem>
+                                <SelectItem
+                                    v-for="profile in profiles"
+                                    :key="profile.id"
+                                    :value="String(profile.id)"
+                                >
+                                    {{ profile.name }}
+                                </SelectItem>
+                            </SelectContent>
+                        </Select>
                     </div>
 
                     <p

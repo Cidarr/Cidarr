@@ -26,6 +26,8 @@ final readonly class ArrSeries
         public ?string $rootFolderPath,
         public bool $monitored,
         public ?Carbon $addedAt,
+        /** @var array<int, int> */
+        public array $tagIds = [],
     ) {}
 
     /**
@@ -53,6 +55,7 @@ final readonly class ArrSeries
             rootFolderPath: self::nullableString($json, 'rootFolderPath'),
             monitored: $json->boolean('monitored', true),
             addedAt: self::parseDate($json->get('added')),
+            tagIds: ArrMovie::tagIds($json),
         );
     }
 

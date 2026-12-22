@@ -26,6 +26,8 @@ final readonly class ArrMovie
         public bool $monitored,
         public ?Carbon $addedAt,
         public ?ArrMediaFile $movieFile,
+        /** @var array<int, int> */
+        public array $tagIds = [],
     ) {}
 
     /**
@@ -54,7 +56,28 @@ final readonly class ArrMovie
             monitored: $json->boolean('monitored', true),
             addedAt: self::parseDate($json->get('added')),
             movieFile: is_array($movieFileData) ? ArrMediaFile::fromJson(new Fluent($movieFileData)) : null,
+            tagIds: self::tagIds($json),
         );
+    }
+
+    /**
+     * @param  Fluent<string, mixed>  $json
+     * @return array<int, int>
+     */
+    public static function tagIds(Fluent $json): array
+    {
+        $tags = $json->get('tags');
+
+        if (! is_array($tags)) {
+            return [];
+        }
+
+        return collect($tags)
+            ->filter(fn (mixed $id): bool => is_numeric($id) && (int) $id > 0)
+            ->map(fn (mixed $id): int => (int) $id)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     /**

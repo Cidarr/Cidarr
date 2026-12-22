@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Library;
 
 use App\Actions\QueueConversion;
+use App\Actions\QueueProfileReanalysis;
+use App\Actions\ResolveMediaProfile;
+use App\Data\ResolvedProfile;
 use App\Enums\ArrType;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
@@ -13,6 +16,7 @@ use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\Episode;
 use App\Models\MediaFile;
+use App\Models\Profile;
 use App\Models\Series;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -49,7 +53,7 @@ class SeriesController extends Controller
 
     private const array SORTS = ['title', 'year', 'size', 'added'];
 
-    public function index(Request $request): Response
+    public function index(Request $request, ResolveMediaProfile $resolveMediaProfile): Response
     {
         $search = Str::trim($request->string('search')->toString());
         $filter = $request->string('filter')->toString();
@@ -122,6 +126,8 @@ class SeriesController extends Controller
             ->where('type', ArrType::Sonarr)
             ->count();
 
+        $profiles = Profile::query()->orderByDesc('is_default')->orderBy('name')->get();
+
         return Inertia::render('series/Index', [
             'search' => $search,
             'filter' => $filter,
@@ -130,10 +136,15 @@ class SeriesController extends Controller
             'pageSize' => $pageSize,
             'hasSonarrConnection' => $sonarrCount > 0,
             'multipleConnections' => $sonarrCount > 1,
+            'profiles' => $this->serializeProfileOptions($profiles),
             'summary' => $this->summary(),
             'series' => [
                 'data' => $paginator->getCollection()
-                    ->map(fn (Series $item): array => $this->serializeSeriesRow($item, $activeConversionCounts->get($item->id, 0)))
+                    ->map(fn (Series $item): array => $this->serializeSeriesRow(
+                        $item,
+                        $activeConversionCounts->get($item->id, 0),
+                        $resolveMediaProfile->forSeries($item, $profiles),
+                    ))
                     ->values()
                     ->all(),
                 'currentPage' => $paginator->currentPage(),
@@ -147,9 +158,11 @@ class SeriesController extends Controller
         ]);
     }
 
-    public function show(Series $series): Response
+    public function show(Series $series, ResolveMediaProfile $resolveMediaProfile): Response
     {
         $series->load('arrConnection');
+        $profiles = Profile::query()->orderByDesc('is_default')->orderBy('name')->get();
+        $resolvedProfile = $resolveMediaProfile->forSeries($series, $profiles);
 
         $episodes = $series->episodes()
             ->with('mediaFile')
@@ -269,6 +282,12 @@ class SeriesController extends Controller
                 'path' => $series->path,
                 'managed' => $series->managed,
                 'arrMonitored' => $series->arr_monitored,
+                'arrTags' => Profile::normalizeTags($series->arr_tags),
+                'profileId' => $series->profile_id,
+                'effectiveProfileId' => $resolvedProfile->profile?->id,
+                'effectiveProfileName' => $resolvedProfile->playback->name,
+                'profileSource' => $resolvedProfile->source,
+                'matchedTag' => $resolvedProfile->matchedTag,
                 'addedAt' => $series->added_at?->toIso8601String(),
                 'connectionName' => $series->arrConnection?->name,
                 'fileCount' => $uniqueFiles->count(),
@@ -290,6 +309,7 @@ class SeriesController extends Controller
                     ->count(),
                 'size' => (int) $uniqueFiles->sum('size'),
             ],
+            'profiles' => $this->serializeProfileOptions($profiles),
             'seasons' => $seasons,
         ]);
     }
@@ -410,6 +430,42 @@ class SeriesController extends Controller
             'message' => $series->managed
                 ? __(':title is now managed by Cidarr.', ['title' => $series->title])
                 : __(':title is now unmanaged; Cidarr will leave it alone.', ['title' => $series->title]),
+        ]);
+
+        return back();
+    }
+
+    public function updateProfile(Request $request, Series $series, QueueProfileReanalysis $queueProfileReanalysis): RedirectResponse
+    {
+        $validated = $request->validate([
+            'profile_id' => ['nullable', 'integer', 'exists:profiles,id'],
+        ]);
+
+        $profileId = $validated['profile_id'] !== null ? (int) $validated['profile_id'] : null;
+        $series->update(['profile_id' => $profileId]);
+        $requeued = $queueProfileReanalysis->forSeries($series);
+
+        $profileName = $profileId !== null
+            ? Profile::query()->whereKey($profileId)->value('name')
+            : null;
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => match (true) {
+                $profileName !== null && $requeued > 0 => __(':title now uses :profile. Queued :count :files for re-analysis.', [
+                    'title' => $series->title,
+                    'profile' => $profileName,
+                    'count' => $requeued,
+                    'files' => Str::plural('file', $requeued),
+                ]),
+                $profileName !== null => __(':title now uses :profile.', ['title' => $series->title, 'profile' => $profileName]),
+                $requeued > 0 => __(':title now uses the default profile. Queued :count :files for re-analysis.', [
+                    'title' => $series->title,
+                    'count' => $requeued,
+                    'files' => Str::plural('file', $requeued),
+                ]),
+                default => __(':title now uses the default profile.', ['title' => $series->title]),
+            },
         ]);
 
         return back();
@@ -590,16 +646,53 @@ class SeriesController extends Controller
         return back();
     }
 
-    public function bulk(Request $request, QueueConversion $queueConversion): RedirectResponse
+    public function bulk(Request $request, QueueConversion $queueConversion, QueueProfileReanalysis $queueProfileReanalysis): RedirectResponse
     {
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer'],
-            'action' => ['required', 'string', 'in:manage,unmanage,convert,analyse'],
+            'action' => ['required', 'string', 'in:manage,unmanage,convert,analyse,profile'],
+            'profile_id' => ['nullable', 'integer', 'exists:profiles,id'],
         ]);
 
         $ids = $request->collect('ids')->map(fn (mixed $id): int => (int) $id)->unique()->values();
         $action = (string) $validated['action'];
+
+        if ($action === 'profile') {
+            $profileId = array_key_exists('profile_id', $validated) && $validated['profile_id'] !== null
+                ? (int) $validated['profile_id']
+                : null;
+            $updated = Series::query()->whereIn('id', $ids->all())->update(['profile_id' => $profileId]);
+            $requeued = $queueProfileReanalysis->forSeriesIds($ids);
+
+            $profileName = $profileId !== null
+                ? Profile::query()->whereKey($profileId)->value('name')
+                : null;
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => match (true) {
+                    $profileName !== null && $requeued > 0 => __('Assigned :profile to :count series. Queued :files for re-analysis.', [
+                        'profile' => $profileName,
+                        'count' => $updated,
+                        'files' => "{$requeued} ".Str::plural('file', $requeued),
+                    ]),
+                    $profileName !== null => __('Assigned :profile to :count series.', [
+                        'profile' => $profileName,
+                        'count' => $updated,
+                    ]),
+                    $requeued > 0 => __('Reset :count series to the default profile. Queued :files for re-analysis.', [
+                        'count' => $updated,
+                        'files' => "{$requeued} ".Str::plural('file', $requeued),
+                    ]),
+                    default => __('Reset :count series to the default profile.', [
+                        'count' => $updated,
+                    ]),
+                },
+            ]);
+
+            return back();
+        }
 
         if ($action === 'manage' || $action === 'unmanage') {
             $managed = $action === 'manage';
@@ -821,9 +914,25 @@ class SeriesController extends Controller
     }
 
     /**
+     * @param  Collection<int, Profile>  $profiles
+     * @return array<int, array{id: int, name: string, isDefault: bool}>
+     */
+    private function serializeProfileOptions(Collection $profiles): array
+    {
+        return $profiles
+            ->map(fn (Profile $profile): array => [
+                'id' => $profile->id,
+                'name' => $profile->name,
+                'isDefault' => $profile->is_default,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
      * @return array<string, mixed>
      */
-    private function serializeSeriesRow(Series $series, int $activeConversionCount): array
+    private function serializeSeriesRow(Series $series, int $activeConversionCount, ResolvedProfile $resolvedProfile): array
     {
         return [
             'id' => $series->id,
@@ -833,6 +942,10 @@ class SeriesController extends Controller
             'seriesStatus' => $series->status,
             'posterUrl' => $series->poster_url,
             'managed' => $series->managed,
+            'profileId' => $series->profile_id,
+            'effectiveProfileName' => $resolvedProfile->playback->name,
+            'profileSource' => $resolvedProfile->source,
+            'matchedTag' => $resolvedProfile->matchedTag,
             'addedAt' => $series->added_at?->toIso8601String(),
             'connectionName' => $series->arrConnection?->name,
             'seasonCount' => (int) $series->getAttribute('season_count'),

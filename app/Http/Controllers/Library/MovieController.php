@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Library;
 
 use App\Actions\QueueConversion;
+use App\Actions\QueueProfileReanalysis;
+use App\Actions\ResolveMediaProfile;
+use App\Data\ResolvedProfile;
 use App\Enums\ArrType;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
@@ -13,6 +16,7 @@ use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\MediaFile;
 use App\Models\Movie;
+use App\Models\Profile;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,7 +50,7 @@ class MovieController extends Controller
 
     private const array SORTS = ['title', 'year', 'size', 'status', 'added'];
 
-    public function index(Request $request): Response
+    public function index(Request $request, ResolveMediaProfile $resolveMediaProfile): Response
     {
         $search = Str::trim($request->string('search')->toString());
         $filter = $request->string('filter')->toString();
@@ -101,6 +105,8 @@ class MovieController extends Controller
             ->where('type', ArrType::Radarr)
             ->count();
 
+        $profiles = Profile::query()->orderByDesc('is_default')->orderBy('name')->get();
+
         return Inertia::render('movies/Index', [
             'search' => $search,
             'filter' => $filter,
@@ -109,10 +115,15 @@ class MovieController extends Controller
             'pageSize' => $pageSize,
             'hasRadarrConnection' => $radarrCount > 0,
             'multipleConnections' => $radarrCount > 1,
+            'profiles' => $this->serializeProfileOptions($profiles),
             'summary' => $this->summary(),
             'movies' => [
                 'data' => $paginator->getCollection()
-                    ->map(fn (Movie $movie): array => $this->serializeMovieRow($movie, $movie->media_file_id !== null ? $activeConversions->get($movie->media_file_id) : null))
+                    ->map(fn (Movie $movie): array => $this->serializeMovieRow(
+                        $movie,
+                        $movie->media_file_id !== null ? $activeConversions->get($movie->media_file_id) : null,
+                        $resolveMediaProfile->forMovie($movie, $profiles),
+                    ))
                     ->values()
                     ->all(),
                 'currentPage' => $paginator->currentPage(),
@@ -126,10 +137,12 @@ class MovieController extends Controller
         ]);
     }
 
-    public function show(Movie $movie): Response
+    public function show(Movie $movie, ResolveMediaProfile $resolveMediaProfile): Response
     {
         $movie->load(['mediaFile', 'arrConnection']);
         $file = $movie->mediaFile;
+        $profiles = Profile::query()->orderByDesc('is_default')->orderBy('name')->get();
+        $resolvedProfile = $resolveMediaProfile->forMovie($movie, $profiles);
 
         $activeConversion = $file !== null
             ? Conversion::query()
@@ -172,12 +185,46 @@ class MovieController extends Controller
                 'path' => $movie->path,
                 'managed' => $movie->managed,
                 'arrMonitored' => $movie->arr_monitored,
+                'arrTags' => Profile::normalizeTags($movie->arr_tags),
+                'profileId' => $movie->profile_id,
+                'effectiveProfileId' => $resolvedProfile->profile?->id,
+                'effectiveProfileName' => $resolvedProfile->playback->name,
+                'profileSource' => $resolvedProfile->source,
+                'matchedTag' => $resolvedProfile->matchedTag,
                 'addedAt' => $movie->added_at?->toIso8601String(),
                 'connectionName' => $movie->arrConnection?->name,
                 'file' => $file !== null ? $this->serializeFileDetail($file, $activeConversion) : null,
             ],
+            'profiles' => $this->serializeProfileOptions($profiles),
             'history' => $history,
         ]);
+    }
+
+    public function updateProfile(Request $request, Movie $movie, QueueProfileReanalysis $queueProfileReanalysis): RedirectResponse
+    {
+        $validated = $request->validate([
+            'profile_id' => ['nullable', 'integer', 'exists:profiles,id'],
+        ]);
+
+        $profileId = $validated['profile_id'] !== null ? (int) $validated['profile_id'] : null;
+        $movie->update(['profile_id' => $profileId]);
+        $requeued = $queueProfileReanalysis->forMovie($movie);
+
+        $profileName = $profileId !== null
+            ? Profile::query()->whereKey($profileId)->value('name')
+            : null;
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => match (true) {
+                $profileName !== null && $requeued > 0 => __(':title now uses :profile. Queued for re-analysis.', ['title' => $movie->title, 'profile' => $profileName]),
+                $profileName !== null => __(':title now uses :profile.', ['title' => $movie->title, 'profile' => $profileName]),
+                $requeued > 0 => __(':title now uses the default profile. Queued for re-analysis.', ['title' => $movie->title]),
+                default => __(':title now uses the default profile.', ['title' => $movie->title]),
+            },
+        ]);
+
+        return back();
     }
 
     public function toggleManaged(Movie $movie): RedirectResponse
@@ -260,16 +307,57 @@ class MovieController extends Controller
         return back();
     }
 
-    public function bulk(Request $request, QueueConversion $queueConversion): RedirectResponse
+    public function bulk(Request $request, QueueConversion $queueConversion, QueueProfileReanalysis $queueProfileReanalysis): RedirectResponse
     {
         $validated = $request->validate([
             'ids' => ['required', 'array', 'min:1'],
             'ids.*' => ['integer'],
-            'action' => ['required', 'string', 'in:manage,unmanage,convert,analyse'],
+            'action' => ['required', 'string', 'in:manage,unmanage,convert,analyse,profile'],
+            'profile_id' => ['nullable', 'integer', 'exists:profiles,id'],
         ]);
 
         $ids = $request->collect('ids')->map(fn (mixed $id): int => (int) $id)->unique()->values();
         $action = (string) $validated['action'];
+
+        if ($action === 'profile') {
+            $profileId = array_key_exists('profile_id', $validated) && $validated['profile_id'] !== null
+                ? (int) $validated['profile_id']
+                : null;
+            $updated = Movie::query()->whereIn('id', $ids->all())->update(['profile_id' => $profileId]);
+            $requeued = $queueProfileReanalysis->forMovieIds($ids);
+
+            $profileName = $profileId !== null
+                ? Profile::query()->whereKey($profileId)->value('name')
+                : null;
+
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => match (true) {
+                    $profileName !== null && $requeued > 0 => __('Assigned :profile to :count :movies. Queued :files for re-analysis.', [
+                        'profile' => $profileName,
+                        'count' => $updated,
+                        'movies' => Str::plural('movie', $updated),
+                        'files' => "{$requeued} ".Str::plural('file', $requeued),
+                    ]),
+                    $profileName !== null => __('Assigned :profile to :count :movies.', [
+                        'profile' => $profileName,
+                        'count' => $updated,
+                        'movies' => Str::plural('movie', $updated),
+                    ]),
+                    $requeued > 0 => __('Reset :count :movies to the default profile. Queued :files for re-analysis.', [
+                        'count' => $updated,
+                        'movies' => Str::plural('movie', $updated),
+                        'files' => "{$requeued} ".Str::plural('file', $requeued),
+                    ]),
+                    default => __('Reset :count :movies to the default profile.', [
+                        'count' => $updated,
+                        'movies' => Str::plural('movie', $updated),
+                    ]),
+                },
+            ]);
+
+            return back();
+        }
 
         if ($action === 'manage' || $action === 'unmanage') {
             $managed = $action === 'manage';
@@ -428,9 +516,25 @@ class MovieController extends Controller
     }
 
     /**
+     * @param  Collection<int, Profile>  $profiles
+     * @return array<int, array{id: int, name: string, isDefault: bool}>
+     */
+    private function serializeProfileOptions(Collection $profiles): array
+    {
+        return $profiles
+            ->map(fn (Profile $profile): array => [
+                'id' => $profile->id,
+                'name' => $profile->name,
+                'isDefault' => $profile->is_default,
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
      * @return array<string, mixed>
      */
-    private function serializeMovieRow(Movie $movie, ?Conversion $activeConversion): array
+    private function serializeMovieRow(Movie $movie, ?Conversion $activeConversion, ResolvedProfile $resolvedProfile): array
     {
         $file = $movie->mediaFile;
         $video = $file !== null && is_array($file->media_info['video'] ?? null) ? ($file->media_info['video'][0] ?? null) : null;
@@ -446,6 +550,10 @@ class MovieController extends Controller
             'studio' => $movie->studio,
             'posterUrl' => $movie->poster_url,
             'managed' => $movie->managed,
+            'profileId' => $movie->profile_id,
+            'effectiveProfileName' => $resolvedProfile->playback->name,
+            'profileSource' => $resolvedProfile->source,
+            'matchedTag' => $resolvedProfile->matchedTag,
             'addedAt' => $movie->added_at?->toIso8601String(),
             'connectionName' => $movie->arrConnection?->name,
             'hasFile' => $file !== null,

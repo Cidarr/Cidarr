@@ -16,6 +16,7 @@ import FormGroup from '@/components/FormGroup.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
+import TagInput from '@/components/TagInput.vue';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -58,6 +59,9 @@ type ProfileItem = {
     videoCrf: number;
     limitMaxBitrate: boolean;
     bitrateLimits: BitrateLimits;
+    arrTags: string[];
+    moviesCount: number;
+    seriesCount: number;
 };
 
 type ResolutionChoice = '720p' | '1080p' | '4k' | 'unlimited';
@@ -66,6 +70,7 @@ type FrameRateChoice = '30' | '60' | 'unlimited';
 const props = defineProps<{
     profiles: ProfileItem[];
     presets: string[];
+    availableTags: string[];
     defaultBitrateLimits: BitrateLimits;
     hasBuiltInDrift: boolean;
 }>();
@@ -139,6 +144,51 @@ const form = useForm({
     max_bitrate_fhd: props.defaultBitrateLimits.fhd,
     max_bitrate_hd: props.defaultBitrateLimits.hd,
     max_bitrate_sd: props.defaultBitrateLimits.sd,
+    arr_tags: [] as string[],
+});
+
+const tagsUsedByOtherProfiles = computed<Record<string, string>>(() => {
+    const map: Record<string, string> = {};
+
+    for (const profile of props.profiles) {
+        if (editing.value && profile.id === editing.value.id) {
+            continue;
+        }
+
+        for (const tag of profile.arrTags) {
+            map[tag] = profile.name;
+        }
+    }
+
+    return map;
+});
+
+const deleteBlockedReason = computed(() => {
+    if (!editing.value) {
+        return undefined;
+    }
+
+    if (editing.value.isDefault) {
+        return 'Set another profile as default before deleting this one.';
+    }
+
+    const parts: string[] = [];
+
+    if (editing.value.moviesCount > 0) {
+        parts.push(
+            `${editing.value.moviesCount} ${editing.value.moviesCount === 1 ? 'movie' : 'movies'}`,
+        );
+    }
+
+    if (editing.value.seriesCount > 0) {
+        parts.push(`${editing.value.seriesCount} series`);
+    }
+
+    if (parts.length > 0) {
+        return `Assigned to ${parts.join(' and ')}. Reassign them before deleting.`;
+    }
+
+    return undefined;
 });
 
 const computedLevel = computed(() => {
@@ -218,6 +268,7 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.max_bitrate_fhd = profile.bitrateLimits.fhd;
     form.max_bitrate_hd = profile.bitrateLimits.hd;
     form.max_bitrate_sd = profile.bitrateLimits.sd;
+    form.arr_tags = cloned ? [] : [...profile.arrTags];
     resolutionChoice.value = resolutionFromProfile(profile);
     frameRateChoice.value = frameRateFromProfile(profile);
 }
@@ -237,6 +288,7 @@ function openAdd(): void {
     form.max_bitrate_fhd = props.defaultBitrateLimits.fhd;
     form.max_bitrate_hd = props.defaultBitrateLimits.hd;
     form.max_bitrate_sd = props.defaultBitrateLimits.sd;
+    form.arr_tags = [];
     resolutionChoice.value = '1080p';
     frameRateChoice.value = '30';
     isModalOpen.value = true;
@@ -467,6 +519,25 @@ function frameRateLabel(profile: ProfileItem): string {
                                         ? 'Bitrate cap on'
                                         : 'No bitrate cap'
                                 }}
+                            </Badge>
+                            <Badge
+                                v-for="tag in profile.arrTags"
+                                :key="tag"
+                                variant="outline"
+                                class="border-info/50 text-info"
+                            >
+                                #{{ tag }}
+                            </Badge>
+                            <Badge
+                                v-if="
+                                    profile.moviesCount + profile.seriesCount >
+                                    0
+                                "
+                                variant="outline"
+                                class="text-muted-foreground"
+                            >
+                                {{ profile.moviesCount + profile.seriesCount }}
+                                assigned
                             </Badge>
                         </button>
                     </div>
@@ -745,6 +816,36 @@ function frameRateLabel(profile: ProfileItem): string {
                         </div>
                     </FormGroup>
 
+                    <FormGroup
+                        label="Apply for Sonarr / Radarr Tags"
+                        for="profile_arr_tags"
+                        :help-text="
+                            form.is_default
+                                ? undefined
+                                : 'Movies or series carrying any of these tags in Sonarr or Radarr use this profile automatically, unless overridden in Cidarr. Tags from your synced library appear as suggestions.'
+                        "
+                        :error="form.errors.arr_tags"
+                    >
+                        <p
+                            v-if="form.is_default"
+                            class="pt-1.5 text-sm text-muted-foreground"
+                            data-test="profile-default-tags-note"
+                        >
+                            This is the default profile — it already applies to
+                            all movies and series that don't match another
+                            profile by tag or manual override.
+                        </p>
+                        <TagInput
+                            v-else
+                            id="profile_arr_tags"
+                            v-model="form.arr_tags"
+                            :suggestions="availableTags"
+                            :used-by-other-profile="tagsUsedByOtherProfiles"
+                            placeholder="Pick a synced tag or type one and press Enter"
+                            data-test="profile-arr-tags-input"
+                        />
+                    </FormGroup>
+
                     <DialogFooter
                         class="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between"
                     >
@@ -753,12 +854,10 @@ function frameRateLabel(profile: ProfileItem): string {
                                 v-if="editing"
                                 type="button"
                                 variant="destructive"
-                                :disabled="editing.isDefault || deleting"
-                                :title="
-                                    editing.isDefault
-                                        ? 'Set another profile as default before deleting this one.'
-                                        : undefined
+                                :disabled="
+                                    Boolean(deleteBlockedReason) || deleting
                                 "
+                                :title="deleteBlockedReason"
                                 data-test="delete-profile-button"
                                 @click="isDeleteConfirmOpen = true"
                             >

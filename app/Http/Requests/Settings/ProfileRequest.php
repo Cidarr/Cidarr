@@ -22,6 +22,14 @@ class ProfileRequest extends FormRequest
                 $this->merge([$nullableField => null]);
             }
         }
+
+        $rawTags = $this->input('arr_tags');
+
+        if (is_string($rawTags) || is_array($rawTags)) {
+            $this->merge(['arr_tags' => Profile::normalizeTags($rawTags)]);
+        } elseif ($rawTags === null) {
+            $this->merge(['arr_tags' => []]);
+        }
     }
 
     /**
@@ -59,6 +67,8 @@ class ProfileRequest extends FormRequest
             'max_bitrate_fhd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],
             'max_bitrate_hd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],
             'max_bitrate_sd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],
+            'arr_tags' => ['nullable', 'array', 'max:50'],
+            'arr_tags.*' => ['string', 'max:64'],
         ];
     }
 

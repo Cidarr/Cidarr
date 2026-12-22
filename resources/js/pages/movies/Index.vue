@@ -25,6 +25,7 @@ import EmptyState from '@/components/EmptyState.vue';
 import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
 import MassEditFooter, {
     type BulkAction,
+    type ProfileOption,
 } from '@/components/library/MassEditFooter.vue';
 import MediaStatusBadge from '@/components/library/MediaStatusBadge.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
@@ -64,6 +65,10 @@ type MovieRow = {
     studio: string | null;
     posterUrl: string | null;
     managed: boolean;
+    profileId: number | null;
+    effectiveProfileName: string;
+    profileSource: 'manual' | 'tag' | 'default';
+    matchedTag: string | null;
     addedAt: string | null;
     connectionName: string | null;
     hasFile: boolean;
@@ -114,6 +119,7 @@ type LibrarySummary = {
 type ColumnKey =
     | 'year'
     | 'studio'
+    | 'profile'
     | 'quality'
     | 'media'
     | 'size'
@@ -124,6 +130,7 @@ type ColumnKey =
 const ALL_COLUMNS: Array<{ key: ColumnKey; label: string }> = [
     { key: 'year', label: 'Year' },
     { key: 'studio', label: 'Studio' },
+    { key: 'profile', label: 'Profile' },
     { key: 'quality', label: 'Quality' },
     { key: 'media', label: 'Video / Audio' },
     { key: 'size', label: 'Size' },
@@ -169,6 +176,7 @@ const props = defineProps<{
     pageSize: number;
     hasRadarrConnection: boolean;
     multipleConnections: boolean;
+    profiles: ProfileOption[];
     summary: LibrarySummary;
     movies: PaginatedMovies;
 }>();
@@ -189,8 +197,29 @@ const isLibrarySyncing = computed(
     () => (page.props.librarySync?.syncing.length ?? 0) > 0,
 );
 
+const hasMultipleProfiles = computed(() => props.profiles.length > 1);
+const availableColumns = computed(() =>
+    ALL_COLUMNS.filter(
+        (column) => column.key !== 'profile' || hasMultipleProfiles.value,
+    ),
+);
+
+function defaultVisibleColumns(): ColumnKey[] {
+    const columns: ColumnKey[] = [...DEFAULT_COLUMNS];
+
+    if (hasMultipleProfiles.value) {
+        columns.splice(2, 0, 'profile');
+    }
+
+    if (props.multipleConnections) {
+        columns.push('instance');
+    }
+
+    return columns;
+}
+
 const viewMode = ref<'table' | 'posters'>('table');
-const visibleColumns = ref<ColumnKey[]>([...DEFAULT_COLUMNS]);
+const visibleColumns = ref<ColumnKey[]>(defaultVisibleColumns());
 const searchInput = ref(props.search);
 const lastRequestedSearch = ref(props.search);
 const isSyncing = ref(false);
@@ -240,8 +269,6 @@ onMounted(() => {
                     ALL_COLUMNS.some((col) => col.key === key),
                 );
             }
-        } else if (props.multipleConnections) {
-            visibleColumns.value = [...DEFAULT_COLUMNS, 'instance'];
         }
     } catch {
         return;
@@ -437,6 +464,10 @@ function saveOptions(nextPageSize: number, nextColumns: string[]): void {
 }
 
 function hasColumn(key: ColumnKey): boolean {
+    if (key === 'profile' && !hasMultipleProfiles.value) {
+        return false;
+    }
+
     return visibleColumns.value.includes(key);
 }
 
@@ -586,7 +617,7 @@ function handleRowCheckboxUpdate(index: number): void {
     toggleSelectionAt(index, shiftKey);
 }
 
-function handleBulkAction(action: BulkAction): void {
+function handleBulkAction(action: Exclude<BulkAction, 'profile'>): void {
     if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
         return;
     }
@@ -600,7 +631,26 @@ function handleBulkAction(action: BulkAction): void {
     executeBulkAction(action);
 }
 
-function executeBulkAction(action: BulkAction): void {
+function assignBulkProfile(profileId: number | null): void {
+    if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
+        return;
+    }
+
+    busyBulkAction.value = 'profile';
+
+    router.post(
+        MovieController.bulk.url(),
+        { ids: selectedIds.value, action: 'profile', profile_id: profileId },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                busyBulkAction.value = null;
+            },
+        },
+    );
+}
+
+function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
     if (selectedIds.value.length === 0 || busyBulkAction.value !== null) {
         return;
     }
@@ -1038,6 +1088,12 @@ function executeBulkAction(action: BulkAction): void {
                                         Studio
                                     </th>
                                     <th
+                                        v-if="hasColumn('profile')"
+                                        class="px-3 py-2.5 font-medium"
+                                    >
+                                        Profile
+                                    </th>
+                                    <th
                                         v-if="hasColumn('quality')"
                                         class="px-3 py-2.5 font-medium"
                                     >
@@ -1193,6 +1249,31 @@ function executeBulkAction(action: BulkAction): void {
                                         class="px-3 py-2 text-muted-foreground"
                                     >
                                         {{ movie.studio ?? '—' }}
+                                    </td>
+                                    <td
+                                        v-if="hasColumn('profile')"
+                                        class="px-3 py-2 whitespace-nowrap"
+                                    >
+                                        <Badge
+                                            variant="outline"
+                                            :title="
+                                                movie.profileSource === 'tag' &&
+                                                movie.matchedTag
+                                                    ? `Matched via Radarr tag #${movie.matchedTag}`
+                                                    : movie.profileSource ===
+                                                        'manual'
+                                                      ? 'Manually assigned in Cidarr'
+                                                      : 'Default profile'
+                                            "
+                                            :class="
+                                                movie.profileSource ===
+                                                'default'
+                                                    ? 'text-muted-foreground'
+                                                    : 'border-primary/40 text-foreground'
+                                            "
+                                        >
+                                            {{ movie.effectiveProfileName }}
+                                        </Badge>
                                     </td>
                                     <td
                                         v-if="hasColumn('quality')"
@@ -1463,7 +1544,9 @@ function executeBulkAction(action: BulkAction): void {
             singular-label="movie"
             plural-label="movies"
             :busy-action="busyBulkAction"
+            :profiles="profiles"
             @action="handleBulkAction"
+            @assign-profile="assignBulkProfile"
             @clear="clearSelection"
             @done="toggleSelectMode"
         />
@@ -1512,7 +1595,7 @@ function executeBulkAction(action: BulkAction): void {
             v-model:open="isOptionsOpen"
             :page-size="pageSize"
             page-size-help-text="Number of movies to show on each page."
-            :columns="ALL_COLUMNS"
+            :columns="availableColumns"
             :selected-columns="visibleColumns"
             :columns-hint="
                 viewMode === 'posters'

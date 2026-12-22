@@ -26,6 +26,8 @@ use Illuminate\Support\Facades\File;
  * @property int|null $file_size
  * @property int|null $file_mtime
  * @property MediaFileStatus $status
+ * @property int|null $profile_id
+ * @property string|null $profile_rules_hash
  * @property array<string, mixed>|null $media_info
  * @property array<int, array{area: string, label: string, passed: bool, detail: string}>|null $checks
  * @property array<int, string>|null $planned_steps
@@ -44,6 +46,8 @@ use Illuminate\Support\Facades\File;
     'file_size',
     'file_mtime',
     'status',
+    'profile_id',
+    'profile_rules_hash',
     'media_info',
     'checks',
     'planned_steps',
@@ -61,6 +65,14 @@ class MediaFile extends Model
     public function arrConnection(): BelongsTo
     {
         return $this->belongsTo(ArrConnection::class);
+    }
+
+    /**
+     * @return BelongsTo<Profile, $this>
+     */
+    public function profile(): BelongsTo
+    {
+        return $this->belongsTo(Profile::class);
     }
 
     /**

@@ -37,6 +37,7 @@ final readonly class ProcessConversion
         private ReplaceOriginal $replaceOriginal,
         private RescanArrItem $rescanArrItem,
         private AnalyseLibraryFile $analyseLibraryFile,
+        private ResolveMediaProfile $resolveMediaProfile,
     ) {}
 
     /**
@@ -59,12 +60,16 @@ final readonly class ProcessConversion
 
         try {
             $info = $this->analyseMediaFile->handle($path);
-            $profile = Profile::defaultPlaybackProfile();
+            $mediaFile = $this->resolveMediaFile($conversion, $path);
+            $resolved = $mediaFile !== null
+                ? $this->resolveMediaProfile->forMediaFile($mediaFile)
+                : $this->resolveMediaProfile->resolve(null, null);
+            $profile = $resolved->playback;
             $report = $this->checkPlaybackCompatibility->handle($info, $profile);
 
             if ($report->playsEverywhere()) {
                 $this->finishIfQueued($conversion, ConversionStatus::Skipped, checks: $report);
-                $this->syncSkippedMediaFile($conversion, $info, $profile, $path);
+                $this->syncSkippedMediaFile($conversion, $info, $profile, $path, $resolved->profile);
                 Log::info("Skipped {$conversion->fileName()}: already plays everywhere.", ['path' => $path]);
 
                 return;
@@ -222,7 +227,7 @@ final readonly class ProcessConversion
         $this->analyseLibraryFile->handle($mediaFile, force: true);
     }
 
-    private function syncSkippedMediaFile(Conversion $conversion, MediaInfo $info, PlaybackProfile $profile, string $path): void
+    private function syncSkippedMediaFile(Conversion $conversion, MediaInfo $info, PlaybackProfile $profile, string $path, ?Profile $profileModel = null): void
     {
         $mediaFile = $this->resolveMediaFile($conversion, $path);
 
@@ -234,7 +239,7 @@ final readonly class ProcessConversion
         $fileSize = File::isFile($path) ? File::size($path) : null;
         $fileMtime = File::isFile($path) ? File::lastModified($path) : null;
 
-        $this->analyseLibraryFile->recordAnalysis($mediaFile, $info, $profile, $fileSize, $fileMtime);
+        $this->analyseLibraryFile->recordAnalysis($mediaFile, $info, $profile, $fileSize, $fileMtime, $profileModel);
     }
 
     private function resolveMediaFile(Conversion $conversion, string $path): ?MediaFile
