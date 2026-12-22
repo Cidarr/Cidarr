@@ -112,22 +112,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [x] Media Management settings for file permissions and the recycle bin. The recycle bin is off by default.
 - [x] Automatic update proposals for the packages Cidarr depends on.
 
-## Release 3: speed and control
-
-**Goal:** convert faster with your graphics hardware, choose when Cidarr works, and keep your media server up to date.
-
-- [ ] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails. ARM boards may follow.
-- [ ] Convert several files at once.
-- [ ] Convert only during the hours you set.
-- [ ] Pause and resume the queue.
-- [ ] Convert the newest imports first, and move any file to the top of the queue.
-- [ ] Refresh Jellyfin, Emby and Plex after Cidarr replaces a file.
-- [ ] Wait to replace a file while someone is watching it.
-- [ ] Find and report corrupt files.
-- [ ] Statistics for space saved, files per status and conversions over time.
-- [ ] For developers, test copies of Sonarr, Radarr and Jellyfin, and graphics hardware access in the development container.
-
-## Release 4: profiles and tracks
+## Release 3: profiles and tracks
 
 **Goal:** choose which formats your devices need, and keep more of each file.
 
@@ -161,6 +146,21 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [ ] Watch folders that Sonarr and Radarr do not manage.
 - [ ] Warn about Sonarr and Radarr settings that conflict with Cidarr, such as media info in file names.
 - [ ] Move to jellyfin-ffmpeg 9.x when it is available. In ffmpeg 7.0 to 8.1, a subtitle track with few lines stops the progress from updating. Cidarr counts frames to work around this, and ffmpeg 9.0 fixes it.
+
+## Release 4: speed and control
+
+**Goal:** convert faster with your graphics hardware, choose when Cidarr works, and keep your media server up to date.
+
+- [ ] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails. ARM boards may follow.
+- [ ] Convert several files at once.
+- [ ] Convert only during the hours you set.
+- [ ] Pause and resume the queue.
+- [ ] Convert the newest imports first, and move any file to the top of the queue.
+- [ ] Refresh Jellyfin, Emby and Plex after Cidarr replaces a file.
+- [ ] Wait to replace a file while someone is watching it.
+- [ ] Find and report corrupt files.
+- [ ] Statistics for space saved, files per status and conversions over time.
+- [ ] For developers, test copies of Sonarr, Radarr and Jellyfin, and graphics hardware access in the development container.
 
 ## Release 5: more from Sonarr and Radarr
 
