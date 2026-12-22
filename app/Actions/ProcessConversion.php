@@ -16,6 +16,7 @@ use App\Exceptions\ProbeFailed;
 use App\Exceptions\ReplaceFailed;
 use App\Models\Conversion;
 use App\Models\MediaFile;
+use App\Models\Profile;
 use Closure;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\File;
@@ -58,7 +59,7 @@ final readonly class ProcessConversion
 
         try {
             $info = $this->analyseMediaFile->handle($path);
-            $profile = PlaybackProfile::universal();
+            $profile = Profile::defaultPlaybackProfile();
             $report = $this->checkPlaybackCompatibility->handle($info, $profile);
 
             if ($report->playsEverywhere()) {

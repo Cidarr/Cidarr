@@ -238,3 +238,82 @@ test('drops A/53 closed captions when re-encoding a video that carries them', fu
 test('refuses a file without video', function () {
     buildCommand(mediaInfoWithStreams([audioTrack('aac', 2)]));
 })->throws(InvalidArgumentException::class);
+
+test('keeps 4K and 60 fps and selects H.264 level 5.2 when encoding for a 4K 60 fps profile', function () {
+    $profile = new PlaybackProfile(
+        name: '4K 60',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: ['High', 'Main', 'Baseline', 'Constrained Baseline'],
+        keptAudioCodecs: ['aac', 'ac3', 'eac3'],
+        videoPreset: 'slow',
+        videoCrf: 20,
+        bitrateLadder: [
+            ['aboveWidth' => 1920, 'aboveHeight' => 1080, 'maxBitrate' => 18000, 'level' => 51],
+            ['aboveWidth' => 1280, 'aboveHeight' => 720, 'maxBitrate' => 6000, 'level' => 40],
+            ['aboveWidth' => 720, 'aboveHeight' => 576, 'maxBitrate' => 3000, 'level' => 31],
+            ['aboveWidth' => 0, 'aboveHeight' => 0, 'maxBitrate' => 1500, 'level' => 30],
+        ],
+        stereoBitrate: 160,
+        surroundBitrate: 640,
+    );
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([
+                compliantVideo(['codec_name' => 'hevc', 'width' => 3840, 'height' => 2160, 'avg_frame_rate' => '60/1', 'r_frame_rate' => '60/1']),
+                audioTrack('aac', 2, disposition: ['default' => 1]),
+            ]),
+            $profile,
+            'in.mkv',
+            'out.mp4',
+        );
+
+    expect(option($command, '-c:v:0'))->toBe('libx264')
+        ->and(option($command, '-preset:v:0'))->toBe('slow')
+        ->and(option($command, '-crf:v:0'))->toBe('20')
+        ->and(option($command, '-level:v:0'))->toBe('5.2')
+        ->and(option($command, '-maxrate:v:0'))->toBe('18000k')
+        ->and(option($command, '-bufsize:v:0'))->toBe('36000k')
+        ->and(option($command, '-filter:v:0'))->toBe('format=yuv420p');
+});
+
+test('omits maxrate and bufsize when max bitrate limiting is disabled', function () {
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'Uncapped',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: 'slow',
+        videoCrf: 19,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        limitMaxBitrate: false,
+    );
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([
+                compliantVideo(['codec_name' => 'hevc']),
+                audioTrack('aac', 2, disposition: ['default' => 1]),
+            ]),
+            $profile,
+            'in.mkv',
+            'out.mp4',
+        );
+
+    expect(option($command, '-c:v:0'))->toBe('libx264')
+        ->and(option($command, '-preset:v:0'))->toBe('slow')
+        ->and(option($command, '-crf:v:0'))->toBe('19')
+        ->and($command->arguments->contains('-maxrate:v:0'))->toBeFalse()
+        ->and($command->arguments->contains('-bufsize:v:0'))->toBeFalse()
+        ->and($command->steps->first())->toContain('CRF 19')
+        ->and($command->steps->first())->not->toContain('up to');
+});

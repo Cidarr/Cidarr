@@ -20,6 +20,7 @@ import { index as wantedIndex } from '@/routes/wanted';
 import { index as arrIndex } from '@/routes/settings/arr';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
+import { index as profilesIndex } from '@/routes/settings/profiles';
 import { edit as editUi } from '@/routes/settings/ui';
 import { backup, events, status, tasks, updates } from '@/routes/system';
 import { files as logFiles } from '@/routes/system/logs';
@@ -82,6 +83,7 @@ const items = computed<NavItem[]>(() => [
         icon: faGears,
         children: [
             { title: 'Media Management', href: editMediaManagement() },
+            { title: 'Profiles', href: profilesIndex() },
             { title: 'Sonarr', href: arrIndex('sonarr') },
             { title: 'Radarr', href: arrIndex('radarr') },
             { title: 'General', href: editGeneral() },

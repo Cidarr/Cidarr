@@ -104,8 +104,11 @@ final readonly class CheckPlaybackCompatibility
         $longSide = max($video->width, $video->height);
         $shortSide = min($video->width, $video->height);
         $frameRate = $video->frameRate?->value() ?? 0.0;
-        $resolutionPassed = $longSide <= $profile->maxLongSide && $shortSide <= $profile->maxShortSide;
-        $frameRatePassed = $frameRate <= $profile->maxFrameRate + 0.01;
+        $resolutionPassed = $profile->maxLongSide === null
+            || $profile->maxShortSide === null
+            || ($longSide <= $profile->maxLongSide && $shortSide <= $profile->maxShortSide);
+        $frameRatePassed = $profile->maxFrameRate === null
+            || $frameRate <= $profile->maxFrameRate + 0.01;
         $bitDepthPassed = $video->bitDepth === 8;
         $chromaPassed = $video->chromaSubsampling === ChromaSubsampling::Yuv420;
         $interlaced = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
@@ -162,7 +165,7 @@ final readonly class CheckPlaybackCompatibility
                 $frameRatePassed,
                 $frameRatePassed
                     ? ($video->frameRate !== null ? Number::format($frameRate, maxPrecision: 3).' fps' : 'Unknown')
-                    : 'The frame rate '.Number::format($frameRate, maxPrecision: 3).' fps is above '.Number::format($profile->maxFrameRate).' fps.',
+                    : 'The frame rate '.Number::format($frameRate, maxPrecision: 3).' fps is above '.Number::format((float) $profile->maxFrameRate).' fps.',
             ),
             new CompatibilityCheck(
                 ProblemArea::Video,

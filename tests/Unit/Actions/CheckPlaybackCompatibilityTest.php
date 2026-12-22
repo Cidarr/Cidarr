@@ -185,3 +185,59 @@ test('records both passed and failed checks for the UI', function () {
     expect($failedLabels)->toContain('Video codec', 'Resolution', 'Bit depth', 'Dynamic range')
         ->and($passedLabels)->toContain('Frame rate', 'Chroma', 'Scan type', 'Pixel aspect');
 });
+
+test('accepts 4K and 60 fps video when the profile allows them', function () {
+    $profile = new PlaybackProfile(
+        name: '4K 60',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: ['High', 'Main', 'Baseline', 'Constrained Baseline'],
+        keptAudioCodecs: ['aac', 'ac3', 'eac3'],
+        videoPreset: 'medium',
+        videoCrf: 22,
+        bitrateLadder: PlaybackProfile::universal()->bitrateLadder,
+        stereoBitrate: 160,
+        surroundBitrate: 640,
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(['width' => 3840, 'height' => 2160, 'level' => 52, 'avg_frame_rate' => '60/1', 'r_frame_rate' => '60/1']),
+            audioTrack('aac', 2, disposition: ['default' => 1]),
+        ]),
+        $profile,
+    );
+
+    expect($report->playsEverywhere())->toBeTrue()
+        ->and($report->reasonsFor(ProblemArea::Video)->all())->toBe([]);
+});
+
+test('skips resolution and frame rate limits when the profile leaves them unlimited', function () {
+    $profile = new PlaybackProfile(
+        name: 'Unlimited',
+        maxLongSide: null,
+        maxShortSide: null,
+        maxFrameRate: null,
+        maxLevel: 52,
+        videoProfiles: ['High', 'Main', 'Baseline', 'Constrained Baseline'],
+        keptAudioCodecs: ['aac', 'ac3', 'eac3'],
+        videoPreset: 'medium',
+        videoCrf: 22,
+        bitrateLadder: PlaybackProfile::universal()->bitrateLadder,
+        stereoBitrate: 160,
+        surroundBitrate: 640,
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(['width' => 4096, 'height' => 2160, 'level' => 52, 'avg_frame_rate' => '120/1', 'r_frame_rate' => '120/1']),
+            audioTrack('aac', 2, disposition: ['default' => 1]),
+        ]),
+        $profile,
+    );
+
+    expect($report->playsEverywhere())->toBeTrue()
+        ->and($report->reasonsFor(ProblemArea::Video)->all())->toBe([]);
+});

@@ -28,6 +28,7 @@ final class PlanVideoTrack
         42 => ['maxFs' => 8_704, 'maxMbPerSec' => 522_240, 'maxDpbMbs' => 34_816, 'maxBitRate' => 50_000_000],
         50 => ['maxFs' => 22_080, 'maxMbPerSec' => 589_824, 'maxDpbMbs' => 110_400, 'maxBitRate' => 135_000_000],
         51 => ['maxFs' => 36_864, 'maxMbPerSec' => 983_040, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
+        52 => ['maxFs' => 36_864, 'maxMbPerSec' => 2_073_600, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
     ];
 
     public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report): PlannedTrack
@@ -51,6 +52,7 @@ final class PlanVideoTrack
         [$width, $height] = $this->outputSize($uprightWidth, $uprightHeight, $profile);
         $frameRate = $this->outputFrameRate($video, $profile);
         $rung = $this->ladderRung($width, $height, $profile);
+        $level = $this->encodingLevel($width, $height, $frameRate ?? $video->frameRate, $rung['level']);
         $deinterlace = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
         $resize = $width !== $uprightWidth || $height !== $uprightHeight || $video->isAnamorphic();
 
@@ -69,6 +71,19 @@ final class PlanVideoTrack
             $video->hasClosedCaptions ? 'strip embedded closed captions' : null,
         ])->filter();
 
+        $bitrateOptions = $profile->limitMaxBitrate
+            ? [
+                '-maxrate:{track}', "{$rung['maxBitrate']}k", // the VBV cap keeps peaks within what weak clients and remote streams can sustain
+                '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
+            ]
+            : [];
+
+        $qualitySummary = match (true) {
+            $profile->limitMaxBitrate && $profile->videoCrf === 22 => 'high quality, up to '.self::formatBitrate($rung['maxBitrate']),
+            $profile->limitMaxBitrate => "CRF {$profile->videoCrf}, up to ".self::formatBitrate($rung['maxBitrate']),
+            default => "CRF {$profile->videoCrf}",
+        };
+
         return new PlannedTrack(
             type: 'v',
             source: $video->index,
@@ -77,13 +92,12 @@ final class PlanVideoTrack
                 '-c:{track}', 'libx264',
                 '-preset:{track}', $profile->videoPreset,
                 '-profile:{track}', 'high',
-                '-level:{track}', (string) ($rung['level'] / 10),
+                '-level:{track}', (string) ($level / 10),
                 '-crf:{track}', (string) $profile->videoCrf, // constant quality: x264 spends what each scene needs, so simple or already-lean content comes out small
-                '-maxrate:{track}', "{$rung['maxBitrate']}k", // the VBV cap keeps peaks within what weak clients and remote streams can sustain
-                '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
+                ...$bitrateOptions,
                 ...($video->hasClosedCaptions ? ['-a53cc:{track}', '0'] : []), // libx264 copies A/53 closed captions by default unless disabled
             ],
-            step: "Encode video #{$video->index} to H.264 {$width}×{$height} (high quality, up to ".self::formatBitrate($rung['maxBitrate']).')'
+            step: "Encode video #{$video->index} to H.264 {$width}×{$height} ({$qualitySummary})"
                 .($changes->isEmpty() ? '' : ': '.$changes->join(', ', ' and ')).'.',
         );
     }
@@ -103,6 +117,10 @@ final class PlanVideoTrack
      */
     private function outputSize(int $width, int $height, PlaybackProfile $profile): array
     {
+        if ($profile->maxLongSide === null || $profile->maxShortSide === null) {
+            return [self::even($width), self::even($height)];
+        }
+
         $landscape = $width >= $height;
         $scale = min(
             1,
@@ -117,11 +135,30 @@ final class PlanVideoTrack
     {
         $frameRate = $video->frameRate;
 
-        if ($frameRate === null || $frameRate->value() <= $profile->maxFrameRate + 0.01) {
+        if ($profile->maxFrameRate === null || $frameRate === null || $frameRate->value() <= $profile->maxFrameRate + 0.01) {
             return null;
         }
 
         return new Ratio($frameRate->numerator, $frameRate->denominator * (int) ceil($frameRate->value() / ($profile->maxFrameRate + 0.01)))->simplified();
+    }
+
+    private function encodingLevel(int $width, int $height, ?Ratio $frameRate, int $rungLevel): int
+    {
+        $macroblocks = intdiv($width + 15, 16) * intdiv($height + 15, 16);
+        $fps = $frameRate?->value() ?? 0.0;
+        $macroblocksPerSecond = $macroblocks * $fps;
+
+        foreach (self::H264_LEVEL_LIMITS as $level => $limits) {
+            if ($level < $rungLevel) {
+                continue;
+            }
+
+            if ($macroblocks <= $limits['maxFs'] && $macroblocksPerSecond <= $limits['maxMbPerSec']) {
+                return $level;
+            }
+        }
+
+        return max($rungLevel, 52);
     }
 
     /**

@@ -1,0 +1,245 @@
+<?php
+
+use App\Models\Profile;
+use App\Models\User;
+use Inertia\Testing\AssertableInertia as Assert;
+
+function validProfilePayload(array $overrides = []): array
+{
+    return [
+        'name' => 'High Quality 4K',
+        'is_default' => false,
+        'max_long_side' => 3840,
+        'max_short_side' => 2160,
+        'max_frame_rate' => 60,
+        'video_preset' => 'slow',
+        'video_crf' => 20,
+        'limit_max_bitrate' => true,
+        'max_bitrate_uhd' => 18000,
+        'max_bitrate_fhd' => 8000,
+        'max_bitrate_hd' => 4000,
+        'max_bitrate_sd' => 2000,
+        ...$overrides,
+    ];
+}
+
+test('lists the seeded built-in Universal profile as default', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('settings.profiles.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('settings/Profiles')
+            ->has('profiles', 1)
+            ->where('profiles.0.name', 'Universal')
+            ->where('profiles.0.builtinKey', 'universal')
+            ->where('profiles.0.isDefault', true)
+            ->where('profiles.0.isCustomized', false)
+        );
+});
+
+test('creates a custom profile and switches the default when requested', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload(['is_default' => true]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $created = Profile::query()->where('name', 'High Quality 4K')->first();
+
+    expect($created)->not->toBeNull()
+        ->and($created->is_default)->toBeTrue()
+        ->and($created->builtin_key)->toBeNull()
+        ->and($created->max_long_side)->toBe(3840)
+        ->and($created->max_short_side)->toBe(2160)
+        ->and($created->max_frame_rate)->toBe(60.0)
+        ->and($created->video_preset)->toBe('slow')
+        ->and($created->video_crf)->toBe(20)
+        ->and($created->limit_max_bitrate)->toBeTrue()
+        ->and($created->bitrate_ladder[0]['maxBitrate'])->toBe(18000)
+        ->and($universal->fresh()->is_default)->toBeFalse();
+});
+
+test('validates profile fields and enforces unique names', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'Universal',
+            'video_preset' => 'turbo',
+            'video_crf' => 50,
+            'max_frame_rate' => 5,
+            'max_bitrate_fhd' => 100,
+        ]))
+        ->assertSessionHasErrors([
+            'name',
+            'video_preset',
+            'video_crf',
+            'max_frame_rate',
+            'max_bitrate_fhd',
+        ]);
+});
+
+test('preserves saved bitrate limits and skips their validation when max bitrate limiting is off', function () {
+    $user = User::factory()->create();
+    $profile = Profile::factory()->create([
+        'name' => 'Custom',
+        'limit_max_bitrate' => true,
+        'bitrate_ladder' => [
+            ['aboveWidth' => 1920, 'aboveHeight' => 1080, 'maxBitrate' => 16000, 'level' => 51],
+            ['aboveWidth' => 1280, 'aboveHeight' => 720, 'maxBitrate' => 7500, 'level' => 40],
+            ['aboveWidth' => 720, 'aboveHeight' => 576, 'maxBitrate' => 3500, 'level' => 31],
+            ['aboveWidth' => 0, 'aboveHeight' => 0, 'maxBitrate' => 1800, 'level' => 30],
+        ],
+    ]);
+
+    $this->actingAs($user)
+        ->put(route('settings.profiles.update', $profile), validProfilePayload([
+            'name' => 'Custom',
+            'limit_max_bitrate' => false,
+            'max_bitrate_uhd' => '',
+            'max_bitrate_fhd' => 10,
+            'max_bitrate_hd' => '',
+            'max_bitrate_sd' => '',
+        ]))
+        ->assertSessionHasNoErrors();
+
+    $profile->refresh();
+
+    expect($profile->limit_max_bitrate)->toBeFalse()
+        ->and($profile->bitrate_ladder[0]['maxBitrate'])->toBe(16000)
+        ->and($profile->bitrate_ladder[1]['maxBitrate'])->toBe(7500)
+        ->and($profile->bitrate_ladder[2]['maxBitrate'])->toBe(3500)
+        ->and($profile->bitrate_ladder[3]['maxBitrate'])->toBe(1800);
+});
+
+test('keeps rules_hash stable on rename and updates it when rules change', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+    $originalHash = $universal->rules_hash;
+
+    $this->actingAs($user)
+        ->put(route('settings.profiles.update', $universal), validProfilePayload([
+            'name' => 'Living Room',
+            'is_default' => true,
+            'max_long_side' => 1920,
+            'max_short_side' => 1080,
+            'max_frame_rate' => 30,
+            'video_preset' => 'medium',
+            'video_crf' => 22,
+            'limit_max_bitrate' => true,
+            'max_bitrate_uhd' => 12000,
+            'max_bitrate_fhd' => 6000,
+            'max_bitrate_hd' => 3000,
+            'max_bitrate_sd' => 1500,
+        ]))
+        ->assertSessionHasNoErrors();
+
+    expect($universal->fresh()->rules_hash)->toBe($originalHash);
+
+    $this->actingAs($user)
+        ->put(route('settings.profiles.update', $universal), validProfilePayload([
+            'name' => 'Living Room',
+            'is_default' => true,
+            'max_long_side' => 1920,
+            'max_short_side' => 1080,
+            'max_frame_rate' => 30,
+            'video_preset' => 'slow',
+            'video_crf' => 22,
+            'limit_max_bitrate' => true,
+            'max_bitrate_uhd' => 12000,
+            'max_bitrate_fhd' => 6000,
+            'max_bitrate_hd' => 3000,
+            'max_bitrate_sd' => 1500,
+        ]))
+        ->assertSessionHasNoErrors();
+
+    expect($universal->fresh()->rules_hash)->not->toBe($originalHash);
+});
+
+test('refuses to unset default on the current default profile or delete it', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+
+    $this->actingAs($user)
+        ->put(route('settings.profiles.update', $universal), validProfilePayload([
+            'name' => 'Universal',
+            'is_default' => false,
+        ]))
+        ->assertSessionHasErrors('is_default');
+
+    $this->actingAs($user)
+        ->delete(route('settings.profiles.destroy', $universal))
+        ->assertSessionHasErrors('profile');
+
+    expect($universal->fresh())->not->toBeNull()
+        ->and($universal->fresh()->is_default)->toBeTrue();
+});
+
+test('deletes a non-default profile', function () {
+    $user = User::factory()->create();
+    $profile = Profile::factory()->create(['name' => 'Disposable', 'is_default' => false]);
+
+    $this->actingAs($user)
+        ->delete(route('settings.profiles.destroy', $profile))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    expect(Profile::query()->whereKey($profile->id)->exists())->toBeFalse();
+});
+
+test('resets a modified built-in profile back to its defaults', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+
+    $universal->update([
+        'name' => 'Tweaked Universal',
+        'video_preset' => 'slow',
+        'video_crf' => 18,
+        'max_long_side' => 3840,
+        'max_short_side' => 2160,
+        'limit_max_bitrate' => false,
+    ]);
+
+    expect($universal->fresh()->isCustomized())->toBeTrue();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.reset', $universal))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $universal->refresh();
+
+    expect($universal->name)->toBe('Universal')
+        ->and($universal->video_preset)->toBe('medium')
+        ->and($universal->video_crf)->toBe(22)
+        ->and($universal->max_long_side)->toBe(1920)
+        ->and($universal->max_short_side)->toBe(1080)
+        ->and($universal->limit_max_bitrate)->toBeTrue()
+        ->and($universal->isCustomized())->toBeFalse();
+});
+
+test('restores deleted and modified built-in profiles without deleting custom profiles', function () {
+    $user = User::factory()->create();
+    $custom = Profile::factory()->create(['name' => 'My Custom', 'is_default' => true]);
+    Profile::query()->where('builtin_key', 'universal')->delete();
+
+    expect(Profile::query()->where('builtin_key', 'universal')->exists())->toBeFalse();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.restore-defaults'))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $restored = Profile::query()->where('builtin_key', 'universal')->first();
+
+    expect($restored)->not->toBeNull()
+        ->and($restored->name)->toBe('Universal')
+        ->and($restored->is_default)->toBeFalse()
+        ->and($restored->isCustomized())->toBeFalse()
+        ->and($custom->fresh())->not->toBeNull()
+        ->and($custom->fresh()->is_default)->toBeTrue();
+});

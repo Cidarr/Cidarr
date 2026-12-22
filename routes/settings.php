@@ -4,7 +4,10 @@ use App\Http\Controllers\Settings\ArrConnectionController;
 use App\Http\Controllers\Settings\ArrPathMappingController;
 use App\Http\Controllers\Settings\GeneralController;
 use App\Http\Controllers\Settings\MediaManagementController;
+use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\RegenerateApiKeyController;
+use App\Http\Controllers\Settings\ResetProfileController;
+use App\Http\Controllers\Settings\RestoreDefaultProfilesController;
 use App\Http\Controllers\Settings\SettingsIndexController;
 use App\Http\Controllers\Settings\SetupArrWebhookController;
 use App\Http\Controllers\Settings\TestArrConnectionController;
@@ -19,6 +22,23 @@ Route::middleware(RequireAuthentication::class)->group(function () {
     Route::put('settings/mediamanagement', [MediaManagementController::class, 'update'])
         ->middleware('throttle:30,1')
         ->name('settings.media-management.update');
+
+    Route::get('settings/profiles', [ProfileController::class, 'index'])->name('settings.profiles.index');
+    Route::post('settings/profiles', [ProfileController::class, 'store'])
+        ->middleware('throttle:30,1')
+        ->name('settings.profiles.store');
+    Route::post('settings/profiles/restore-defaults', RestoreDefaultProfilesController::class)
+        ->middleware('throttle:15,1')
+        ->name('settings.profiles.restore-defaults');
+    Route::put('settings/profiles/{profile}', [ProfileController::class, 'update'])
+        ->middleware('throttle:30,1')
+        ->name('settings.profiles.update');
+    Route::delete('settings/profiles/{profile}', [ProfileController::class, 'destroy'])
+        ->middleware('throttle:30,1')
+        ->name('settings.profiles.destroy');
+    Route::post('settings/profiles/{profile}/reset', ResetProfileController::class)
+        ->middleware('throttle:30,1')
+        ->name('settings.profiles.reset');
 
     Route::get('settings/ui', [UiSettingsController::class, 'edit'])->name('settings.ui.edit');
     Route::put('settings/ui', [UiSettingsController::class, 'update'])

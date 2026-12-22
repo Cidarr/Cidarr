@@ -10,6 +10,7 @@ use App\Data\VideoStream;
 use App\Enums\MediaFileStatus;
 use App\Exceptions\ProbeFailed;
 use App\Models\MediaFile;
+use App\Models\Profile;
 use Illuminate\Support\Facades\File;
 
 final readonly class AnalyseLibraryFile
@@ -74,7 +75,7 @@ final readonly class AnalyseLibraryFile
             return $mediaFile;
         }
 
-        return $this->recordAnalysis($mediaFile, $info, PlaybackProfile::universal(), $fileSize, $fileMtime);
+        return $this->recordAnalysis($mediaFile, $info, Profile::defaultPlaybackProfile(), $fileSize, $fileMtime);
     }
 
     public function recordAnalysis(

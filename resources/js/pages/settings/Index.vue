@@ -4,6 +4,7 @@ import PageContentBody from '@/components/PageContentBody.vue';
 import { index as arrIndex } from '@/routes/settings/arr';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
+import { index as profilesIndex } from '@/routes/settings/profiles';
 import { edit as editUi } from '@/routes/settings/ui';
 
 const sections = [
@@ -12,6 +13,12 @@ const sections = [
         href: editMediaManagement(),
         summary:
             'Approve before converting, recycle bin, file dates, free disk space checks and permissions',
+    },
+    {
+        title: 'Profiles',
+        href: profilesIndex(),
+        summary:
+            'Resolution, frame rate, quality and bitrate limits for checking and converting files',
     },
     {
         title: 'Sonarr',

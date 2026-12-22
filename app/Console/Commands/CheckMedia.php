@@ -5,16 +5,16 @@ namespace App\Console\Commands;
 use App\Actions\AnalyseMediaFile;
 use App\Actions\CheckPlaybackCompatibility;
 use App\Actions\PickMainAudioTracks;
-use App\Data\PlaybackProfile;
 use App\Enums\ProblemArea;
 use App\Exceptions\ProbeFailed;
+use App\Models\Profile;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
-#[Signature('cidarr:check {path : The media file to check}')]
+#[Signature('cidarr:check {path : The media file to check} {--profile= : The profile name to check against (defaults to the active default profile)}')]
 #[Description('Check whether a media file plays everywhere, and explain what would need to change')]
 class CheckMedia extends Command
 {
@@ -28,6 +28,15 @@ class CheckMedia extends Command
             return self::FAILURE;
         }
 
+        $profileOption = $this->option('profile');
+        $profile = Profile::resolvePlaybackProfile(is_string($profileOption) ? $profileOption : null);
+
+        if ($profile === null) {
+            $this->components->error("Profile not found: {$profileOption}");
+
+            return self::FAILURE;
+        }
+
         try {
             $info = $analyseMediaFile->handle($path);
         } catch (ProbeFailed $exception) {
@@ -36,7 +45,7 @@ class CheckMedia extends Command
             return self::FAILURE;
         }
 
-        $report = $checkPlaybackCompatibility->handle($info, PlaybackProfile::universal());
+        $report = $checkPlaybackCompatibility->handle($info, $profile);
 
         $this->newLine();
         $this->line("  <options=bold>{$info->fileName}</> <fg=gray>· {$report->profile->name} profile</>");

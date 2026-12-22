@@ -5,15 +5,30 @@ namespace App\Data;
 final readonly class PlaybackProfile
 {
     /**
+     * @var array<int, string>
+     */
+    public const array VIDEO_PRESETS = [
+        'ultrafast',
+        'superfast',
+        'veryfast',
+        'faster',
+        'fast',
+        'medium',
+        'slow',
+        'slower',
+        'veryslow',
+    ];
+
+    /**
      * @param  array<int, string>  $videoProfiles
      * @param  array<int, string>  $keptAudioCodecs
      * @param  array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>  $bitrateLadder
      */
     public function __construct(
         public string $name,
-        public int $maxLongSide,
-        public int $maxShortSide,
-        public float $maxFrameRate,
+        public ?int $maxLongSide,
+        public ?int $maxShortSide,
+        public ?float $maxFrameRate,
         public int $maxLevel,
         public array $videoProfiles,
         public array $keptAudioCodecs,
@@ -22,6 +37,7 @@ final readonly class PlaybackProfile
         public array $bitrateLadder,
         public int $stereoBitrate,
         public int $surroundBitrate,
+        public bool $limitMaxBitrate = true,
     ) {}
 
     public static function universal(): self
@@ -36,14 +52,39 @@ final readonly class PlaybackProfile
             keptAudioCodecs: ['aac', 'ac3', 'eac3'],
             videoPreset: 'medium',
             videoCrf: 22,
-            bitrateLadder: [
-                ['aboveWidth' => 1920, 'aboveHeight' => 1080, 'maxBitrate' => 12000, 'level' => 51],
-                ['aboveWidth' => 1280, 'aboveHeight' => 720, 'maxBitrate' => 6000, 'level' => 40],
-                ['aboveWidth' => 720, 'aboveHeight' => 576, 'maxBitrate' => 3000, 'level' => 31],
-                ['aboveWidth' => 0, 'aboveHeight' => 0, 'maxBitrate' => 1500, 'level' => 30],
-            ],
+            bitrateLadder: self::defaultBitrateLadder(),
             stereoBitrate: 160,
             surroundBitrate: 640,
+            limitMaxBitrate: true,
         );
+    }
+
+    /**
+     * @return array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>
+     */
+    public static function defaultBitrateLadder(): array
+    {
+        return [
+            ['aboveWidth' => 1920, 'aboveHeight' => 1080, 'maxBitrate' => 12000, 'level' => 51],
+            ['aboveWidth' => 1280, 'aboveHeight' => 720, 'maxBitrate' => 6000, 'level' => 40],
+            ['aboveWidth' => 720, 'aboveHeight' => 576, 'maxBitrate' => 3000, 'level' => 31],
+            ['aboveWidth' => 0, 'aboveHeight' => 0, 'maxBitrate' => 1500, 'level' => 30],
+        ];
+    }
+
+    public static function recommendedMaxLevel(?int $maxLongSide, ?int $maxShortSide, ?float $maxFrameRate): int
+    {
+        $exceedsFullHd = $maxLongSide === null
+            || $maxShortSide === null
+            || $maxLongSide > 1920
+            || $maxShortSide > 1080;
+
+        $exceeds30Fps = $maxFrameRate === null || $maxFrameRate > 30.0;
+
+        if ($exceedsFullHd) {
+            return $exceeds30Fps ? 52 : 51;
+        }
+
+        return $exceeds30Fps ? 42 : 41;
     }
 }
