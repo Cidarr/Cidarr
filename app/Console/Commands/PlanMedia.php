@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\File;
 use Symfony\Component\Process\Process;
 
 #[Signature('cidarr:plan {path : The media file to plan} {output? : Where the converted file would go (default: next to the source, as .mp4)} {--profile= : The profile name to plan with (defaults to the active default profile)}')]
-#[Description('Show the steps and the exact ffmpeg command that would make a media file play everywhere, without running it')]
+#[Description('Show the steps and the exact ffmpeg command that would convert a media file to match a playback profile, without running it')]
 class PlanMedia extends Command
 {
     public function handle(AnalyseMediaFile $analyseMediaFile, CheckPlaybackCompatibility $checkPlaybackCompatibility, BuildFfmpegCommand $buildFfmpegCommand): int
@@ -48,7 +48,7 @@ class PlanMedia extends Command
         $this->line("  <options=bold>{$info->fileName}</> <fg=gray>· {$profile->name} profile</>");
 
         if ($checkPlaybackCompatibility->handle($info, $profile)->playsEverywhere()) {
-            $this->line('  <fg=green>Plays everywhere, nothing to do.</>');
+            $this->line("  <fg=green>Matches the {$profile->name} profile, nothing to do.</>");
             $this->newLine();
 
             return self::SUCCESS;

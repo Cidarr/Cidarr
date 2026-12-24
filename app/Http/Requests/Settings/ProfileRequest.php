@@ -6,8 +6,10 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 use App\Models\Profile;
 use App\Support\LanguageCode;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -86,6 +88,20 @@ class ProfileRequest extends FormRequest
                 },
             ],
             'container' => ['sometimes', 'required', Rule::enum(ContainerFormat::class)],
+            'video_codec' => ['sometimes', 'required', Rule::enum(VideoCodec::class)],
+            'hdr_mode' => [
+                'sometimes',
+                'required',
+                Rule::enum(HdrMode::class),
+                function (string $attribute, mixed $value, callable $fail): void {
+                    $codec = $this->string('video_codec', VideoCodec::H264->value)->toString();
+
+                    if ($value === HdrMode::Keep->value && $codec === VideoCodec::H264->value) {
+                        $fail('Keeping HDR & Dolby Vision requires H.265 / HEVC.');
+                    }
+                },
+            ],
+            'convert_dv_profile_5' => ['sometimes', 'boolean'],
             'max_long_side' => ['nullable', 'integer', 'min:320', 'max:7680', 'required_with:max_short_side'],
             'max_short_side' => ['nullable', 'integer', 'min:240', 'max:4320', 'required_with:max_long_side', 'lte:max_long_side'],
             'max_frame_rate' => ['nullable', 'numeric', 'min:15', 'max:240'],

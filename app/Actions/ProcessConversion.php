@@ -70,7 +70,7 @@ final readonly class ProcessConversion
             if ($report->playsEverywhere()) {
                 $this->finishIfQueued($conversion, ConversionStatus::Skipped, checks: $report);
                 $this->syncSkippedMediaFile($conversion, $info, $profile, $path, $resolved->profile);
-                Log::info("Skipped {$conversion->fileName()}: already plays everywhere.", ['path' => $path]);
+                Log::info("Skipped {$conversion->fileName()}: already matches its playback profile.", ['path' => $path]);
 
                 return;
             }

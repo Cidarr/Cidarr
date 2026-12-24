@@ -3,8 +3,10 @@
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 use App\Models\Profile;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -363,5 +365,61 @@ test('persists subtitle options and fix_language_tags, validates subtitle langua
         ->and($universal->burn_forced_image_subtitles)->toBeFalse()
         ->and($universal->drop_ass_subtitles)->toBeTrue()
         ->and($universal->fix_language_tags)->toBeFalse()
+        ->and($universal->rules_hash)->toBe($originalHash);
+});
+
+test('persists video codec and HDR options, requires HEVC for Keep HDR, and resets built-ins', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+    $originalHash = $universal->rules_hash;
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'Invalid HDR on H264',
+            'video_codec' => 'h264',
+            'hdr_mode' => 'keep',
+        ]))
+        ->assertSessionHasErrors('hdr_mode');
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'Living Room 4K HDR',
+            'container' => 'mp4',
+            'video_codec' => 'hevc',
+            'hdr_mode' => 'keep',
+            'convert_dv_profile_5' => true,
+            'max_long_side' => 3840,
+            'max_short_side' => 2160,
+            'max_frame_rate' => 60,
+        ]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $created = Profile::query()->where('name', 'Living Room 4K HDR')->firstOrFail();
+
+    expect($created->video_codec)->toBe(VideoCodec::Hevc)
+        ->and($created->hdr_mode)->toBe(HdrMode::Keep)
+        ->and($created->convert_dv_profile_5)->toBeTrue()
+        ->and($created->toPlaybackProfile()->videoCodec)->toBe(VideoCodec::Hevc)
+        ->and($created->toPlaybackProfile()->hdrMode)->toBe(HdrMode::Keep)
+        ->and($created->toPlaybackProfile()->convertDvProfile5)->toBeTrue();
+
+    $universal->update([
+        'video_codec' => VideoCodec::H264OrHevc,
+        'hdr_mode' => HdrMode::Keep,
+        'convert_dv_profile_5' => true,
+    ]);
+
+    expect($universal->fresh()->rules_hash)->not->toBe($originalHash);
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.reset', $universal))
+        ->assertSessionHasNoErrors();
+
+    $universal->refresh();
+
+    expect($universal->video_codec)->toBe(VideoCodec::H264)
+        ->and($universal->hdr_mode)->toBe(HdrMode::Tonemap)
+        ->and($universal->convert_dv_profile_5)->toBeFalse()
         ->and($universal->rules_hash)->toBe($originalHash);
 });

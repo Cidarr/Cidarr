@@ -7,8 +7,10 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileRequest;
 use App\Models\Movie;
@@ -42,6 +44,9 @@ class ProfileController extends Controller
                 'isBuiltIn' => $profile->isBuiltIn(),
                 'isCustomized' => $profile->isCustomized(),
                 'container' => $profile->container->value,
+                'videoCodec' => $profile->video_codec->value,
+                'hdrMode' => $profile->hdr_mode->value,
+                'convertDvProfile5' => $profile->convert_dv_profile_5,
                 'maxLongSide' => $profile->max_long_side,
                 'maxShortSide' => $profile->max_short_side,
                 'maxFrameRate' => $profile->max_frame_rate,
@@ -187,6 +192,21 @@ class ProfileController extends Controller
             ? ContainerFormat::from($request->string('container')->toString())
             : ($existing !== null ? $existing->container : $defaults->container);
 
+        $videoCodec = $request->has('video_codec')
+            ? VideoCodec::from($request->string('video_codec')->toString())
+            : ($existing !== null ? $existing->video_codec : $defaults->videoCodec);
+
+        $hdrMode = $videoCodec->allowsHevc()
+            ? ($request->has('hdr_mode')
+                ? HdrMode::from($request->string('hdr_mode')->toString())
+                : ($existing !== null ? $existing->hdr_mode : $defaults->hdrMode))
+            : HdrMode::Tonemap;
+
+        $convertDvProfile5 = $hdrMode === HdrMode::Keep
+            && ($request->has('convert_dv_profile_5')
+                ? $request->boolean('convert_dv_profile_5')
+                : ($existing !== null ? $existing->convert_dv_profile_5 : $defaults->convertDvProfile5));
+
         $audioMode = $request->has('audio_mode')
             ? AudioMode::from($request->string('audio_mode')->toString())
             : ($existing !== null ? $existing->audio_mode : $defaults->audioMode);
@@ -215,6 +235,9 @@ class ProfileController extends Controller
             'name' => $request->string('name')->toString(),
             'is_default' => $request->boolean('is_default'),
             'container' => $container,
+            'video_codec' => $videoCodec,
+            'hdr_mode' => $hdrMode,
+            'convert_dv_profile_5' => $convertDvProfile5,
             'max_long_side' => $request->filled('max_long_side') ? $request->integer('max_long_side') : null,
             'max_short_side' => $request->filled('max_short_side') ? $request->integer('max_short_side') : null,
             'max_frame_rate' => $request->filled('max_frame_rate') ? (float) $request->input('max_frame_rate') : null,

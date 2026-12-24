@@ -733,8 +733,8 @@ const { formatDateCell, formatDateTime } = useDateFormat();
                                         class="truncate text-xs text-muted-foreground"
                                         :title="conversion.path"
                                     >
-                                        Already plays everywhere — no conversion
-                                        needed
+                                        Already matches its profile — no
+                                        conversion needed
                                     </div>
                                     <div
                                         v-else

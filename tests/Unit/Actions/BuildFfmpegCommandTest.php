@@ -13,8 +13,10 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Str;
 
@@ -606,4 +608,144 @@ test('burns forced image subtitle after tonemapping when re-encoding, but never 
         ->and($mkv->arguments->contains('-filter_complex'))->toBeFalse()
         ->and($mkv->trackCount('s'))->toBe(1)
         ->and(option($mkv, '-c:s:0'))->toBe('copy');
+});
+
+test('copies HEVC into MP4 with hvc1 or dvh1 tag and copies into MKV untouched', function () {
+    $universal = PlaybackProfile::universal();
+    $mp4Hevc = new PlaybackProfile(
+        name: 'MP4 4K HDR',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mp4,
+        videoCodec: VideoCodec::H264OrHevc,
+        hdrMode: HdrMode::Keep,
+    );
+    $mkvHevc = new PlaybackProfile(
+        name: 'MKV 4K HDR',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mkv,
+        videoCodec: VideoCodec::H264OrHevc,
+        hdrMode: HdrMode::Keep,
+    );
+
+    $builder = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks);
+
+    $hdr10Mkv = mediaInfoWithStreams([
+        compliantVideo([
+            'codec_name' => 'hevc',
+            'profile' => 'Main 10',
+            'level' => 153,
+            'width' => 3840,
+            'height' => 2160,
+            'pix_fmt' => 'yuv420p10le',
+            'color_transfer' => 'smpte2084',
+            'color_primaries' => 'bt2020',
+            'color_space' => 'bt2020nc',
+        ]),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ], 'matroska,webm');
+
+    $dv8Mkv = mediaInfoWithStreams([
+        compliantVideo([
+            'codec_name' => 'hevc',
+            'profile' => 'Main 10',
+            'level' => 153,
+            'width' => 3840,
+            'height' => 2160,
+            'pix_fmt' => 'yuv420p10le',
+            'color_transfer' => 'smpte2084',
+            'color_primaries' => 'bt2020',
+            'side_data_list' => [['side_data_type' => 'DOVI configuration record', 'dv_profile' => 8]],
+        ]),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ], 'matroska,webm');
+
+    $hdr10Mp4Command = $builder->handle($hdr10Mkv, $mp4Hevc, 'in.mkv', 'out.mp4');
+    $dv8Mp4Command = $builder->handle($dv8Mkv, $mp4Hevc, 'in.mkv', 'out.mp4');
+    $dv8MkvCommand = $builder->handle($dv8Mkv, $mkvHevc, 'in.mkv', 'out.mkv');
+
+    expect(option($hdr10Mp4Command, '-c:v:0'))->toBe('copy')
+        ->and(option($hdr10Mp4Command, '-tag:v:0'))->toBe('hvc1')
+        ->and($hdr10Mp4Command->arguments->contains('-strict'))->toBeFalse()
+        ->and(option($dv8Mp4Command, '-c:v:0'))->toBe('copy')
+        ->and(option($dv8Mp4Command, '-tag:v:0'))->toBe('dvh1')
+        ->and(option($dv8Mp4Command, '-strict'))->toBe('unofficial')
+        ->and(option($dv8MkvCommand, '-c:v:0'))->toBe('copy')
+        ->and($dv8MkvCommand->arguments->contains('-tag:v:0'))->toBeFalse()
+        ->and($dv8MkvCommand->arguments->contains('-strict'))->toBeFalse();
+});
+
+test('encodes to libx265 in 10-bit HDR or 8-bit SDR when HEVC profile must re-encode', function () {
+    $universal = PlaybackProfile::universal();
+    $hevcOnlyKeepHdr = new PlaybackProfile(
+        name: 'HEVC Only HDR',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: 'slow',
+        videoCrf: 24,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mp4,
+        videoCodec: VideoCodec::Hevc,
+        hdrMode: HdrMode::Keep,
+    );
+
+    $builder = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks);
+
+    $av1Hdr10 = mediaInfoWithStreams([
+        compliantVideo([
+            'codec_name' => 'av1',
+            'width' => 3840,
+            'height' => 2160,
+            'pix_fmt' => 'yuv420p10le',
+            'color_transfer' => 'smpte2084',
+            'color_primaries' => 'bt2020',
+            'color_space' => 'bt2020nc',
+        ]),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ], 'matroska,webm');
+
+    $h264Sdr = mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ], 'matroska,webm');
+
+    $hdrCommand = $builder->handle($av1Hdr10, $hevcOnlyKeepHdr, 'in.mkv', 'out.mp4');
+    $sdrCommand = $builder->handle($h264Sdr, $hevcOnlyKeepHdr, 'in.mkv', 'out.mp4');
+
+    expect(option($hdrCommand, '-c:v:0'))->toBe('libx265')
+        ->and(option($hdrCommand, '-preset:v:0'))->toBe('slow')
+        ->and(option($hdrCommand, '-crf:v:0'))->toBe('24')
+        ->and(option($hdrCommand, '-tag:v:0'))->toBe('hvc1')
+        ->and(option($hdrCommand, '-filter:v:0'))->toBe('format=yuv420p10le')
+        ->and(option($hdrCommand, '-color_trc:v:0'))->toBe('smpte2084')
+        ->and(option($hdrCommand, '-x265-params:v:0'))->toContain('hdr10=1', 'vbv-maxrate=12000')
+        ->and(option($sdrCommand, '-c:v:0'))->toBe('libx265')
+        ->and(option($sdrCommand, '-filter:v:0'))->toBe('format=yuv420p')
+        ->and(option($sdrCommand, '-x265-params:v:0'))->toContain('vbv-maxrate=6000')
+        ->and(option($sdrCommand, '-tag:v:0'))->toBe('hvc1');
 });

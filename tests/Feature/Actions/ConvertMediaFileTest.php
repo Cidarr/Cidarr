@@ -3,8 +3,10 @@
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ConvertMediaFile;
 use App\Data\PlaybackProfile;
+use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 
@@ -153,4 +155,50 @@ test('extracts kept text subtitles as Bazarr-named external sidecars and removes
         ->and(Storage::exists('Batman Begins (2005).eng.forced.sdh.srt'))->toBeTrue()
         ->and(Storage::get('Batman Begins (2005).eng.forced.sdh.srt'))->toContain('Hello world')
         ->and(Storage::exists('Batman Begins (2005).fra.srt'))->toBeFalse();
+});
+
+test('remuxes HEVC MKV into MP4 with hvc1 tag and passes verification under an H.265 profile', function () {
+    $input = Storage::path('hevc-source.mkv');
+    $output = Storage::path('hevc-output.mp4');
+
+    Process::run([
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+        '-t', '1',
+        '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p10le',
+        '-c:a', 'aac',
+        $input,
+    ])->throw();
+
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'Modern HEVC',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: 'ultrafast',
+        videoCrf: 24,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        videoCodec: VideoCodec::H264OrHevc,
+        hdrMode: HdrMode::Keep,
+    );
+
+    $analyser = app(AnalyseMediaFile::class);
+    $converter = app(ConvertMediaFile::class);
+
+    $source = $analyser->handle($input);
+    $command = $converter->plan($source, $profile, $input, $output);
+    $converter->handle($source, $profile, $command, $output);
+
+    $converted = $analyser->handle($output);
+
+    expect($converted->primaryVideo()?->codec)->toBe('hevc')
+        ->and($converted->primaryVideo()?->codecTag)->toBe('hvc1')
+        ->and($converted->primaryVideo()?->bitDepth)->toBe(10);
 });

@@ -18,7 +18,7 @@ const sections = [
         title: 'Profiles',
         href: profilesIndex(),
         summary:
-            'Resolution, frame rate, quality and bitrate limits for checking and converting files',
+            'Container, video codec, HDR, resolution, audio and subtitle rules for checking and converting files',
     },
     {
         title: 'Sonarr',

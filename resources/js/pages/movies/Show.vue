@@ -108,7 +108,7 @@ const convertTooltip = computed(() => {
     }
 
     if (props.movie.file.status === 'direct_play') {
-        return 'Already Direct Play — no conversion needed.';
+        return 'Already matches its profile — no conversion needed.';
     }
 
     if (props.movie.file.status === 'missing') {

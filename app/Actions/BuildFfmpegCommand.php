@@ -41,6 +41,7 @@ final readonly class BuildFfmpegCommand
 
         $kept = $tracks->reject(fn (PlannedTrack $track): bool => $track->dropped)->values();
         $filterComplex = $kept->first(fn (PlannedTrack $track): bool => $track->filterComplex !== null)?->filterComplex;
+        $needsStrictUnofficial = $kept->contains(fn (PlannedTrack $track): bool => $track->needsStrictUnofficial);
 
         return new FfmpegCommand(
             arguments: collect([
@@ -58,6 +59,7 @@ final readonly class BuildFfmpegCommand
                     ...($profile->container === ContainerFormat::Mp4
                         ? ['-movflags', '+faststart'] // moves the index (moov) to the front so players can start before the whole file has arrived
                         : []),
+                    ...($needsStrictUnofficial ? ['-strict', 'unofficial'] : []), // ffmpeg requires -strict unofficial to mux Dolby Vision (dvh1) into MP4
                     '-f', $profile->container->ffmpegFormat(),
                     $output,
                 ])

@@ -9,9 +9,11 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HdrMode;
 use App\Enums\ProblemArea;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 
 function checkUniversal(MediaInfo $info): CompatibilityReport
 {
@@ -686,4 +688,136 @@ test('drops ASS and SSA subtitles by default in MP4 embedded mode but keeps them
     expect($mp4Report->reasonsFor(ProblemArea::Subtitles)->all())->toBe(['Subtitle #2 is ASS; MP4 strips its styling, so it will be dropped.'])
         ->and($mp4Report->notes->all())->toBe([])
         ->and($mkvReport->playsEverywhere())->toBeTrue();
+});
+
+test('HEVC profile accepts H.264 8-bit and HEVC 10-bit HDR/Dolby Vision, while HevcOnly flags H.264', function () {
+    $universal = PlaybackProfile::universal();
+    $hevcKeepHdr = new PlaybackProfile(
+        name: '4K HDR',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mkv,
+        videoCodec: VideoCodec::H264OrHevc,
+        hdrMode: HdrMode::Keep,
+    );
+    $hevcOnly = new PlaybackProfile(
+        name: 'HEVC Only',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mkv,
+        videoCodec: VideoCodec::Hevc,
+        hdrMode: HdrMode::Keep,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $h264Mkv = mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ], 'matroska,webm');
+
+    $hevc10HdrMkv = mediaInfoWithStreams([
+        compliantVideo([
+            'codec_name' => 'hevc',
+            'profile' => 'Main 10',
+            'level' => 153,
+            'width' => 3840,
+            'height' => 2160,
+            'pix_fmt' => 'yuv420p10le',
+            'color_transfer' => 'smpte2084',
+            'color_primaries' => 'bt2020',
+            'color_space' => 'bt2020nc',
+        ]),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ], 'matroska,webm');
+
+    expect($compat->handle($h264Mkv, $hevcKeepHdr)->playsEverywhere())->toBeTrue()
+        ->and($compat->handle($hevc10HdrMkv, $hevcKeepHdr)->playsEverywhere())->toBeTrue()
+        ->and($compat->handle($h264Mkv, $hevcOnly)->reasonsFor(ProblemArea::Video)->all())
+        ->toBe(['The video is H.264; it needs to be H.265 (HEVC).']);
+});
+
+test('flags non-Apple MP4 HEVC tags and optionally flags Dolby Vision Profile 5 only', function () {
+    $universal = PlaybackProfile::universal();
+    $mp4DvProfile = new PlaybackProfile(
+        name: 'MP4 DV',
+        maxLongSide: 3840,
+        maxShortSide: 2160,
+        maxFrameRate: 60.0,
+        maxLevel: 52,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mp4,
+        videoCodec: VideoCodec::H264OrHevc,
+        hdrMode: HdrMode::Keep,
+        convertDvProfile5: true,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $hev1Mp4 = mediaInfoWithStreams([
+        compliantVideo(['codec_name' => 'hevc', 'codec_tag_string' => 'hev1', 'profile' => 'Main 10', 'level' => 150, 'pix_fmt' => 'yuv420p10le']),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ]);
+
+    $hvc1Mp4 = mediaInfoWithStreams([
+        compliantVideo(['codec_name' => 'hevc', 'codec_tag_string' => 'hvc1', 'profile' => 'Main 10', 'level' => 150, 'pix_fmt' => 'yuv420p10le']),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ]);
+
+    $dv5 = mediaInfoWithStreams([
+        compliantVideo([
+            'codec_name' => 'hevc',
+            'codec_tag_string' => 'dvh1',
+            'profile' => 'Main 10',
+            'level' => 150,
+            'pix_fmt' => 'yuv420p10le',
+            'side_data_list' => [['side_data_type' => 'DOVI configuration record', 'dv_profile' => 5]],
+        ]),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ]);
+
+    $dv8 = mediaInfoWithStreams([
+        compliantVideo([
+            'codec_name' => 'hevc',
+            'codec_tag_string' => 'dvh1',
+            'profile' => 'Main 10',
+            'level' => 150,
+            'pix_fmt' => 'yuv420p10le',
+            'color_transfer' => 'smpte2084',
+            'color_primaries' => 'bt2020',
+            'side_data_list' => [['side_data_type' => 'DOVI configuration record', 'dv_profile' => 8]],
+        ]),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ]);
+
+    expect($compat->handle($hev1Mp4, $mp4DvProfile)->reasonsFor(ProblemArea::Video)->all())
+        ->toBe(["The MP4 HEVC track uses tag 'hev1'; it needs to be 'hvc1' for Apple and TV players."])
+        ->and($compat->handle($hvc1Mp4, $mp4DvProfile)->playsEverywhere())->toBeTrue()
+        ->and($compat->handle($dv5, $mp4DvProfile)->reasonsFor(ProblemArea::Video)->all())
+        ->toBe(['The video is Dolby Vision Profile 5 (no HDR10 fallback); it will be tonemapped to SDR.'])
+        ->and($compat->handle($dv8, $mp4DvProfile)->playsEverywhere())->toBeTrue();
 });

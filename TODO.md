@@ -126,7 +126,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [x] Quality settings for the CRF value, the encoding speed and the maximum bitrate for each resolution. You can turn the maximum bitrate off. A slower x264 preset such as `slow` makes files about 10% smaller.
 - [ ] Optional smart quality. Cidarr encodes short samples, measures them with VMAF and picks the CRF value that reaches a score of 93 to 95. This needs an ffmpeg build with libvmaf.
 - [ ] Estimate the converted size before encoding and show it in Needs Work, so you can skip files that would grow.
-- [ ] Support for Dolby Vision sources.
+- [x] Support for Dolby Vision sources.
 
 ### Audio
 

@@ -54,6 +54,8 @@ type BitrateLimits = {
 };
 
 type ContainerValue = 'mp4' | 'mkv';
+type VideoCodecValue = 'h264' | 'h264_hevc' | 'hevc';
+type HdrModeValue = 'tonemap' | 'keep';
 type AudioModeValue = 'universal' | 'stereo_only' | 'copy';
 type AudioLanguageModeValue = 'all' | 'keep' | 'skip';
 type SubtitleModeValue = 'embedded' | 'external' | 'remove';
@@ -68,6 +70,9 @@ type ProfileItem = {
     isBuiltIn: boolean;
     isCustomized: boolean;
     container: ContainerValue;
+    videoCodec: VideoCodecValue;
+    hdrMode: HdrModeValue;
+    convertDvProfile5: boolean;
     maxLongSide: number | null;
     maxShortSide: number | null;
     maxFrameRate: number | null;
@@ -215,6 +220,9 @@ const generalErrorFields = [
     'fix_language_tags',
 ];
 const videoErrorFields = [
+    'video_codec',
+    'hdr_mode',
+    'convert_dv_profile_5',
     'max_long_side',
     'max_short_side',
     'max_frame_rate',
@@ -241,7 +249,7 @@ const subtitleErrorFields = [
     'burn_forced_image_subtitles',
     'drop_ass_subtitles',
 ];
-const advancedErrorFields = ['fix_language_tags'];
+const advancedErrorFields = ['fix_language_tags', 'convert_dv_profile_5'];
 
 const { showAdvancedSettings, toggleAdvancedSettings } = useAdvancedSettings();
 const isModalOpen = ref(false);
@@ -261,6 +269,9 @@ const form = useForm({
     name: '',
     is_default: false,
     container: 'mp4' as ContainerValue,
+    video_codec: 'h264' as VideoCodecValue,
+    hdr_mode: 'tonemap' as HdrModeValue,
+    convert_dv_profile_5: false,
     max_long_side: 1920 as number | null,
     max_short_side: 1080 as number | null,
     max_frame_rate: 30 as number | null,
@@ -317,6 +328,29 @@ const subtitleModeOptions = computed<
         description: 'Strips all embedded subtitles from the file.',
     },
 ]);
+
+const allowsHevc = computed(() => form.video_codec !== 'h264');
+
+const forceHevc = computed<boolean>({
+    get: () => form.video_codec === 'hevc',
+    set: (value) => {
+        form.video_codec = value ? 'hevc' : 'h264_hevc';
+    },
+});
+
+function selectVideoCodecGroup(group: 'h264' | 'hevc'): void {
+    if (group === 'h264') {
+        form.video_codec = 'h264';
+        form.hdr_mode = 'tonemap';
+        form.convert_dv_profile_5 = false;
+
+        return;
+    }
+
+    if (form.video_codec === 'h264') {
+        form.video_codec = 'h264_hevc';
+    }
+}
 
 const burnInNotNeeded = computed(
     () => form.container === 'mkv' && form.subtitle_mode === 'embedded',
@@ -489,9 +523,18 @@ const liveSummary = computed(() => {
         }
     }
 
+    const codecLabel =
+        form.video_codec === 'hevc'
+            ? 'H.265 only'
+            : form.video_codec === 'h264_hevc'
+              ? 'H.264 / H.265'
+              : 'H.264';
+    const hdrLabel =
+        allowsHevc.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
+
     const summaryParts = [
         form.container.toUpperCase(),
-        `H.264 ${res} @ ${fps}`,
+        `${codecLabel} ${res} @ ${fps}${hdrLabel}`,
         `CRF ${form.video_crf} (${form.video_preset})`,
         extras.length > 0 ? `${audio} · ${extras.join(', ')}` : audio,
     ];
@@ -673,6 +716,9 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.name = cloned ? `${profile.name} (Copy)` : profile.name;
     form.is_default = cloned ? false : profile.isDefault;
     form.container = profile.container;
+    form.video_codec = profile.videoCodec;
+    form.hdr_mode = profile.hdrMode;
+    form.convert_dv_profile_5 = profile.convertDvProfile5;
     form.max_long_side = profile.maxLongSide;
     form.max_short_side = profile.maxShortSide;
     form.max_frame_rate = profile.maxFrameRate;
@@ -707,6 +753,9 @@ function openAdd(): void {
     form.name = '';
     form.is_default = false;
     form.container = 'mp4';
+    form.video_codec = 'h264';
+    form.hdr_mode = 'tonemap';
+    form.convert_dv_profile_5 = false;
     form.max_long_side = 1920;
     form.max_short_side = 1080;
     form.max_frame_rate = 30;
@@ -869,6 +918,18 @@ function frameRateLabel(profile: ProfileItem): string {
     return `≤ ${profile.maxFrameRate} fps`;
 }
 
+function videoCodecSummary(profile: ProfileItem): string {
+    if (profile.videoCodec === 'hevc') {
+        return 'H.265 only';
+    }
+
+    if (profile.videoCodec === 'h264_hevc') {
+        return 'H.264 / H.265';
+    }
+
+    return 'H.264';
+}
+
 function audioBadgeLabel(profile: ProfileItem): string | null {
     if (profile.audioMode === 'stereo_only') {
         return 'Stereo only';
@@ -928,7 +989,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     class="mb-2.5 text-xs text-muted-foreground"
                                 >
                                     {{ profile.container.toUpperCase() }} ·
-                                    H.264 L{{
+                                    {{ videoCodecSummary(profile) }} L{{
                                         (profile.maxLevel / 10).toFixed(1)
                                     }}
                                     · CRF {{ profile.videoCrf }} ·
@@ -976,6 +1037,35 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 class="border-warning/60 text-warning"
                             >
                                 Customized
+                            </Badge>
+                            <Badge
+                                v-if="profile.videoCodec !== 'h264'"
+                                variant="secondary"
+                            >
+                                {{
+                                    profile.videoCodec === 'hevc'
+                                        ? 'H.265 only'
+                                        : 'H.265'
+                                }}
+                            </Badge>
+                            <Badge
+                                v-if="
+                                    profile.videoCodec !== 'h264' &&
+                                    profile.hdrMode === 'keep'
+                                "
+                                variant="secondary"
+                            >
+                                HDR / DV
+                            </Badge>
+                            <Badge
+                                v-if="
+                                    profile.videoCodec !== 'h264' &&
+                                    profile.hdrMode === 'keep' &&
+                                    profile.convertDvProfile5
+                                "
+                                variant="outline"
+                            >
+                                No DV P5
                             </Badge>
                             <Badge variant="secondary">
                                 {{ resolutionLabel(profile) }}
@@ -1369,9 +1459,280 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
 
                         <template v-else-if="activeTab === 'video'">
                             <FormGroup
+                                label="Video Codec"
+                                :error="form.errors.video_codec"
+                            >
+                                <div
+                                    class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                                    role="radiogroup"
+                                    aria-label="Video codec"
+                                >
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="
+                                            form.video_codec === 'h264'
+                                        "
+                                        data-test="profile-video-codec-h264"
+                                        class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            form.video_codec === 'h264'
+                                                ? 'border-primary bg-primary/5'
+                                                : 'border-border hover:border-foreground/30'
+                                        "
+                                        @click="selectVideoCodecGroup('h264')"
+                                    >
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            H.264
+                                        </span>
+                                        <span
+                                            class="text-xs font-medium text-foreground/80"
+                                        >
+                                            Best for every device &amp; browser
+                                        </span>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            Accepts H.264 (8-bit) only; converts
+                                            everything else to H.264.
+                                        </span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="allowsHevc"
+                                        data-test="profile-video-codec-hevc"
+                                        class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            allowsHevc
+                                                ? 'border-primary bg-primary/5'
+                                                : 'border-border hover:border-foreground/30'
+                                        "
+                                        @click="selectVideoCodecGroup('hevc')"
+                                    >
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            H.265 / HEVC
+                                        </span>
+                                        <span
+                                            class="text-xs font-medium text-foreground/80"
+                                        >
+                                            Best for modern TVs, 4K &amp;
+                                            smaller files
+                                        </span>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            Keeps both H.264 and H.265 (8-bit
+                                            &amp; 10-bit); converts older codecs
+                                            to H.265.
+                                        </span>
+                                    </button>
+                                </div>
+
+                                <div
+                                    v-if="allowsHevc"
+                                    class="mt-2.5 ml-2 border-l-2 border-border/70 py-1 pl-3.5"
+                                >
+                                    <label
+                                        for="profile_force_hevc"
+                                        class="flex cursor-pointer items-start gap-2.5"
+                                    >
+                                        <Checkbox
+                                            id="profile_force_hevc"
+                                            v-model="forceHevc"
+                                            class="mt-0.5"
+                                            data-test="profile-force-hevc-checkbox"
+                                        />
+                                        <span class="flex flex-col">
+                                            <span
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                Also convert H.264 to H.265
+                                            </span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Re-encodes existing H.264 files
+                                                to H.265 to save disk space.
+                                                Takes longer and re-encodes
+                                                already-compatible files.
+                                            </span>
+                                        </span>
+                                    </label>
+                                </div>
+                            </FormGroup>
+
+                            <FormGroup
+                                label="HDR & Dolby Vision"
+                                :error="
+                                    form.errors.hdr_mode ||
+                                    form.errors.convert_dv_profile_5
+                                "
+                            >
+                                <div
+                                    class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                                    role="radiogroup"
+                                    aria-label="HDR and Dolby Vision handling"
+                                >
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="
+                                            form.hdr_mode === 'tonemap'
+                                        "
+                                        data-test="profile-hdr-mode-tonemap"
+                                        class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            form.hdr_mode === 'tonemap'
+                                                ? 'border-primary bg-primary/5'
+                                                : 'border-border hover:border-foreground/30'
+                                        "
+                                        @click="form.hdr_mode = 'tonemap'"
+                                    >
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            Convert HDR to SDR
+                                        </span>
+                                        <span
+                                            class="text-xs font-medium text-foreground/80"
+                                        >
+                                            Best for mixed screens &amp;
+                                            browsers
+                                        </span>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            Tonemaps HDR10, HDR10+, HLG, and
+                                            Dolby Vision to 8-bit SDR.
+                                        </span>
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="form.hdr_mode === 'keep'"
+                                        :disabled="!allowsHevc"
+                                        data-test="profile-hdr-mode-keep"
+                                        class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            !allowsHevc
+                                                ? 'cursor-not-allowed border-border opacity-60'
+                                                : form.hdr_mode === 'keep'
+                                                  ? 'border-primary bg-primary/5'
+                                                  : 'border-border hover:border-foreground/30'
+                                        "
+                                        @click="
+                                            if (allowsHevc) {
+                                                form.hdr_mode = 'keep';
+                                            }
+                                        "
+                                    >
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            Keep HDR &amp; Dolby Vision
+                                        </span>
+                                        <span
+                                            class="text-xs font-medium text-foreground/80"
+                                        >
+                                            Best for HDR &amp; OLED TVs
+                                        </span>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            Keeps HDR10, HDR10+, HLG, and Dolby
+                                            Vision untouched.
+                                        </span>
+                                    </button>
+                                </div>
+
+                                <p
+                                    v-if="!allowsHevc"
+                                    class="mt-2 text-xs text-muted-foreground"
+                                >
+                                    Keeping HDR &amp; Dolby Vision requires
+                                    H.265 / HEVC.
+                                    <button
+                                        type="button"
+                                        class="ml-1 font-medium text-link underline underline-offset-2 hover:text-link-hover"
+                                        data-test="switch-to-hevc-for-hdr-button"
+                                        @click="
+                                            form.video_codec = 'h264_hevc';
+                                            form.hdr_mode = 'keep';
+                                        "
+                                    >
+                                        Switch to H.265 &amp; Keep HDR
+                                    </button>
+                                </p>
+
+                                <Alert
+                                    v-else-if="form.hdr_mode === 'keep'"
+                                    class="mt-3 border-info/30 bg-info/10"
+                                    data-test="hdr-keep-container-note"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faCircleInfo"
+                                        class="text-info"
+                                    />
+                                    <AlertDescription class="inline text-xs">
+                                        {{
+                                            form.container === 'mp4'
+                                                ? 'MP4 uses Apple/TV-compatible hvc1 tags for HEVC and dvh1 tags for Dolby Vision.'
+                                                : 'MKV keeps HDR10, HDR10+, HLG, and Dolby Vision untouched inside the file.'
+                                        }}
+                                    </AlertDescription>
+                                </Alert>
+
+                                <div
+                                    v-if="
+                                        showAdvancedSettings &&
+                                        allowsHevc &&
+                                        form.hdr_mode === 'keep'
+                                    "
+                                    class="mt-2.5 ml-2 border-l-2 border-border/70 py-1 pl-3.5"
+                                >
+                                    <label
+                                        for="profile_convert_dv_profile_5"
+                                        class="flex cursor-pointer items-start gap-2.5"
+                                    >
+                                        <Checkbox
+                                            id="profile_convert_dv_profile_5"
+                                            v-model="form.convert_dv_profile_5"
+                                            class="mt-0.5"
+                                            data-test="profile-convert-dv5-checkbox"
+                                        />
+                                        <span class="flex flex-col">
+                                            <span
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                Convert Dolby Vision Profile 5
+                                                to SDR
+                                            </span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Profile 5 (streaming-only DV)
+                                                has no HDR10 fallback and turns
+                                                green/purple on Samsung TVs and
+                                                non-DV screens. Tonemaps only
+                                                Profile 5 while keeping Profile
+                                                7/8, HDR10, and HLG.
+                                            </span>
+                                        </span>
+                                    </label>
+                                </div>
+                            </FormGroup>
+
+                            <FormGroup
                                 label="Maximum Resolution"
                                 for="profile_resolution"
-                                :help-text="`Videos above this size are scaled down. Resulting H.264 ceiling: Level ${computedLevel}.`"
+                                :help-text="`Videos above this size are scaled down. Resulting ${allowsHevc ? 'H.265 / H.264' : 'H.264'} ceiling: Level ${computedLevel}.`"
                                 :error="
                                     form.errors.max_long_side ||
                                     form.errors.max_short_side
@@ -1455,7 +1816,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 label="Encoding Speed"
                                 for="profile_preset"
-                                help-text="Slower x264 presets compress better at the same CRF — slow makes files roughly 10% smaller than medium."
+                                :help-text="`Slower ${allowsHevc ? 'x265' : 'x264'} presets compress better at the same CRF — slow makes files roughly 10% smaller than medium.`"
                                 :error="form.errors.video_preset"
                             >
                                 <Select v-model="form.video_preset">

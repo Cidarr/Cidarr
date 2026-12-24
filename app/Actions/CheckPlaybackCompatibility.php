@@ -14,8 +14,11 @@ use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ChromaSubsampling;
 use App\Enums\ContainerFormat;
+use App\Enums\DynamicRange;
+use App\Enums\HdrMode;
 use App\Enums\ProblemArea;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 use App\Support\LanguageCode;
 use App\Support\MediaLabel;
 use Illuminate\Support\Collection;
@@ -30,6 +33,8 @@ final readonly class CheckPlaybackCompatibility
 
     public const string CLOSED_CAPTIONS_CHECK = 'Embedded captions';
 
+    public const string HEVC_CODEC_TAG_CHECK = 'HEVC codec tag';
+
     public function __construct(
         private PickMainAudioTracks $pickMainAudioTracks,
         private FilterAudioTracks $filterAudioTracks = new FilterAudioTracks,
@@ -41,10 +46,10 @@ final readonly class CheckPlaybackCompatibility
         $filteredAudio = $this->filterAudioTracks->handle($info->audioStreams, $profile);
         $mainAudioTracks = $this->pickMainAudioTracks->handleStreams($filteredAudio['kept']);
         $filteredSubtitles = $this->filterSubtitleTracks->handle($info->subtitleStreams, $profile);
-        $videoChecks = $this->video($info->primaryVideo(), $profile);
+        $videoChecks = $this->video($info, $info->primaryVideo(), $profile);
         $willReencodeVideo = $videoChecks->contains(
             fn (CompatibilityCheck $check): bool => ! $check->passed
-                && ! in_array($check->label, [self::H264_LEVEL_CHECK, self::CLOSED_CAPTIONS_CHECK], true),
+                && ! in_array($check->label, [self::H264_LEVEL_CHECK, self::CLOSED_CAPTIONS_CHECK, self::HEVC_CODEC_TAG_CHECK], true),
         );
         $primaryAudio = $filteredAudio['kept']->first(fn (AudioStream $stream): bool => $stream->disposition->default)
             ?? $filteredAudio['kept']->first();
@@ -132,7 +137,7 @@ final readonly class CheckPlaybackCompatibility
     /**
      * @return Collection<int, CompatibilityCheck>
      */
-    private function video(?VideoStream $video, PlaybackProfile $profile): Collection
+    private function video(MediaInfo $info, ?VideoStream $video, PlaybackProfile $profile): Collection
     {
         if ($video === null) {
             return collect([
@@ -141,6 +146,12 @@ final readonly class CheckPlaybackCompatibility
         }
 
         $isH264 = $video->codec === 'h264';
+        $isHevc = $video->codec === 'hevc';
+        $codecPassed = match ($profile->videoCodec) {
+            VideoCodec::H264 => $isH264,
+            VideoCodec::H264OrHevc => $isH264 || $isHevc,
+            VideoCodec::Hevc => $isHevc,
+        };
         $longSide = max($video->width, $video->height);
         $shortSide = min($video->width, $video->height);
         $frameRate = $video->frameRate?->value() ?? 0.0;
@@ -149,21 +160,34 @@ final readonly class CheckPlaybackCompatibility
             || ($longSide <= $profile->maxLongSide && $shortSide <= $profile->maxShortSide);
         $frameRatePassed = $profile->maxFrameRate === null
             || $frameRate <= $profile->maxFrameRate + 0.01;
-        $bitDepthPassed = $video->bitDepth === 8;
+        $allowsTenBit = $profile->videoCodec->allowsHevc() && ! $isH264;
+        $bitDepthPassed = $allowsTenBit
+            ? in_array($video->bitDepth, [8, 10], true)
+            : $video->bitDepth === 8;
         $chromaPassed = $video->chromaSubsampling === ChromaSubsampling::Yuv420;
         $interlaced = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
         $anamorphic = $video->isAnamorphic();
+        $keepHdr = $profile->hdrMode === HdrMode::Keep && $profile->videoCodec->allowsHevc();
+        $isRejectedDv5 = $video->dynamicRange === DynamicRange::DolbyVision
+            && $video->dolbyVisionProfile === 5
+            && $profile->convertDvProfile5;
 
         $checks = collect([
             new CompatibilityCheck(
                 ProblemArea::Video,
                 'Video codec',
-                $isH264,
-                $isH264 ? 'H.264' : 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.264.',
+                $codecPassed,
+                $codecPassed
+                    ? MediaLabel::codec($video->codec)
+                    : match ($profile->videoCodec) {
+                        VideoCodec::H264 => 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.264.',
+                        VideoCodec::H264OrHevc => 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.264 or H.265.',
+                        VideoCodec::Hevc => 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.265 (HEVC).',
+                    },
             ),
         ]);
 
-        if ($isH264) {
+        if ($isH264 && $profile->videoCodec->allowsH264()) {
             $profilePassed = in_array($video->profile, $profile->videoProfiles, true);
             $profileLabel = $video->profile !== null && Str::trim($video->profile) !== '' ? $video->profile : null;
             $checks->push(new CompatibilityCheck(
@@ -190,6 +214,57 @@ final readonly class CheckPlaybackCompatibility
             }
         }
 
+        if ($isHevc && $profile->videoCodec->allowsHevc()) {
+            $profilePassed = in_array($video->profile, ['Main', 'Main 10'], true);
+            $profileLabel = $video->profile !== null && Str::trim($video->profile) !== '' ? $video->profile : null;
+            $checks->push(new CompatibilityCheck(
+                ProblemArea::Video,
+                'H.265 profile',
+                $profilePassed,
+                match (true) {
+                    $profilePassed => (string) $video->profile,
+                    $profileLabel !== null => "H.265 profile {$profileLabel} isn't supported everywhere; it needs to be Main or Main 10.",
+                    default => 'Unknown H.265 profile; it needs to be Main or Main 10.',
+                },
+            ));
+
+            $levelNumber = $video->levelNumber();
+
+            if ($levelNumber !== null) {
+                $maxLevelNumber = $profile->maxLevel / 10;
+                $levelPassed = $levelNumber <= $maxLevelNumber + 0.01;
+                $checks->push(new CompatibilityCheck(
+                    ProblemArea::Video,
+                    'H.265 level',
+                    $levelPassed,
+                    $levelPassed
+                        ? "Level {$levelNumber}"
+                        : "H.265 level {$levelNumber} is above {$maxLevelNumber}.",
+                ));
+            }
+
+            if (
+                $profile->container === ContainerFormat::Mp4
+                && $info->isMp4()
+                && $video->codecTag !== null
+                && ! ($video->dynamicRange === DynamicRange::DolbyVision && (! $keepHdr || $isRejectedDv5))
+            ) {
+                $needsDvh1 = $keepHdr && $video->dynamicRange === DynamicRange::DolbyVision;
+                $expectedTag = $needsDvh1 ? 'dvh1' : 'hvc1';
+
+                if ($video->codecTag !== $expectedTag) {
+                    $checks->push(new CompatibilityCheck(
+                        ProblemArea::Video,
+                        self::HEVC_CODEC_TAG_CHECK,
+                        false,
+                        $needsDvh1
+                            ? "The MP4 Dolby Vision track uses tag '{$video->codecTag}'; it needs to be 'dvh1' for Apple TV and LG TVs."
+                            : "The MP4 HEVC track uses tag '{$video->codecTag}'; it needs to be 'hvc1' for Apple and TV players.",
+                    ));
+                }
+            }
+        }
+
         $checks->push(
             new CompatibilityCheck(
                 ProblemArea::Video,
@@ -211,7 +286,11 @@ final readonly class CheckPlaybackCompatibility
                 ProblemArea::Video,
                 'Bit depth',
                 $bitDepthPassed,
-                $bitDepthPassed ? '8-bit' : "The video is {$video->bitDepth}-bit; it needs to be 8-bit.",
+                $bitDepthPassed
+                    ? "{$video->bitDepth}-bit"
+                    : ($allowsTenBit
+                        ? "The video is {$video->bitDepth}-bit; it needs to be 8-bit or 10-bit."
+                        : "The video is {$video->bitDepth}-bit; it needs to be 8-bit."),
             ),
             new CompatibilityCheck(
                 ProblemArea::Video,
@@ -220,6 +299,20 @@ final readonly class CheckPlaybackCompatibility
                 $chromaPassed ? '4:2:0' : "The chroma subsampling is {$video->chromaSubsampling->value}; it needs to be 4:2:0.",
             ),
             match (true) {
+                $keepHdr && $isRejectedDv5 => new CompatibilityCheck(
+                    ProblemArea::Video,
+                    'Dynamic range',
+                    false,
+                    'The video is Dolby Vision Profile 5 (no HDR10 fallback); it will be tonemapped to SDR.',
+                ),
+                $keepHdr => new CompatibilityCheck(
+                    ProblemArea::Video,
+                    'Dynamic range',
+                    true,
+                    $video->dynamicRange === DynamicRange::DolbyVision && $video->dolbyVisionProfile !== null
+                        ? "Dolby Vision (Profile {$video->dolbyVisionProfile})"
+                        : ($video->dynamicRange === DynamicRange::Sdr && $video->colorPrimaries === 'bt709' ? 'SDR (BT.709)' : $video->dynamicRange->value),
+                ),
                 $video->dynamicRange->isHdr() => new CompatibilityCheck(
                     ProblemArea::Video,
                     'Dynamic range',

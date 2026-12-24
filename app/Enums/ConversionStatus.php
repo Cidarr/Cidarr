@@ -42,7 +42,7 @@ enum ConversionStatus: string
             self::Verifying => 'Verifying',
             self::Replacing => 'Replacing',
             self::Done => 'Done',
-            self::Skipped => 'Already plays everywhere',
+            self::Skipped => 'Already matches profile',
             self::Failed => 'Failed',
             self::Cancelled => 'Cancelled',
         };

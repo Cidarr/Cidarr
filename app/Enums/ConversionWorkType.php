@@ -27,10 +27,10 @@ enum ConversionWorkType: string
     public function description(): string
     {
         return match ($this) {
-            self::Metadata => 'Copies video and audio without re-encoding while fixing MP4 layout, H.264 level, or embedded captions.',
-            self::Remux => 'Copies video and audio into an MP4 container without re-encoding (no quality loss).',
-            self::Audio => 'Copies video untouched and converts or adds compatible AAC or AC-3 audio.',
-            self::Video => 'Re-encodes video to H.264 (8-bit SDR, up to 1080p) for universal Direct Play.',
+            self::Metadata => 'Copies video and audio without re-encoding while fixing container layout, codec headers, or embedded captions.',
+            self::Remux => 'Copies video and audio into the target container without re-encoding (no quality loss).',
+            self::Audio => 'Copies video untouched and adjusts or converts audio tracks to match the profile.',
+            self::Video => 'Re-encodes video to match the profile\'s codec, resolution, frame rate, and HDR rules.',
         };
     }
 

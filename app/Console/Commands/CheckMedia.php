@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 
 #[Signature('cidarr:check {path : The media file to check} {--profile= : The profile name to check against (defaults to the active default profile)}')]
-#[Description('Check whether a media file plays everywhere, and explain what would need to change')]
+#[Description('Check whether a media file matches a playback profile, and explain what would need to change')]
 class CheckMedia extends Command
 {
     public function handle(AnalyseMediaFile $analyseMediaFile, CheckPlaybackCompatibility $checkPlaybackCompatibility): int
@@ -50,7 +50,7 @@ class CheckMedia extends Command
         $this->newLine();
         $this->line("  <options=bold>{$info->fileName}</> <fg=gray>· {$report->profile->name} profile</>");
         $this->line($report->playsEverywhere()
-            ? '  <fg=green>Plays everywhere, nothing to do.</>'
+            ? "  <fg=green>Matches the {$profile->name} profile, nothing to do.</>"
             : '  <fg=yellow>Needs work:</>');
 
         foreach (ProblemArea::cases() as $area) {

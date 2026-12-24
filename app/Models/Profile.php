@@ -6,8 +6,10 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 use App\Support\LanguageCode;
 use Database\Factories\ProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -24,6 +26,9 @@ use Illuminate\Support\Str;
  * @property string|null $builtin_key
  * @property bool $is_default
  * @property ContainerFormat $container
+ * @property VideoCodec $video_codec
+ * @property HdrMode $hdr_mode
+ * @property bool $convert_dv_profile_5
  * @property int|null $max_long_side
  * @property int|null $max_short_side
  * @property float|null $max_frame_rate
@@ -55,6 +60,9 @@ use Illuminate\Support\Str;
     'builtin_key',
     'is_default',
     'container',
+    'video_codec',
+    'hdr_mode',
+    'convert_dv_profile_5',
     'max_long_side',
     'max_short_side',
     'max_frame_rate',
@@ -146,6 +154,9 @@ class Profile extends Model
      *     name: string,
      *     builtin_key: string,
      *     container: ContainerFormat,
+     *     video_codec: VideoCodec,
+     *     hdr_mode: HdrMode,
+     *     convert_dv_profile_5: bool,
      *     max_long_side: int|null,
      *     max_short_side: int|null,
      *     max_frame_rate: float|null,
@@ -178,6 +189,9 @@ class Profile extends Model
                 'name' => $universal->name,
                 'builtin_key' => self::BUILTIN_UNIVERSAL,
                 'container' => $universal->container,
+                'video_codec' => $universal->videoCodec,
+                'hdr_mode' => $universal->hdrMode,
+                'convert_dv_profile_5' => $universal->convertDvProfile5,
                 'max_long_side' => $universal->maxLongSide,
                 'max_short_side' => $universal->maxShortSide,
                 'max_frame_rate' => $universal->maxFrameRate,
@@ -227,6 +241,9 @@ class Profile extends Model
     /**
      * @param  array{
      *     container?: ContainerFormat|string|null,
+     *     video_codec?: VideoCodec|string|null,
+     *     hdr_mode?: HdrMode|string|null,
+     *     convert_dv_profile_5?: bool,
      *     max_long_side: int|null,
      *     max_short_side: int|null,
      *     max_frame_rate: float|null,
@@ -261,6 +278,14 @@ class Profile extends Model
         $container = $rules['container'] ?? ContainerFormat::Mp4;
         $containerValue = $container instanceof ContainerFormat ? $container->value : (string) $container;
 
+        $videoCodec = $rules['video_codec'] ?? VideoCodec::H264;
+        $videoCodecValue = $videoCodec instanceof VideoCodec ? $videoCodec->value : (string) $videoCodec;
+
+        $hdrMode = $rules['hdr_mode'] ?? HdrMode::Tonemap;
+        $hdrModeValue = $videoCodecValue === VideoCodec::H264->value
+            ? HdrMode::Tonemap->value
+            : ($hdrMode instanceof HdrMode ? $hdrMode->value : (string) $hdrMode);
+
         $audioMode = $rules['audio_mode'] ?? AudioMode::Universal;
         $audioModeValue = $audioMode instanceof AudioMode ? $audioMode->value : (string) $audioMode;
 
@@ -293,6 +318,9 @@ class Profile extends Model
             'stereo_bitrate' => (int) $rules['stereo_bitrate'],
             'surround_bitrate' => (int) $rules['surround_bitrate'],
             'container' => $containerValue,
+            'video_codec' => $videoCodecValue,
+            'hdr_mode' => $hdrModeValue,
+            'convert_dv_profile_5' => $hdrModeValue === HdrMode::Keep->value && (bool) ($rules['convert_dv_profile_5'] ?? false),
             'audio_mode' => $audioModeValue,
             'keep_main_audio_only' => (bool) ($rules['keep_main_audio_only'] ?? false),
             'drop_commentary' => (bool) ($rules['drop_commentary'] ?? false),
@@ -398,6 +426,9 @@ class Profile extends Model
             || self::normalizeTags($this->arr_tags) !== []
             || $this->rules_hash !== self::computeRulesHash([
                 'container' => $defaults['container'],
+                'video_codec' => $defaults['video_codec'],
+                'hdr_mode' => $defaults['hdr_mode'],
+                'convert_dv_profile_5' => $defaults['convert_dv_profile_5'],
                 'max_long_side' => $defaults['max_long_side'],
                 'max_short_side' => $defaults['max_short_side'],
                 'max_frame_rate' => $defaults['max_frame_rate'],
@@ -433,6 +464,9 @@ class Profile extends Model
         $this->update([
             'name' => self::availableBuiltInName($defaults['name'], $this->id),
             'container' => $defaults['container'],
+            'video_codec' => $defaults['video_codec'],
+            'hdr_mode' => $defaults['hdr_mode'],
+            'convert_dv_profile_5' => $defaults['convert_dv_profile_5'],
             'max_long_side' => $defaults['max_long_side'],
             'max_short_side' => $defaults['max_short_side'],
             'max_frame_rate' => $defaults['max_frame_rate'],
@@ -488,6 +522,8 @@ class Profile extends Model
     public function toPlaybackProfile(): PlaybackProfile
     {
         $container = $this->container ?? ContainerFormat::Mp4;
+        $videoCodec = $this->video_codec ?? VideoCodec::H264;
+        $hdrMode = $videoCodec->allowsHevc() ? ($this->hdr_mode ?? HdrMode::Tonemap) : HdrMode::Tonemap;
         $audioMode = $this->audio_mode ?? AudioMode::Universal;
         $audioLanguageMode = $this->audio_language_mode ?? AudioLanguageMode::All;
         $subtitleMode = $this->subtitle_mode ?? SubtitleMode::Embedded;
@@ -520,12 +556,18 @@ class Profile extends Model
             burnForcedImageSubtitles: (bool) $this->burn_forced_image_subtitles,
             dropAssSubtitles: (bool) $this->drop_ass_subtitles,
             fixLanguageTags: (bool) $this->fix_language_tags,
+            videoCodec: $videoCodec,
+            hdrMode: $hdrMode,
+            convertDvProfile5: $hdrMode === HdrMode::Keep && (bool) $this->convert_dv_profile_5,
         );
     }
 
     /**
      * @return array{
      *     container: ContainerFormat,
+     *     video_codec: VideoCodec,
+     *     hdr_mode: HdrMode,
+     *     convert_dv_profile_5: bool,
      *     max_long_side: int|null,
      *     max_short_side: int|null,
      *     max_frame_rate: float|null,
@@ -553,6 +595,9 @@ class Profile extends Model
     {
         return [
             'container' => $this->container ?? ContainerFormat::Mp4,
+            'video_codec' => $this->video_codec ?? VideoCodec::H264,
+            'hdr_mode' => $this->hdr_mode ?? HdrMode::Tonemap,
+            'convert_dv_profile_5' => (bool) $this->convert_dv_profile_5,
             'max_long_side' => $this->max_long_side,
             'max_short_side' => $this->max_short_side,
             'max_frame_rate' => $this->max_frame_rate,
@@ -601,6 +646,9 @@ class Profile extends Model
         return [
             'is_default' => 'boolean',
             'container' => ContainerFormat::class,
+            'video_codec' => VideoCodec::class,
+            'hdr_mode' => HdrMode::class,
+            'convert_dv_profile_5' => 'boolean',
             'max_long_side' => 'integer',
             'max_short_side' => 'integer',
             'max_frame_rate' => 'float',

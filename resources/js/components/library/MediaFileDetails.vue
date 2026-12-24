@@ -270,7 +270,8 @@ function formatTrackResolution(width: number, height: number): string {
                     >
                         <FontAwesomeIcon :icon="faCircleCheck" />
                         <span>
-                            This file already plays everywhere. Nothing to do.
+                            This file already matches its playback profile.
+                            Nothing to do.
                         </span>
                     </div>
 
@@ -834,9 +835,9 @@ function formatTrackResolution(width: number, height: number): string {
                         data-test="image-subtitle-note"
                     >
                         Image-based subtitles (such as PGS or VobSub) can't be
-                        stored in MP4 containers and will be dropped during
-                        conversion. Text subtitles are kept and converted when
-                        needed.
+                        stored in MP4 containers or saved as text files —
+                        they're kept in MKV embedded profiles, or optionally
+                        burned in when forced and video is re-encoded.
                     </p>
                 </div>
             </div>
@@ -922,8 +923,8 @@ function formatTrackResolution(width: number, height: number): string {
                                         v-else-if="item.status === 'skipped'"
                                         class="text-muted-foreground"
                                     >
-                                        Already plays everywhere — no conversion
-                                        needed
+                                        Already matches its profile — no
+                                        conversion needed
                                     </div>
                                     <ul
                                         v-else-if="item.steps.length > 0"

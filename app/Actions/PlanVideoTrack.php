@@ -8,6 +8,9 @@ use App\Data\PlaybackProfile;
 use App\Data\Ratio;
 use App\Data\SubtitleStream;
 use App\Data\VideoStream;
+use App\Enums\ContainerFormat;
+use App\Enums\DynamicRange;
+use App\Enums\HdrMode;
 use App\Enums\ProblemArea;
 use App\Support\MediaLabel;
 use Illuminate\Support\Number;
@@ -44,14 +47,7 @@ final class PlanVideoTrack
     public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null): PlannedTrack
     {
         if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
-            $codec = MediaLabel::codec($video->codec);
-
-            return new PlannedTrack(
-                type: 'v',
-                source: $video->index,
-                options: ['-c:{track}', 'copy'],
-                step: "Copy video #{$video->index} ({$codec} {$video->width}×{$video->height}) as it is.",
-            );
+            return $this->copyTrack($video, $profile);
         }
 
         if (($bitstreamFix = $this->bitstreamFixTrack($video, $profile, $report)) !== null) {
@@ -62,32 +58,36 @@ final class PlanVideoTrack
         [$width, $height] = $this->outputSize($uprightWidth, $uprightHeight, $profile);
         $frameRate = $this->outputFrameRate($video, $profile);
         $rung = $this->ladderRung($width, $height, $profile);
-        $level = $this->encodingLevel($width, $height, $frameRate ?? $video->frameRate, $rung['level']);
         $deinterlace = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
         $resize = $width !== $uprightWidth || $height !== $uprightHeight || $video->isAnamorphic();
+        $encodeHevc = $profile->videoCodec->allowsHevc();
+        $preserveHdr = $encodeHevc
+            && $profile->hdrMode === HdrMode::Keep
+            && $video->dynamicRange->isHdr()
+            && ! ($video->dynamicRange === DynamicRange::DolbyVision && $video->dolbyVisionProfile === 5);
+
+        $colorFilter = match (true) {
+            $preserveHdr => 'format=yuv420p10le',
+            $video->dynamicRange->isHdr() => 'tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format=yuv420p',
+            default => 'format=yuv420p',
+        };
 
         $filters = collect([
             $deinterlace ? 'bwdif=mode=send_frame' : null,
             $resize ? "scale={$width}:{$height}".($video->isAnamorphic() ? ',setsar=1' : '') : null,
             $frameRate !== null ? "fps={$frameRate->toString('/')}" : null,
-            $video->dynamicRange->isHdr() ? 'tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format=yuv420p' : 'format=yuv420p',
+            $colorFilter,
         ])->filter();
 
         $changes = collect([
             $deinterlace ? 'deinterlace' : null,
             $resize ? "resize to {$width}×{$height}" : null,
             $frameRate !== null ? 'reduce to '.Number::format($frameRate->value(), maxPrecision: 3).' fps' : null,
-            $video->dynamicRange->isHdr() ? "tonemap {$video->dynamicRange->value} to SDR" : null,
-            $video->hasClosedCaptions ? 'strip embedded closed captions' : null,
+            $preserveHdr && $video->dynamicRange === DynamicRange::DolbyVision ? 'keep HDR10 base layer' : null,
+            ! $preserveHdr && $video->dynamicRange->isHdr() ? "tonemap {$video->dynamicRange->value} to SDR" : null,
+            $video->hasClosedCaptions && ! $encodeHevc ? 'strip embedded closed captions' : null,
             $burnSubtitle !== null ? "burn forced subtitle #{$burnSubtitle->index}" : null,
         ])->filter();
-
-        $bitrateOptions = $profile->limitMaxBitrate
-            ? [
-                '-maxrate:{track}', "{$rung['maxBitrate']}k", // the VBV cap keeps peaks within what weak clients and remote streams can sustain
-                '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
-            ]
-            : [];
 
         $qualitySummary = match (true) {
             $profile->limitMaxBitrate && $profile->videoCrf === 22 => 'high quality, up to '.self::formatBitrate($rung['maxBitrate']),
@@ -99,6 +99,29 @@ final class PlanVideoTrack
             // overlay runs after scale and tonemap so SDR bitmap subtitles are sized to the output frame and never HDR-tonemapped
             ? "[0:{$video->index}]{$filters->join(',')}[vbase];[0:{$burnSubtitle->index}]scale={$width}:{$height}[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]"
             : null;
+
+        if ($encodeHevc) {
+            return $this->encodeHevcTrack(
+                $video,
+                $profile,
+                $width,
+                $height,
+                $rung,
+                $filters->join(','),
+                $filterComplex,
+                $preserveHdr,
+                $qualitySummary,
+                $changes->all(),
+            );
+        }
+
+        $level = $this->encodingLevel($width, $height, $frameRate ?? $video->frameRate, $rung['level']);
+        $bitrateOptions = $profile->limitMaxBitrate
+            ? [
+                '-maxrate:{track}', "{$rung['maxBitrate']}k", // the VBV cap keeps peaks within what weak clients and remote streams can sustain
+                '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
+            ]
+            : [];
 
         return new PlannedTrack(
             type: 'v',
@@ -115,6 +138,97 @@ final class PlanVideoTrack
             ],
             step: "Encode video #{$video->index} to H.264 {$width}×{$height} ({$qualitySummary})"
                 .($changes->isEmpty() ? '' : ': '.$changes->join(', ', ' and ')).'.',
+            mapSource: $filterComplex !== null ? '[vout]' : null,
+            filterComplex: $filterComplex,
+        );
+    }
+
+    private function copyTrack(VideoStream $video, PlaybackProfile $profile, ?string $extraNote = null): PlannedTrack
+    {
+        $codec = MediaLabel::codec($video->codec);
+        $options = ['-c:{track}', 'copy'];
+        $needsStrictUnofficial = false;
+
+        if ($profile->container === ContainerFormat::Mp4 && $video->codec === 'hevc') {
+            $isDolbyVision = $video->dynamicRange === DynamicRange::DolbyVision && $profile->hdrMode === HdrMode::Keep;
+
+            if ($isDolbyVision) {
+                $options[] = '-tag:{track}';
+                $options[] = 'dvh1'; // Apple TV and LG webOS require dvh1 for MP4 Dolby Vision; hvc1 silently strips the dvcC box
+                $needsStrictUnofficial = true;
+            } else {
+                $options[] = '-tag:{track}';
+                $options[] = 'hvc1'; // Apple devices refuse the default hev1 tag in MP4
+            }
+        }
+
+        return new PlannedTrack(
+            type: 'v',
+            source: $video->index,
+            options: $options,
+            step: "Copy video #{$video->index} ({$codec} {$video->width}×{$video->height})".($extraNote !== null ? " and {$extraNote}." : ' as it is.'),
+            needsStrictUnofficial: $needsStrictUnofficial,
+        );
+    }
+
+    /**
+     * @param  array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}  $rung
+     * @param  array<int, string>  $changes
+     */
+    private function encodeHevcTrack(
+        VideoStream $video,
+        PlaybackProfile $profile,
+        int $width,
+        int $height,
+        array $rung,
+        string $videoFilter,
+        ?string $filterComplex,
+        bool $preserveHdr,
+        string $qualitySummary,
+        array $changes,
+    ): PlannedTrack {
+        $x265Params = collect();
+        $colorOptions = [];
+
+        if ($preserveHdr) {
+            $isHlg = $video->dynamicRange === DynamicRange::Hlg;
+            $transfer = $isHlg ? 'arib-std-b67' : 'smpte2084';
+
+            if (! $isHlg) {
+                $x265Params->push('hdr10=1');
+            }
+
+            $x265Params->push('colorprim=bt2020', "transfer={$transfer}", 'colormatrix=bt2020nc');
+            $colorOptions = [
+                '-color_primaries:{track}', 'bt2020',
+                '-color_trc:{track}', $transfer,
+                '-colorspace:{track}', 'bt2020nc',
+            ];
+        }
+
+        if ($profile->limitMaxBitrate) {
+            $x265Params->push(
+                "vbv-maxrate={$rung['maxBitrate']}",
+                'vbv-bufsize='.($rung['maxBitrate'] * 2),
+            );
+        }
+
+        $changesCollection = collect($changes);
+
+        return new PlannedTrack(
+            type: 'v',
+            source: $video->index,
+            options: [
+                ...($filterComplex === null ? ['-filter:{track}', $videoFilter] : []),
+                '-c:{track}', 'libx265',
+                '-preset:{track}', $profile->videoPreset,
+                '-crf:{track}', (string) $profile->videoCrf,
+                ...($x265Params->isNotEmpty() ? ['-x265-params:{track}', $x265Params->join(':')] : []),
+                ...$colorOptions,
+                ...($profile->container === ContainerFormat::Mp4 ? ['-tag:{track}', 'hvc1'] : []), // Apple devices refuse the default hev1 tag in MP4
+            ],
+            step: "Encode video #{$video->index} to H.265 {$width}×{$height} ({$qualitySummary})"
+                .($changesCollection->isEmpty() ? '' : ': '.$changesCollection->join(', ', ' and ')).'.',
             mapSource: $filterComplex !== null ? '[vout]' : null,
             filterComplex: $filterComplex,
         );
@@ -195,7 +309,17 @@ final class PlanVideoTrack
     {
         $failed = $report->failedVideoChecks();
 
-        if ($video->codec !== 'h264' || $failed->isEmpty()) {
+        if ($failed->isEmpty()) {
+            return null;
+        }
+
+        if ($video->codec === 'hevc' && $failed->all() === [CheckPlaybackCompatibility::HEVC_CODEC_TAG_CHECK]) {
+            $tag = $video->dynamicRange === DynamicRange::DolbyVision && $profile->hdrMode === HdrMode::Keep ? 'dvh1' : 'hvc1';
+
+            return $this->copyTrack($video, $profile, "rewrite MP4 codec tag to {$tag}");
+        }
+
+        if ($video->codec !== 'h264') {
             return null;
         }
 

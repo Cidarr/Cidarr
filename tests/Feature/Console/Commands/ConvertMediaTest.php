@@ -122,7 +122,7 @@ test('does nothing for a file that plays everywhere', function () {
     fakeConversion(probeFixture('library/h264-aac-mp4'));
 
     $this->artisan('cidarr:convert', ['path' => $this->path])
-        ->expectsOutputToContain('Plays everywhere, nothing to do.')
+        ->expectsOutputToContain('Matches the Universal profile, nothing to do.')
         ->assertSuccessful();
 
     Storage::assertMissing('movie.mp4');

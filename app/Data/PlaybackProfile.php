@@ -5,8 +5,10 @@ namespace App\Data;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
+use App\Enums\VideoCodec;
 
 final readonly class PlaybackProfile
 {
@@ -59,6 +61,9 @@ final readonly class PlaybackProfile
         public bool $burnForcedImageSubtitles = false,
         public bool $dropAssSubtitles = true,
         public bool $fixLanguageTags = false,
+        public VideoCodec $videoCodec = VideoCodec::H264,
+        public HdrMode $hdrMode = HdrMode::Tonemap,
+        public bool $convertDvProfile5 = false,
     ) {}
 
     public static function universal(): self

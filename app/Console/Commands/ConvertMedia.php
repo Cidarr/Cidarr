@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Number;
 
 #[Signature('cidarr:convert {path : The media file to convert} {output? : Where to write the converted file (default: next to the source, as .mp4)} {--profile= : The profile name to convert with (defaults to the active default profile)} {--force : Overwrite the output when it already exists} {--replace : Replace the original with the converted file; the original is deleted} {--recycle-bin : With --replace, keep the original in the recycle bin instead of deleting it}')]
-#[Description('Convert a media file so it plays everywhere, and verify the result. The source is only changed with --replace.')]
+#[Description('Convert a media file to match a playback profile, and verify the result. The source is only changed with --replace.')]
 class ConvertMedia extends Command
 {
     private const int PROGRESS_STEPS = 1000;
@@ -73,7 +73,7 @@ class ConvertMedia extends Command
         $this->line("  <options=bold>{$info->fileName}</> <fg=gray>· {$profile->name} profile</>");
 
         if ($checkPlaybackCompatibility->handle($info, $profile)->playsEverywhere()) {
-            $this->line('  <fg=green>Plays everywhere, nothing to do.</>');
+            $this->line("  <fg=green>Matches the {$profile->name} profile, nothing to do.</>");
             $this->newLine();
 
             return self::SUCCESS;

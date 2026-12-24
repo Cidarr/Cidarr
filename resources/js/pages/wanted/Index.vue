@@ -896,11 +896,11 @@ function formatEstimate(seconds: number | null): string {
                     v-else
                     :icon="faCircleCheck"
                     variant="success"
-                    title="Everything plays everywhere"
+                    title="Everything matches its profile"
                     :description="
                         pendingCount > 0
-                            ? `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already Direct Play (${pendingCount} more still being analysed).`
-                            : `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already Direct Play without conversion.`
+                            ? `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already match their playback profile (${pendingCount} more still being analysed).`
+                            : `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already match their playback profile — nothing needs conversion.`
                     "
                     data-test="wanted-empty-direct-play"
                 />

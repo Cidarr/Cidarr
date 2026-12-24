@@ -22,7 +22,7 @@ type WorkTypeConfig = {
 const WORK_TYPE_CONFIG: Record<WorkTypeKey, WorkTypeConfig> = {
     video: {
         label: 'Video re-encode',
-        title: 'Re-encodes video to H.264 (up to 1080p); slowest',
+        title: 'Re-encodes video to match the profile; slowest',
         badgeClass:
             'border-rose-400/30 bg-rose-500/8 text-rose-700 dark:border-rose-400/25 dark:bg-rose-400/10 dark:text-rose-300/85',
         icon: faVideo,
@@ -36,7 +36,7 @@ const WORK_TYPE_CONFIG: Record<WorkTypeKey, WorkTypeConfig> = {
     },
     remux: {
         label: 'Remux only',
-        title: 'Copies video and audio into MP4 without re-encoding (no quality loss)',
+        title: 'Copies video and audio into the target container without re-encoding (no quality loss)',
         badgeClass:
             'border-sky-500/30 bg-sky-500/8 text-sky-700 dark:border-sky-400/25 dark:bg-sky-400/10 dark:text-sky-300/85',
         icon: faBoxOpen,

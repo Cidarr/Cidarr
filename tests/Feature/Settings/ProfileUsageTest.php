@@ -128,12 +128,12 @@ test('cidarr:check and cidarr:plan accept --profile and fail clearly on an unkno
 
     $this->artisan('cidarr:check', ['path' => $path, '--profile' => 'Smooth 60'])
         ->expectsOutputToContain('Smooth 60 profile')
-        ->expectsOutputToContain('Plays everywhere, nothing to do.')
+        ->expectsOutputToContain('Matches the Smooth 60 profile, nothing to do.')
         ->assertSuccessful();
 
     $this->artisan('cidarr:plan', ['path' => $path, '--profile' => 'Smooth 60'])
         ->expectsOutputToContain('Smooth 60 profile')
-        ->expectsOutputToContain('Plays everywhere, nothing to do.')
+        ->expectsOutputToContain('Matches the Smooth 60 profile, nothing to do.')
         ->assertSuccessful();
 
     $this->artisan('cidarr:check', ['path' => $path, '--profile' => 'Missing'])

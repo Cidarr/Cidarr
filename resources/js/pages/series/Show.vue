@@ -497,7 +497,7 @@ function episodeConvertTooltip(episode: EpisodeRow): string {
     }
 
     if (episode.status === 'direct_play') {
-        return 'Already Direct Play — no conversion needed';
+        return 'Already matches its profile — no conversion needed';
     }
 
     if (episode.status === 'missing') {
