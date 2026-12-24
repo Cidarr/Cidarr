@@ -357,7 +357,48 @@ final readonly class CheckPlaybackCompatibility
             ));
         }
 
+        if ($profile->limitMaxBitrate && $profile->enforceMaxBitrate) {
+            $maxBitrateKbps = $profile->maxBitrateFor($video->width, $video->height);
+
+            if ($maxBitrateKbps !== null) {
+                $videoBitRate = $this->effectiveVideoBitRate($info, $video);
+                $limitBps = (int) round($maxBitrateKbps * 1000 * 1.15);
+
+                if ($videoBitRate !== null && $videoBitRate > $limitBps) {
+                    $actualKbps = Number::format($videoBitRate / 1000, maxPrecision: 0);
+                    $checks->push(new CompatibilityCheck(
+                        ProblemArea::Video,
+                        'Video bitrate',
+                        false,
+                        "The video bitrate ({$actualKbps} kb/s) is above the {$maxBitrateKbps} kb/s limit.",
+                    ));
+                } else {
+                    $checks->push(new CompatibilityCheck(
+                        ProblemArea::Video,
+                        'Video bitrate',
+                        true,
+                        $videoBitRate !== null ? Number::format($videoBitRate / 1000, maxPrecision: 0).' kb/s' : 'Within limit',
+                    ));
+                }
+            }
+        }
+
         return $checks;
+    }
+
+    private function effectiveVideoBitRate(MediaInfo $info, VideoStream $video): ?int
+    {
+        if ($video->bitRate !== null) {
+            return $video->bitRate;
+        }
+
+        if ($info->bitRate === null) {
+            return null;
+        }
+
+        $audioBitRate = (int) $info->audioStreams->sum(fn (AudioStream $stream): int => $stream->bitRate ?? 0);
+
+        return max(0, $info->bitRate - $audioBitRate);
     }
 
     /**

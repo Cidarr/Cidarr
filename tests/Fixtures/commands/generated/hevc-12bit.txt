@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1280×720 (high quality, up to 3 Mb/s).
+# Encode video #0 to H.264 1280×720 (CRF 22).
 -hide_banner
 -nostdin
 -i
@@ -17,10 +17,6 @@ high
 3.1
 -crf:v:0
 22
--maxrate:v:0
-3000k
--bufsize:v:0
-6000k
 -map_metadata
 0
 -map_chapters

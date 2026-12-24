@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1920×816 (high quality, up to 6 Mb/s).
+# Encode video #0 to H.264 1920×816 (CRF 22).
 # Make a default AAC stereo track in English from audio #1 (E-AC-3 5.1).
 # Copy audio #1 (E-AC-3 5.1) as it is.
 # Copy audio #2 (AC-3 Stereo) as it is.
@@ -36,10 +36,6 @@ high
 4
 -crf:v:0
 22
--maxrate:v:0
-6000k
--bufsize:v:0
-12000k
 -c:a:0
 aac
 -ac:a:0

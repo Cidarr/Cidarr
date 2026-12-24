@@ -821,3 +821,32 @@ test('flags non-Apple MP4 HEVC tags and optionally flags Dolby Vision Profile 5 
         ->toBe(['The video is Dolby Vision Profile 5 (no HDR10 fallback); it will be tonemapped to SDR.'])
         ->and($compat->handle($dv8, $mp4DvProfile)->playsEverywhere())->toBeTrue();
 });
+
+test('enforces max bitrate on bloated H.264 files (including MKV format bitrate) when enforceMaxBitrate is enabled', function () {
+    $yify = PlaybackProfile::yify();
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $bloatedMp4 = mediaInfoWithStreams([
+        compliantVideo(['bit_rate' => '15000000']),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ]);
+
+    $compactMp4 = mediaInfoWithStreams([
+        compliantVideo(['bit_rate' => '2300000']),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+    ]);
+
+    $bloatedMkv = new ParseFfprobeOutput()->handle([
+        'format' => ['filename' => 'remux.mkv', 'format_name' => 'matroska,webm', 'bit_rate' => '12000000'],
+        'streams' => [
+            ['index' => 0, ...compliantVideo()],
+            ['index' => 1, ...audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]), 'bit_rate' => '128000'],
+        ],
+    ]);
+
+    expect($compat->handle($bloatedMp4, $yify)->reasonsFor(ProblemArea::Video)->all())
+        ->toBe(['The video bitrate (15,000 kb/s) is above the 2250 kb/s limit.'])
+        ->and($compat->handle($compactMp4, $yify)->playsEverywhere())->toBeTrue()
+        ->and($compat->handle($bloatedMkv, $yify)->reasonsFor(ProblemArea::Video)->all())
+        ->toBe(['The video bitrate (11,872 kb/s) is above the 2250 kb/s limit.']);
+});

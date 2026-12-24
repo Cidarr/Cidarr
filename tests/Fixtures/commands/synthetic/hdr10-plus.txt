@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1920×1080 (high quality, up to 6 Mb/s): resize to 1920×1080 and tonemap HDR10+ to SDR.
+# Encode video #0 to H.264 1920×1080 (CRF 22): resize to 1920×1080 and tonemap HDR10+ to SDR.
 # Make a default AAC stereo track in English from audio #1 (E-AC-3 5.1).
 # Copy audio #1 (E-AC-3 5.1) as it is.
 -hide_banner
@@ -23,10 +23,6 @@ high
 4
 -crf:v:0
 22
--maxrate:v:0
-6000k
--bufsize:v:0
-12000k
 -c:a:0
 aac
 -ac:a:0

@@ -30,7 +30,7 @@ function validProfilePayload(array $overrides = []): array
     ];
 }
 
-test('lists the seeded built-in Universal profile as default', function () {
+test('lists the seeded built-in profiles with Universal as default', function () {
     $user = User::factory()->create();
 
     $this->actingAs($user)
@@ -38,7 +38,7 @@ test('lists the seeded built-in Universal profile as default', function () {
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('settings/Profiles')
-            ->has('profiles', 1)
+            ->has('profiles', 4)
             ->where('profiles.0.name', 'Universal')
             ->where('profiles.0.builtinKey', 'universal')
             ->where('profiles.0.isDefault', true)
@@ -137,7 +137,7 @@ test('keeps rules_hash stable on rename and updates it when rules change', funct
             'max_frame_rate' => 30,
             'video_preset' => 'medium',
             'video_crf' => 22,
-            'limit_max_bitrate' => true,
+            'limit_max_bitrate' => false,
             'max_bitrate_uhd' => 12000,
             'max_bitrate_fhd' => 6000,
             'max_bitrate_hd' => 3000,
@@ -208,7 +208,7 @@ test('resets a modified built-in profile back to its defaults', function () {
         'video_crf' => 18,
         'max_long_side' => 3840,
         'max_short_side' => 2160,
-        'limit_max_bitrate' => false,
+        'limit_max_bitrate' => true,
     ]);
 
     expect($universal->fresh()->isCustomized())->toBeTrue();
@@ -225,7 +225,7 @@ test('resets a modified built-in profile back to its defaults', function () {
         ->and($universal->video_crf)->toBe(22)
         ->and($universal->max_long_side)->toBe(1920)
         ->and($universal->max_short_side)->toBe(1080)
-        ->and($universal->limit_max_bitrate)->toBeTrue()
+        ->and($universal->limit_max_bitrate)->toBeFalse()
         ->and($universal->isCustomized())->toBeFalse();
 });
 
@@ -422,4 +422,41 @@ test('persists video codec and HDR options, requires HEVC for Keep HDR, and rese
         ->and($universal->hdr_mode)->toBe(HdrMode::Tonemap)
         ->and($universal->convert_dv_profile_5)->toBeFalse()
         ->and($universal->rules_hash)->toBe($originalHash);
+});
+
+test('seeds Universal, Modern TV, Space Saver and YIFY built-in profiles and persists stereo_bitrate and enforce_max_bitrate', function () {
+    $user = User::factory()->create();
+
+    $builtIns = Profile::query()
+        ->whereNotNull('builtin_key')
+        ->pluck('builtin_key')
+        ->sort()
+        ->values()
+        ->all();
+
+    expect($builtIns)->toBe(['modern_tv', 'space_saver', 'universal', 'yify']);
+
+    $yify = Profile::query()->where('builtin_key', Profile::BUILTIN_YIFY)->firstOrFail();
+
+    expect($yify->enforce_max_bitrate)->toBeTrue()
+        ->and($yify->stereo_bitrate)->toBe(96)
+        ->and($yify->subtitle_mode)->toBe(SubtitleMode::Remove)
+        ->and($yify->isCustomized())->toBeFalse();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'Custom Compact',
+            'limit_max_bitrate' => true,
+            'enforce_max_bitrate' => true,
+            'stereo_bitrate' => 128,
+        ]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $created = Profile::query()->where('name', 'Custom Compact')->firstOrFail();
+
+    expect($created->enforce_max_bitrate)->toBeTrue()
+        ->and($created->stereo_bitrate)->toBe(128)
+        ->and($created->toPlaybackProfile()->enforceMaxBitrate)->toBeTrue()
+        ->and($created->toPlaybackProfile()->stereoBitrate)->toBe(128);
 });

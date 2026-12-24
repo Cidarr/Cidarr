@@ -28,6 +28,17 @@ final readonly class PlaybackProfile
     ];
 
     /**
+     * @var array<int, int>
+     */
+    public const array STEREO_BITRATE_OPTIONS = [
+        96,
+        128,
+        160,
+        192,
+        256,
+    ];
+
+    /**
      * @param  array<int, string>  $videoProfiles
      * @param  array<int, string>  $keptAudioCodecs
      * @param  array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>  $bitrateLadder
@@ -47,7 +58,7 @@ final readonly class PlaybackProfile
         public array $bitrateLadder,
         public int $stereoBitrate,
         public int $surroundBitrate,
-        public bool $limitMaxBitrate = true,
+        public bool $limitMaxBitrate = false,
         public ContainerFormat $container = ContainerFormat::Mp4,
         public AudioMode $audioMode = AudioMode::Universal,
         public bool $keepMainAudioOnly = false,
@@ -64,6 +75,7 @@ final readonly class PlaybackProfile
         public VideoCodec $videoCodec = VideoCodec::H264,
         public HdrMode $hdrMode = HdrMode::Tonemap,
         public bool $convertDvProfile5 = false,
+        public bool $enforceMaxBitrate = false,
     ) {}
 
     public static function universal(): self
@@ -81,7 +93,85 @@ final readonly class PlaybackProfile
             bitrateLadder: self::defaultBitrateLadder(),
             stereoBitrate: 160,
             surroundBitrate: 640,
+            limitMaxBitrate: false,
+        );
+    }
+
+    public static function modernTv(): self
+    {
+        return new self(
+            name: 'Modern TV',
+            maxLongSide: 3840,
+            maxShortSide: 2160,
+            maxFrameRate: 60.0,
+            maxLevel: 52,
+            videoProfiles: ['High', 'Main', 'Baseline', 'Constrained Baseline'],
+            keptAudioCodecs: ['aac', 'ac3', 'eac3'],
+            videoPreset: 'medium',
+            videoCrf: 22,
+            bitrateLadder: self::defaultBitrateLadder(),
+            stereoBitrate: 160,
+            surroundBitrate: 640,
+            limitMaxBitrate: false,
+            container: ContainerFormat::Mkv,
+            audioMode: AudioMode::Copy,
+            videoCodec: VideoCodec::H264OrHevc,
+            hdrMode: HdrMode::Keep,
+        );
+    }
+
+    public static function spaceSaver(): self
+    {
+        return new self(
+            name: 'Space Saver',
+            maxLongSide: 1920,
+            maxShortSide: 1080,
+            maxFrameRate: 30.0,
+            maxLevel: 41,
+            videoProfiles: ['High', 'Main', 'Baseline', 'Constrained Baseline'],
+            keptAudioCodecs: ['aac', 'ac3', 'eac3'],
+            videoPreset: 'slow',
+            videoCrf: 24,
+            bitrateLadder: self::defaultBitrateLadder(),
+            stereoBitrate: 128,
+            surroundBitrate: 640,
+            limitMaxBitrate: false,
+            container: ContainerFormat::Mp4,
+            audioMode: AudioMode::StereoOnly,
+            keepMainAudioOnly: true,
+            videoCodec: VideoCodec::Hevc,
+            hdrMode: HdrMode::Tonemap,
+        );
+    }
+
+    public static function yify(): self
+    {
+        return new self(
+            name: 'YIFY',
+            maxLongSide: 1920,
+            maxShortSide: 1080,
+            maxFrameRate: 30.0,
+            maxLevel: 41,
+            videoProfiles: ['High', 'Main', 'Baseline', 'Constrained Baseline'],
+            keptAudioCodecs: ['aac', 'ac3', 'eac3'],
+            videoPreset: 'slower',
+            videoCrf: 26,
+            bitrateLadder: [
+                ['aboveWidth' => 1920, 'aboveHeight' => 1080, 'maxBitrate' => 4500, 'level' => 51],
+                ['aboveWidth' => 1280, 'aboveHeight' => 720, 'maxBitrate' => 2250, 'level' => 40],
+                ['aboveWidth' => 720, 'aboveHeight' => 576, 'maxBitrate' => 1150, 'level' => 31],
+                ['aboveWidth' => 0, 'aboveHeight' => 0, 'maxBitrate' => 750, 'level' => 30],
+            ],
+            stereoBitrate: 96,
+            surroundBitrate: 640,
             limitMaxBitrate: true,
+            container: ContainerFormat::Mp4,
+            audioMode: AudioMode::StereoOnly,
+            keepMainAudioOnly: true,
+            subtitleMode: SubtitleMode::Remove,
+            videoCodec: VideoCodec::H264,
+            hdrMode: HdrMode::Tonemap,
+            enforceMaxBitrate: true,
         );
     }
 
@@ -96,6 +186,17 @@ final readonly class PlaybackProfile
             ['aboveWidth' => 720, 'aboveHeight' => 576, 'maxBitrate' => 3000, 'level' => 31],
             ['aboveWidth' => 0, 'aboveHeight' => 0, 'maxBitrate' => 1500, 'level' => 30],
         ];
+    }
+
+    public function maxBitrateFor(int $width, int $height): ?int
+    {
+        $rungs = collect($this->bitrateLadder);
+
+        $rung = $rungs->first(fn (array $entry): bool => max($width, $height) > max($entry['aboveWidth'], $entry['aboveHeight'])
+            || min($width, $height) > min($entry['aboveWidth'], $entry['aboveHeight']))
+            ?? $rungs->last();
+
+        return $rung !== null ? (int) $rung['maxBitrate'] : null;
     }
 
     public static function recommendedMaxLevel(?int $maxLongSide, ?int $maxShortSide, ?float $maxFrameRate): int

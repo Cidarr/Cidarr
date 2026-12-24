@@ -106,7 +106,25 @@ test('makes an AAC stereo track next to a surround main track and converts unsup
 });
 
 test('caps peaks by the output size, whatever the source bitrate', function (array $video, string $maxrate, string $level) {
-    $command = buildCommand(mediaInfoWithStreams([compliantVideo(['codec_name' => 'hevc', ...$video])]));
+    $universal = PlaybackProfile::universal();
+    $capped = new PlaybackProfile(
+        name: 'Capped Universal',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        limitMaxBitrate: true,
+    );
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(mediaInfoWithStreams([compliantVideo(['codec_name' => 'hevc', ...$video])]), $capped, 'in.mkv', 'out.mp4');
 
     expect(option($command, '-maxrate:v:0'))->toBe($maxrate)
         ->and(option($command, '-level:v:0'))->toBe($level);
@@ -265,6 +283,7 @@ test('keeps 4K and 60 fps and selects H.264 level 5.2 when encoding for a 4K 60 
         ],
         stereoBitrate: 160,
         surroundBitrate: 640,
+        limitMaxBitrate: true,
     );
 
     $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
@@ -625,6 +644,7 @@ test('copies HEVC into MP4 with hvc1 or dvh1 tag and copies into MKV untouched',
         bitrateLadder: $universal->bitrateLadder,
         stereoBitrate: $universal->stereoBitrate,
         surroundBitrate: $universal->surroundBitrate,
+        limitMaxBitrate: true,
         container: ContainerFormat::Mp4,
         videoCodec: VideoCodec::H264OrHevc,
         hdrMode: HdrMode::Keep,
@@ -709,6 +729,7 @@ test('encodes to libx265 in 10-bit HDR or 8-bit SDR when HEVC profile must re-en
         bitrateLadder: $universal->bitrateLadder,
         stereoBitrate: $universal->stereoBitrate,
         surroundBitrate: $universal->surroundBitrate,
+        limitMaxBitrate: true,
         container: ContainerFormat::Mp4,
         videoCodec: VideoCodec::Hevc,
         hdrMode: HdrMode::Keep,

@@ -80,7 +80,9 @@ type ProfileItem = {
     videoPreset: string;
     videoCrf: number;
     limitMaxBitrate: boolean;
+    enforceMaxBitrate: boolean;
     bitrateLimits: BitrateLimits;
+    stereoBitrate: number;
     audioMode: AudioModeValue;
     keepMainAudioOnly: boolean;
     dropCommentary: boolean;
@@ -104,6 +106,7 @@ type FrameRateChoice = '30' | '60' | 'unlimited';
 const props = defineProps<{
     profiles: ProfileItem[];
     presets: string[];
+    stereoBitrateOptions: number[];
     availableTags: string[];
     languageOptions: LanguageOption[];
     defaultBitrateLimits: BitrateLimits;
@@ -229,6 +232,7 @@ const videoErrorFields = [
     'video_crf',
     'video_preset',
     'limit_max_bitrate',
+    'enforce_max_bitrate',
     'max_bitrate_uhd',
     'max_bitrate_fhd',
     'max_bitrate_hd',
@@ -236,6 +240,7 @@ const videoErrorFields = [
 ];
 const audioErrorFields = [
     'audio_mode',
+    'stereo_bitrate',
     'keep_main_audio_only',
     'drop_commentary',
     'drop_accessibility',
@@ -249,7 +254,17 @@ const subtitleErrorFields = [
     'burn_forced_image_subtitles',
     'drop_ass_subtitles',
 ];
-const advancedErrorFields = ['fix_language_tags', 'convert_dv_profile_5'];
+const advancedErrorFields = [
+    'fix_language_tags',
+    'convert_dv_profile_5',
+    'limit_max_bitrate',
+    'enforce_max_bitrate',
+    'max_bitrate_uhd',
+    'max_bitrate_fhd',
+    'max_bitrate_hd',
+    'max_bitrate_sd',
+    'stereo_bitrate',
+];
 
 const { showAdvancedSettings, toggleAdvancedSettings } = useAdvancedSettings();
 const isModalOpen = ref(false);
@@ -277,11 +292,13 @@ const form = useForm({
     max_frame_rate: 30 as number | null,
     video_preset: 'medium',
     video_crf: 22,
-    limit_max_bitrate: true,
+    limit_max_bitrate: false,
+    enforce_max_bitrate: false,
     max_bitrate_uhd: props.defaultBitrateLimits.uhd,
     max_bitrate_fhd: props.defaultBitrateLimits.fhd,
     max_bitrate_hd: props.defaultBitrateLimits.hd,
     max_bitrate_sd: props.defaultBitrateLimits.sd,
+    stereo_bitrate: 160,
     audio_mode: 'universal' as AudioModeValue,
     keep_main_audio_only: false,
     drop_commentary: false,
@@ -725,10 +742,12 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.video_preset = profile.videoPreset;
     form.video_crf = profile.videoCrf;
     form.limit_max_bitrate = profile.limitMaxBitrate;
+    form.enforce_max_bitrate = profile.enforceMaxBitrate;
     form.max_bitrate_uhd = profile.bitrateLimits.uhd;
     form.max_bitrate_fhd = profile.bitrateLimits.fhd;
     form.max_bitrate_hd = profile.bitrateLimits.hd;
     form.max_bitrate_sd = profile.bitrateLimits.sd;
+    form.stereo_bitrate = profile.stereoBitrate;
     form.audio_mode = profile.audioMode;
     form.keep_main_audio_only = profile.keepMainAudioOnly;
     form.drop_commentary = profile.dropCommentary;
@@ -761,11 +780,13 @@ function openAdd(): void {
     form.max_frame_rate = 30;
     form.video_preset = 'medium';
     form.video_crf = 22;
-    form.limit_max_bitrate = true;
+    form.limit_max_bitrate = false;
+    form.enforce_max_bitrate = false;
     form.max_bitrate_uhd = props.defaultBitrateLimits.uhd;
     form.max_bitrate_fhd = props.defaultBitrateLimits.fhd;
     form.max_bitrate_hd = props.defaultBitrateLimits.hd;
     form.max_bitrate_sd = props.defaultBitrateLimits.sd;
+    form.stereo_bitrate = 160;
     form.audio_mode = 'universal';
     form.keep_main_audio_only = false;
     form.drop_commentary = false;
@@ -930,6 +951,24 @@ function videoCodecSummary(profile: ProfileItem): string {
     return 'H.264';
 }
 
+const builtInDescriptions: Record<string, string> = {
+    universal:
+        'Plays on almost every device, browser, phone and older TV — H.264 MP4 up to 1080p SDR with a default AAC stereo track.',
+    modern_tv:
+        'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV.',
+    space_saver:
+        'Shrinks library size with H.265 (converting H.264 too), slow CRF 24 and a single stereo track per language.',
+    yify: 'Classic compact YIFY / YTS style — H.264 MP4 capped to 2.25 Mb/s (1080p) / 1.15 Mb/s (720p), 96 kb/s stereo audio and no subtitles. Shrinks bloated files too.',
+};
+
+function builtInDescription(profile: ProfileItem): string | null {
+    if (!profile.builtinKey) {
+        return null;
+    }
+
+    return builtInDescriptions[profile.builtinKey] ?? null;
+}
+
 function audioBadgeLabel(profile: ProfileItem): string | null {
     if (profile.audioMode === 'stereo_only') {
         return 'Stereo only';
@@ -997,21 +1036,49 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 </div>
                             </button>
 
-                            <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                class="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-                                :aria-label="`Clone ${profile.name}`"
-                                title="Clone Profile"
-                                :data-test="`clone-profile-${profile.id}`"
-                                @click="openClone(profile)"
-                            >
-                                <FontAwesomeIcon
-                                    :icon="faClone"
-                                    class="size-3.5"
-                                />
-                            </Button>
+                            <div class="flex shrink-0 items-center gap-0.5">
+                                <div
+                                    v-if="builtInDescription(profile)"
+                                    class="group/info relative"
+                                >
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="size-7 text-muted-foreground hover:text-foreground"
+                                        :aria-label="`About ${profile.name}`"
+                                        :data-test="`profile-info-${profile.id}`"
+                                        @click.stop
+                                    >
+                                        <FontAwesomeIcon
+                                            :icon="faCircleInfo"
+                                            class="size-3.5"
+                                        />
+                                    </Button>
+                                    <div
+                                        role="tooltip"
+                                        class="pointer-events-none absolute top-full right-0 z-50 mt-1 w-64 rounded-md border border-border bg-popover px-2.5 py-2 text-xs leading-snug text-popover-foreground opacity-0 shadow-md transition-opacity group-focus-within/info:opacity-100 group-hover/info:opacity-100"
+                                    >
+                                        {{ builtInDescription(profile) }}
+                                    </div>
+                                </div>
+
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    class="size-7 text-muted-foreground hover:text-foreground"
+                                    :aria-label="`Clone ${profile.name}`"
+                                    title="Clone Profile"
+                                    :data-test="`clone-profile-${profile.id}`"
+                                    @click="openClone(profile)"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faClone"
+                                        class="size-3.5"
+                                    />
+                                </Button>
+                            </div>
                         </div>
 
                         <button
@@ -1175,10 +1242,10 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 Clean language tags
                             </Badge>
                             <Badge
-                                v-if="!profile.limitMaxBitrate"
+                                v-if="profile.limitMaxBitrate"
                                 variant="outline"
                             >
-                                No bitrate cap
+                                Bitrate cap
                             </Badge>
                             <Badge
                                 v-for="tag in profile.arrTags"
@@ -1840,6 +1907,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             </FormGroup>
 
                             <FormGroup
+                                v-if="showAdvancedSettings"
                                 label="Limit Maximum Bitrate"
                                 for="profile_limit_max_bitrate"
                                 help-text="Caps peak video bitrate per resolution so weak clients and remote streams do not buffer. Turn off to let CRF decide freely."
@@ -1855,14 +1923,18 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             </FormGroup>
 
                             <FormGroup
-                                v-if="form.limit_max_bitrate"
+                                v-if="
+                                    showAdvancedSettings &&
+                                    form.limit_max_bitrate
+                                "
                                 label="Max Bitrate (kb/s)"
                                 help-text="Peak bitrate limit for each resolution tier when re-encoding."
                                 :error="
                                     form.errors.max_bitrate_uhd ||
                                     form.errors.max_bitrate_fhd ||
                                     form.errors.max_bitrate_hd ||
-                                    form.errors.max_bitrate_sd
+                                    form.errors.max_bitrate_sd ||
+                                    form.errors.enforce_max_bitrate
                                 "
                             >
                                 <div class="grid grid-cols-2 gap-3">
@@ -1938,6 +2010,39 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             data-test="profile-bitrate-sd-input"
                                         />
                                     </div>
+                                </div>
+
+                                <div
+                                    class="mt-3 ml-2 border-l-2 border-border/70 py-1 pl-3.5"
+                                >
+                                    <label
+                                        for="profile_enforce_max_bitrate"
+                                        class="flex cursor-pointer items-start gap-2.5"
+                                    >
+                                        <Checkbox
+                                            id="profile_enforce_max_bitrate"
+                                            v-model="form.enforce_max_bitrate"
+                                            class="mt-0.5"
+                                            data-test="profile-enforce-bitrate-checkbox"
+                                        />
+                                        <span class="flex flex-col">
+                                            <span
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                Re-encode videos above max
+                                                bitrate
+                                            </span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Flags already-compatible files
+                                                whose bitrate exceeds these
+                                                limits so Cidarr shrinks them
+                                                instead of copying them
+                                                untouched.
+                                            </span>
+                                        </span>
+                                    </label>
                                 </div>
                             </FormGroup>
                         </template>
@@ -2037,6 +2142,45 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         for 100% passthrough.
                                     </AlertDescription>
                                 </Alert>
+                            </FormGroup>
+
+                            <FormGroup
+                                v-if="
+                                    showAdvancedSettings &&
+                                    form.audio_mode !== 'copy'
+                                "
+                                label="Stereo Bitrate"
+                                for="profile_stereo_bitrate"
+                                help-text="Bitrate used when encoding AAC stereo tracks. 160 kb/s is transparent; 96–128 kb/s saves space (YIFY style)."
+                                :error="form.errors.stereo_bitrate"
+                            >
+                                <Select
+                                    :model-value="String(form.stereo_bitrate)"
+                                    @update:model-value="
+                                        (value) => {
+                                            form.stereo_bitrate = Number(value);
+                                        }
+                                    "
+                                >
+                                    <SelectTrigger
+                                        id="profile_stereo_bitrate"
+                                        class="w-full"
+                                        data-test="profile-stereo-bitrate-select"
+                                    >
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem
+                                            v-for="rate in stereoBitrateOptions"
+                                            :key="rate"
+                                            :value="String(rate)"
+                                        >
+                                            {{ rate }} kb/s{{
+                                                rate === 160 ? ' (default)' : ''
+                                            }}
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
                             </FormGroup>
 
                             <FormGroup label="Extra Tracks">

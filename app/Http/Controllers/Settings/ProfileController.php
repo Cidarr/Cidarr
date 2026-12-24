@@ -54,7 +54,9 @@ class ProfileController extends Controller
                 'videoPreset' => $profile->video_preset,
                 'videoCrf' => $profile->video_crf,
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
+                'enforceMaxBitrate' => $profile->enforce_max_bitrate,
                 'bitrateLimits' => $profile->bitrateLimits(),
+                'stereoBitrate' => $profile->stereo_bitrate,
                 'audioMode' => $profile->audio_mode->value,
                 'keepMainAudioOnly' => $profile->keep_main_audio_only,
                 'dropCommentary' => $profile->drop_commentary,
@@ -72,6 +74,7 @@ class ProfileController extends Controller
                 'seriesCount' => (int) ($profile->getAttribute('series_count') ?? 0),
             ])->values()->all(),
             'presets' => PlaybackProfile::VIDEO_PRESETS,
+            'stereoBitrateOptions' => PlaybackProfile::STEREO_BITRATE_OPTIONS,
             'availableTags' => $this->availableArrTags($profiles),
             'languageOptions' => LanguageCode::options(),
             'defaultBitrateLimits' => [
@@ -244,8 +247,14 @@ class ProfileController extends Controller
             'video_preset' => $request->string('video_preset')->toString(),
             'video_crf' => $request->integer('video_crf'),
             'limit_max_bitrate' => $limitMaxBitrate,
+            'enforce_max_bitrate' => $limitMaxBitrate
+                && ($request->has('enforce_max_bitrate')
+                    ? $request->boolean('enforce_max_bitrate')
+                    : ($existing !== null ? $existing->enforce_max_bitrate : $defaults->enforceMaxBitrate)),
             'bitrate_ladder' => $bitrateLadder,
-            'stereo_bitrate' => $existing !== null ? $existing->stereo_bitrate : $defaults->stereoBitrate,
+            'stereo_bitrate' => $request->has('stereo_bitrate')
+                ? $request->integer('stereo_bitrate')
+                : ($existing !== null ? $existing->stereo_bitrate : $defaults->stereoBitrate),
             'surround_bitrate' => $existing !== null ? $existing->surround_bitrate : $defaults->surroundBitrate,
             'audio_mode' => $audioMode,
             'keep_main_audio_only' => $request->has('keep_main_audio_only')

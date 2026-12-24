@@ -312,7 +312,7 @@ test('queues re-analysis for affected files when profile rules change, but not o
         'max_frame_rate' => 30,
         'video_preset' => 'medium',
         'video_crf' => 22,
-        'limit_max_bitrate' => true,
+        'limit_max_bitrate' => false,
         'max_bitrate_uhd' => 12000,
         'max_bitrate_fhd' => 6000,
         'max_bitrate_hd' => 3000,

@@ -35,6 +35,7 @@ use Illuminate\Support\Str;
  * @property string $video_preset
  * @property int $video_crf
  * @property bool $limit_max_bitrate
+ * @property bool $enforce_max_bitrate
  * @property array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}> $bitrate_ladder
  * @property int $stereo_bitrate
  * @property int $surround_bitrate
@@ -69,6 +70,7 @@ use Illuminate\Support\Str;
     'video_preset',
     'video_crf',
     'limit_max_bitrate',
+    'enforce_max_bitrate',
     'bitrate_ladder',
     'stereo_bitrate',
     'surround_bitrate',
@@ -93,6 +95,12 @@ class Profile extends Model
     use HasFactory;
 
     public const string BUILTIN_UNIVERSAL = 'universal';
+
+    public const string BUILTIN_MODERN_TV = 'modern_tv';
+
+    public const string BUILTIN_SPACE_SAVER = 'space_saver';
+
+    public const string BUILTIN_YIFY = 'yify';
 
     protected static function booted(): void
     {
@@ -163,6 +171,7 @@ class Profile extends Model
      *     video_preset: string,
      *     video_crf: int,
      *     limit_max_bitrate: bool,
+     *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
      *     stereo_bitrate: int,
      *     surround_bitrate: int,
@@ -182,38 +191,77 @@ class Profile extends Model
      */
     public static function builtinDefinitions(): array
     {
-        $universal = PlaybackProfile::universal();
-
         return [
-            self::BUILTIN_UNIVERSAL => [
-                'name' => $universal->name,
-                'builtin_key' => self::BUILTIN_UNIVERSAL,
-                'container' => $universal->container,
-                'video_codec' => $universal->videoCodec,
-                'hdr_mode' => $universal->hdrMode,
-                'convert_dv_profile_5' => $universal->convertDvProfile5,
-                'max_long_side' => $universal->maxLongSide,
-                'max_short_side' => $universal->maxShortSide,
-                'max_frame_rate' => $universal->maxFrameRate,
-                'video_preset' => $universal->videoPreset,
-                'video_crf' => $universal->videoCrf,
-                'limit_max_bitrate' => $universal->limitMaxBitrate,
-                'bitrate_ladder' => $universal->bitrateLadder,
-                'stereo_bitrate' => $universal->stereoBitrate,
-                'surround_bitrate' => $universal->surroundBitrate,
-                'audio_mode' => $universal->audioMode,
-                'keep_main_audio_only' => $universal->keepMainAudioOnly,
-                'drop_commentary' => $universal->dropCommentary,
-                'drop_accessibility' => $universal->dropAccessibility,
-                'audio_language_mode' => $universal->audioLanguageMode,
-                'audio_languages' => $universal->audioLanguages,
-                'subtitle_mode' => $universal->subtitleMode,
-                'subtitle_language_mode' => $universal->subtitleLanguageMode,
-                'subtitle_languages' => $universal->subtitleLanguages,
-                'burn_forced_image_subtitles' => $universal->burnForcedImageSubtitles,
-                'drop_ass_subtitles' => $universal->dropAssSubtitles,
-                'fix_language_tags' => $universal->fixLanguageTags,
-            ],
+            self::BUILTIN_UNIVERSAL => self::definitionFromPlaybackProfile(self::BUILTIN_UNIVERSAL, PlaybackProfile::universal()),
+            self::BUILTIN_MODERN_TV => self::definitionFromPlaybackProfile(self::BUILTIN_MODERN_TV, PlaybackProfile::modernTv()),
+            self::BUILTIN_SPACE_SAVER => self::definitionFromPlaybackProfile(self::BUILTIN_SPACE_SAVER, PlaybackProfile::spaceSaver()),
+            self::BUILTIN_YIFY => self::definitionFromPlaybackProfile(self::BUILTIN_YIFY, PlaybackProfile::yify()),
+        ];
+    }
+
+    /**
+     * @return array{
+     *     name: string,
+     *     builtin_key: string,
+     *     container: ContainerFormat,
+     *     video_codec: VideoCodec,
+     *     hdr_mode: HdrMode,
+     *     convert_dv_profile_5: bool,
+     *     max_long_side: int|null,
+     *     max_short_side: int|null,
+     *     max_frame_rate: float|null,
+     *     video_preset: string,
+     *     video_crf: int,
+     *     limit_max_bitrate: bool,
+     *     enforce_max_bitrate: bool,
+     *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
+     *     stereo_bitrate: int,
+     *     surround_bitrate: int,
+     *     audio_mode: AudioMode,
+     *     keep_main_audio_only: bool,
+     *     drop_commentary: bool,
+     *     drop_accessibility: bool,
+     *     audio_language_mode: AudioLanguageMode,
+     *     audio_languages: array<int, string>,
+     *     subtitle_mode: SubtitleMode,
+     *     subtitle_language_mode: SubtitleLanguageMode,
+     *     subtitle_languages: array<int, string>,
+     *     burn_forced_image_subtitles: bool,
+     *     drop_ass_subtitles: bool,
+     *     fix_language_tags: bool
+     * }
+     */
+    private static function definitionFromPlaybackProfile(string $key, PlaybackProfile $profile): array
+    {
+        return [
+            'name' => $profile->name,
+            'builtin_key' => $key,
+            'container' => $profile->container,
+            'video_codec' => $profile->videoCodec,
+            'hdr_mode' => $profile->hdrMode,
+            'convert_dv_profile_5' => $profile->convertDvProfile5,
+            'max_long_side' => $profile->maxLongSide,
+            'max_short_side' => $profile->maxShortSide,
+            'max_frame_rate' => $profile->maxFrameRate,
+            'video_preset' => $profile->videoPreset,
+            'video_crf' => $profile->videoCrf,
+            'limit_max_bitrate' => $profile->limitMaxBitrate,
+            'enforce_max_bitrate' => $profile->enforceMaxBitrate,
+            'bitrate_ladder' => $profile->bitrateLadder,
+            'stereo_bitrate' => $profile->stereoBitrate,
+            'surround_bitrate' => $profile->surroundBitrate,
+            'audio_mode' => $profile->audioMode,
+            'keep_main_audio_only' => $profile->keepMainAudioOnly,
+            'drop_commentary' => $profile->dropCommentary,
+            'drop_accessibility' => $profile->dropAccessibility,
+            'audio_language_mode' => $profile->audioLanguageMode,
+            'audio_languages' => $profile->audioLanguages,
+            'subtitle_mode' => $profile->subtitleMode,
+            'subtitle_language_mode' => $profile->subtitleLanguageMode,
+            'subtitle_languages' => $profile->subtitleLanguages,
+            'burn_forced_image_subtitles' => $profile->burnForcedImageSubtitles,
+            'drop_ass_subtitles' => $profile->dropAssSubtitles,
+            'fix_language_tags' => $profile->fixLanguageTags,
         ];
     }
 
@@ -250,6 +298,7 @@ class Profile extends Model
      *     video_preset: string,
      *     video_crf: int,
      *     limit_max_bitrate: bool,
+     *     enforce_max_bitrate?: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
      *     stereo_bitrate: int,
      *     surround_bitrate: int,
@@ -314,6 +363,7 @@ class Profile extends Model
             'video_preset' => $rules['video_preset'],
             'video_crf' => (int) $rules['video_crf'],
             'limit_max_bitrate' => (bool) $rules['limit_max_bitrate'],
+            'enforce_max_bitrate' => (bool) $rules['limit_max_bitrate'] && (bool) ($rules['enforce_max_bitrate'] ?? false),
             'bitrate_ladder' => $rules['limit_max_bitrate'] ? $rules['bitrate_ladder'] : null,
             'stereo_bitrate' => (int) $rules['stereo_bitrate'],
             'surround_bitrate' => (int) $rules['surround_bitrate'],
@@ -435,6 +485,7 @@ class Profile extends Model
                 'video_preset' => $defaults['video_preset'],
                 'video_crf' => $defaults['video_crf'],
                 'limit_max_bitrate' => $defaults['limit_max_bitrate'],
+                'enforce_max_bitrate' => $defaults['enforce_max_bitrate'],
                 'bitrate_ladder' => $defaults['bitrate_ladder'],
                 'stereo_bitrate' => $defaults['stereo_bitrate'],
                 'surround_bitrate' => $defaults['surround_bitrate'],
@@ -473,6 +524,7 @@ class Profile extends Model
             'video_preset' => $defaults['video_preset'],
             'video_crf' => $defaults['video_crf'],
             'limit_max_bitrate' => $defaults['limit_max_bitrate'],
+            'enforce_max_bitrate' => $defaults['enforce_max_bitrate'],
             'bitrate_ladder' => $defaults['bitrate_ladder'],
             'stereo_bitrate' => $defaults['stereo_bitrate'],
             'surround_bitrate' => $defaults['surround_bitrate'],
@@ -559,6 +611,7 @@ class Profile extends Model
             videoCodec: $videoCodec,
             hdrMode: $hdrMode,
             convertDvProfile5: $hdrMode === HdrMode::Keep && (bool) $this->convert_dv_profile_5,
+            enforceMaxBitrate: $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
         );
     }
 
@@ -574,6 +627,7 @@ class Profile extends Model
      *     video_preset: string,
      *     video_crf: int,
      *     limit_max_bitrate: bool,
+     *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
      *     stereo_bitrate: int,
      *     surround_bitrate: int,
@@ -604,6 +658,7 @@ class Profile extends Model
             'video_preset' => $this->video_preset,
             'video_crf' => $this->video_crf,
             'limit_max_bitrate' => $this->limit_max_bitrate,
+            'enforce_max_bitrate' => $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
             'bitrate_ladder' => $this->bitrate_ladder,
             'stereo_bitrate' => $this->stereo_bitrate,
             'surround_bitrate' => $this->surround_bitrate,
@@ -654,6 +709,7 @@ class Profile extends Model
             'max_frame_rate' => 'float',
             'video_crf' => 'integer',
             'limit_max_bitrate' => 'boolean',
+            'enforce_max_bitrate' => 'boolean',
             'bitrate_ladder' => 'array',
             'stereo_bitrate' => 'integer',
             'surround_bitrate' => 'integer',

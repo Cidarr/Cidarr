@@ -32,6 +32,7 @@ class ProfileFactory extends Factory
             'video_preset' => $universal->videoPreset,
             'video_crf' => $universal->videoCrf,
             'limit_max_bitrate' => $universal->limitMaxBitrate,
+            'enforce_max_bitrate' => $universal->enforceMaxBitrate,
             'bitrate_ladder' => $universal->bitrateLadder,
             'stereo_bitrate' => $universal->stereoBitrate,
             'surround_bitrate' => $universal->surroundBitrate,

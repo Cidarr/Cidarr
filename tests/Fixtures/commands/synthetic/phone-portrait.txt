@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1080×1920 (high quality, up to 6 Mb/s).
+# Encode video #0 to H.264 1080×1920 (CRF 22).
 # Copy audio #1 (AAC Stereo) as the default AAC stereo track.
 # Copy audio #2 (AAC Stereo) as it is.
 # Keep subtitle #3 (MP4 Text) as MP4 text.
@@ -26,10 +26,6 @@ high
 4
 -crf:v:0
 22
--maxrate:v:0
-6000k
--bufsize:v:0
-12000k
 -c:a:0
 copy
 -disposition:a:0

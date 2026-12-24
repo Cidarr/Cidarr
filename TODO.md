@@ -118,14 +118,13 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 
 ### Profiles and quality
 
-- [ ] Profiles that you can edit, with "universal" and "modern TV" built in.
+- [x] Profiles that you can edit, with "Universal", "Modern TV", "Space Saver" and "YIFY" built in.
 - [x] Choose MP4 or MKV per profile.
 - [x] A different profile for a series or movie, set by hand or through Sonarr and Radarr tags.
 - [x] Check the library again when a profile changes.
 - [x] Keep 4K and 50 or 60 fps.
 - [x] Quality settings for the CRF value, the encoding speed and the maximum bitrate for each resolution. You can turn the maximum bitrate off. A slower x264 preset such as `slow` makes files about 10% smaller.
 - [ ] Optional smart quality. Cidarr encodes short samples, measures them with VMAF and picks the CRF value that reaches a score of 93 to 95. This needs an ffmpeg build with libvmaf.
-- [ ] Estimate the converted size before encoding and show it in Needs Work, so you can skip files that would grow.
 - [x] Support for Dolby Vision sources.
 
 ### Audio
