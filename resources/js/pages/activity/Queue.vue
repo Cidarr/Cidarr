@@ -5,7 +5,6 @@ import {
     faCircleCheck,
     faCircleInfo,
     faCircleXmark,
-    faClock,
     faClockRotateLeft,
     faCopy,
     faFilm,
@@ -695,11 +694,12 @@ function executeCancel(
                 </section>
 
                 <section v-if="queuedConversions.length > 0">
-                    <h2
-                        v-if="activeConversions.length > 0"
-                        class="mb-2 text-sm font-medium text-muted-foreground"
-                    >
-                        Up next ({{ queuedConversions.length }})
+                    <h2 class="mb-2 text-sm font-medium text-muted-foreground">
+                        {{
+                            activeConversions.length > 0
+                                ? `Up next (${queuedConversions.length})`
+                                : `Queued (${queuedConversions.length})`
+                        }}
                     </h2>
 
                     <div
@@ -711,13 +711,15 @@ function executeCancel(
                                     class="border-b border-border/60 text-left text-xs text-muted-foreground"
                                 >
                                     <th class="px-3 py-2.5 font-medium">
-                                        Status
-                                    </th>
-                                    <th class="px-3 py-2.5 font-medium">
                                         Source
                                     </th>
                                     <th class="w-full px-3 py-2.5 font-medium">
                                         File
+                                    </th>
+                                    <th
+                                        class="px-3 py-2.5 font-medium whitespace-nowrap"
+                                    >
+                                        Change type
                                     </th>
                                     <th
                                         class="px-3 py-2.5 font-medium whitespace-nowrap"
@@ -734,27 +736,6 @@ function executeCancel(
                                     class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
                                     :data-test="`queue-row-${conversion.id}`"
                                 >
-                                    <td class="px-3 py-2.5 whitespace-nowrap">
-                                        <div
-                                            class="flex flex-wrap items-center gap-1.5"
-                                        >
-                                            <Badge variant="secondary">
-                                                <FontAwesomeIcon
-                                                    :icon="faClock"
-                                                />
-                                                {{ conversion.statusLabel }}
-                                            </Badge>
-                                            <WorkTypeBadge
-                                                v-if="conversion.workType"
-                                                :work-type="conversion.workType"
-                                                :label="
-                                                    conversion.workTypeLabel ??
-                                                    undefined
-                                                "
-                                                size="sm"
-                                            />
-                                        </div>
-                                    </td>
                                     <td class="px-3 py-2.5 whitespace-nowrap">
                                         <Badge
                                             v-if="conversion.source"
@@ -801,6 +782,23 @@ function executeCancel(
                                         >
                                             {{ conversion.directory }}
                                         </div>
+                                    </td>
+                                    <td class="px-3 py-2.5 whitespace-nowrap">
+                                        <WorkTypeBadge
+                                            v-if="conversion.workType"
+                                            :work-type="conversion.workType"
+                                            :label="
+                                                conversion.workTypeLabel ??
+                                                undefined
+                                            "
+                                            size="sm"
+                                        />
+                                        <span
+                                            v-else
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            —
+                                        </span>
                                     </td>
                                     <td
                                         class="px-3 py-2.5 text-xs whitespace-nowrap text-muted-foreground"
