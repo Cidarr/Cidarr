@@ -21,7 +21,7 @@ The container follows the linuxserver.io layout on port 5656, with configuration
 - Cidarr probes each imported file with `ffprobe` and skips files that already match the target profile.
 - Cidarr writes MP4 files with `+faststart` so playback starts before the file finishes loading.
 - Cidarr encodes non-compliant video to 8-bit H.264 with `yuv420p` and `bt709`, capped at 1080p and 30 fps. It handles deinterlacing, anamorphic scaling, and HDR or Dolby Vision tonemapping with `tonemapx`. Compliant video streams copy without re-encoding.
-- Video encoding uses constant quality at CRF 22 with a per-resolution peak bitrate cap from 1500 kb/s to 6000 kb/s.
+- When a video needs re-encoding, Smart Quality encodes short samples, measures their quality with XPSNR, and picks the highest CRF that still meets the profile's target. A profile can use a fixed CRF instead, and can limit the bitrate for each resolution.
 - Each language gets an AAC stereo default audio track built from the main track rather than commentary. Compatible AAC, AC3, and EAC3 tracks stay untouched. DTS, TrueHD, FLAC, and PCM tracks convert to compatible codecs.
 - Text subtitles convert to `mov_text` inside the MP4. Image subtitles such as PGS and VobSub are dropped because MP4 cannot store them.
 - Each conversion writes to a hidden `.partial` file next to the source. Cidarr probes the output to check duration, tracks, and compliance, verifies that the source file did not change during the encode, and replaces the original atomically.

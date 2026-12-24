@@ -214,6 +214,37 @@
 
                 <div class="feature">
                     <div class="feature-text">
+                        <h3>Finds the right quality for each file</h3>
+                        <p>
+                            The best compression setting (CRF) differs from
+                            video to video. When a video needs re-encoding,
+                            Smart Quality encodes short samples from it,
+                            measures how close they look to the source, and
+                            picks the highest CRF that still meets your target.
+                        </p>
+                        <p>
+                            It is on by default, with a target of 95 out of 100.
+                            Lower the target for smaller files, or set a fixed
+                            CRF yourself.
+                        </p>
+                    </div>
+                    <img
+                        class="screenshot"
+                        src="screenshots/profile-1280.webp"
+                        srcset="
+                            screenshots/profile-1280.webp 1280w,
+                            screenshots/profile.webp      2560w
+                        "
+                        sizes="(min-width: 1180px) 740px, 94vw"
+                        width="1280"
+                        height="720"
+                        loading="lazy"
+                        alt="The video settings of the Universal profile, with Smart Quality selected and a quality target of 95 out of 100."
+                    />
+                </div>
+
+                <div class="feature">
+                    <div class="feature-text">
                         <h3>Works like Sonarr and Radarr</h3>
                         <p>
                             Pages and settings have the same names and places as
