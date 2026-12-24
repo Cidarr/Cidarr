@@ -38,6 +38,7 @@ final readonly class CheckSystemHealth
         private MapArrPath $mapArrPath,
         private CheckSystemTools $checkSystemTools,
         private InspectDiskSpace $inspectDiskSpace,
+        private CheckArrSettings $checkArrSettings = new CheckArrSettings,
     ) {}
 
     public static function forgetArrChecks(int $connectionId): void
@@ -310,9 +311,10 @@ final readonly class CheckSystemHealth
 
         $webhookStatus = $this->checkArrWebhook->handle($connection, $apiKey);
         $webhookCheck = $this->webhookHealthCheck($connection, $webhookStatus, $link);
+        $settingsChecks = $this->checkArrSettings->handle($connection, $result->apiVersion, $link);
 
         return new ArrHealth(
-            $webhookCheck !== null ? $checks->push($webhookCheck)->values() : $checks->values(),
+            ($webhookCheck !== null ? $checks->push($webhookCheck) : $checks)->concat($settingsChecks)->values(),
             $rootFolders->values(),
             $webhookStatus,
         );

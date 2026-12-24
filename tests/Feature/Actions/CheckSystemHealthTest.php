@@ -5,8 +5,10 @@ use App\Actions\EnsureApiKey;
 use App\Console\Commands\RunEncoder;
 use App\Data\HealthCheck;
 use App\Data\MediaManagementSettings;
+use App\Enums\ArrType;
 use App\Enums\ConversionStatus;
 use App\Http\Integrations\Arr\Requests\GetApiInfo;
+use App\Http\Integrations\Arr\Requests\GetNamingConfig;
 use App\Http\Integrations\Arr\Requests\GetNotifications;
 use App\Http\Integrations\Arr\Requests\GetRootFolders;
 use App\Http\Integrations\Arr\Requests\GetSystemStatus;
@@ -29,14 +31,20 @@ beforeEach(function () {
 /**
  * @param  array<int, string>  $rootFolders
  * @param  array<int, array<string, mixed>>|null  $notifications
+ * @param  array<string, mixed>|null  $namingConfig
  */
-function fakeRadarrForHealth(array $rootFolders, ?array $notifications = null): void
+function fakeRadarrForHealth(array $rootFolders, ?array $notifications = null, ?array $namingConfig = null): void
 {
     Saloon::fake([
         GetApiInfo::class => MockResponse::make(['current' => 'v3']),
         GetSystemStatus::class => MockResponse::make(['appName' => 'Radarr', 'instanceName' => 'Radarr', 'version' => '5.0.0']),
         GetRootFolders::class => MockResponse::make(collect($rootFolders)->map(fn (string $path): array => ['path' => $path, 'accessible' => true])->all()),
         GetNotifications::class => MockResponse::make($notifications ?? []),
+        GetNamingConfig::class => MockResponse::make($namingConfig ?? [
+            'renameMovies' => false,
+            'standardMovieFormat' => '{Movie Title} ({Release Year})',
+            'movieFolderFormat' => '{Movie Title} ({Release Year})',
+        ]),
     ]);
 }
 
@@ -47,17 +55,31 @@ function cidarrWebhookFor(ArrConnection $connection): array
 {
     $apiKey = app(EnsureApiKey::class)->handle();
 
+    $triggers = $connection->type === ArrType::Sonarr
+        ? [
+            'onDownload' => true,
+            'onUpgrade' => true,
+            'onRename' => true,
+            'onSeriesAdd' => true,
+            'onSeriesDelete' => true,
+            'onEpisodeFileDelete' => true,
+            'onEpisodeFileDeleteForUpgrade' => true,
+        ]
+        : [
+            'onDownload' => true,
+            'onUpgrade' => true,
+            'onRename' => true,
+            'onMovieAdded' => true,
+            'onMovieDelete' => true,
+            'onMovieFileDelete' => true,
+            'onMovieFileDeleteForUpgrade' => true,
+        ];
+
     return [[
         'id' => 1,
         'name' => 'Cidarr',
         'implementation' => 'Webhook',
-        'onDownload' => true,
-        'onUpgrade' => true,
-        'onRename' => true,
-        'onMovieAdded' => true,
-        'onMovieDelete' => true,
-        'onMovieFileDelete' => true,
-        'onMovieFileDeleteForUpgrade' => true,
+        ...$triggers,
         'fields' => [
             ['name' => 'url', 'value' => "http://cidarr:5656/api/v1/webhook/{$connection->id}?apikey={$apiKey}"],
             ['name' => 'method', 'value' => 1],
@@ -309,4 +331,67 @@ test('reports when the encoder is not running while queued conversions are waiti
     Cache::put(RunEncoder::HEARTBEAT_CACHE_KEY, now()->timestamp, RunEncoder::HEARTBEAT_TTL_SECONDS);
 
     expect(app(CheckSystemHealth::class)->latest()->firstWhere('link', '/activity/queue'))->toBeNull();
+});
+
+test('warns when Radarr or Sonarr file naming includes MediaInfo tokens while renaming is enabled', function () {
+    Storage::fake();
+    Storage::makeDirectory('movies');
+    $radarr = ArrConnection::factory()->create(['name' => 'Radarr']);
+
+    fakeRadarrForHealth([Storage::path('movies')], cidarrWebhookFor($radarr), [
+        'renameMovies' => true,
+        'standardMovieFormat' => '{Movie CleanTitle} ({Release Year}) [{MediaInfo VideoCodec}][{MediaInfo AudioCodec}][{MediaInfo VideoDynamicRange}]',
+        'movieFolderFormat' => '{Movie CleanTitle} ({Release Year})',
+    ]);
+
+    expect(healthChecks())->toBe([[
+        'type' => 'warning',
+        'message' => 'Radarr includes MediaInfo tokens ({MediaInfo VideoCodec}, {MediaInfo AudioCodec}, {MediaInfo VideoDynamicRange}) in its file naming format. After Cidarr converts a file, those tags in the filename go stale and renaming can cause Custom Formats to re-download the original release. Remove MediaInfo tokens in Radarr under Settings → Media Management.',
+        'link' => '/settings/radarr',
+    ]]);
+
+    fakeRadarrForHealth([Storage::path('movies')], cidarrWebhookFor($radarr), [
+        'renameMovies' => false,
+        'standardMovieFormat' => '{Movie CleanTitle} ({Release Year}) [{MediaInfo VideoCodec}]',
+    ]);
+
+    expect(healthChecks())->toBe([]);
+
+    $radarr->delete();
+    Storage::makeDirectory('tv');
+    $sonarr = ArrConnection::factory()->create(['type' => ArrType::Sonarr, 'name' => 'Sonarr']);
+
+    Saloon::fake([
+        GetApiInfo::class => MockResponse::make(['current' => 'v3']),
+        GetSystemStatus::class => MockResponse::make(['appName' => 'Sonarr', 'instanceName' => 'Sonarr', 'version' => '4.0.0']),
+        GetRootFolders::class => MockResponse::make([['path' => Storage::path('tv'), 'accessible' => true]]),
+        GetNotifications::class => MockResponse::make(cidarrWebhookFor($sonarr)),
+        GetNamingConfig::class => MockResponse::make([
+            'renameEpisodes' => true,
+            'standardEpisodeFormat' => '{Series Title} - S{season:00}E{episode:00}',
+            'animeEpisodeFormat' => '{Series Title} - S{season:00}E{episode:00} [{MediaInfo Simple}]',
+        ]),
+    ]);
+
+    expect(healthChecks())->toBe([[
+        'type' => 'warning',
+        'message' => 'Sonarr includes MediaInfo token ({MediaInfo Simple}) in its file naming format. After Cidarr converts a file, those tags in the filename go stale and renaming can cause Custom Formats to re-download the original release. Remove MediaInfo tokens in Sonarr under Settings → Media Management.',
+        'link' => '/settings/sonarr',
+    ]]);
+});
+
+test('ignores naming config errors gracefully without breaking health checks', function () {
+    Storage::fake();
+    Storage::makeDirectory('movies');
+    $connection = ArrConnection::factory()->create(['name' => 'Radarr']);
+
+    Saloon::fake([
+        GetApiInfo::class => MockResponse::make(['current' => 'v3']),
+        GetSystemStatus::class => MockResponse::make(['appName' => 'Radarr', 'instanceName' => 'Radarr', 'version' => '5.0.0']),
+        GetRootFolders::class => MockResponse::make([['path' => Storage::path('movies'), 'accessible' => true]]),
+        GetNotifications::class => MockResponse::make(cidarrWebhookFor($connection)),
+        GetNamingConfig::class => MockResponse::make(status: 500),
+    ]);
+
+    expect(healthChecks())->toBe([]);
 });
