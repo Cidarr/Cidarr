@@ -2,6 +2,7 @@
 
 namespace App\Data;
 
+use App\Support\LanguageCode;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
@@ -20,6 +21,7 @@ final readonly class PlannedTrack
         public string $step,
         public bool $replacesSource = false,
         public bool $dropped = false,
+        public bool $enabled = true,
     ) {}
 
     /**
@@ -36,6 +38,22 @@ final readonly class PlannedTrack
     public static function titleOptions(?string $title): array
     {
         return $title === null ? [] : ['-metadata:s:'.self::SPECIFIER, "handler_name={$title}"]; // MP4 has no per-track title tag; ffmpeg writes handler_name as the track name, which Jellyfin reads as the title
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public static function languageOptions(?string $language): array
+    {
+        if ($language === null) {
+            return [];
+        }
+
+        $canonical = LanguageCode::normalize($language) ?? 'und';
+
+        return $language === $canonical
+            ? []
+            : ['-metadata:s:'.self::SPECIFIER, "language={$canonical}"];
     }
 
     /**

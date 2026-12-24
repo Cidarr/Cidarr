@@ -29,6 +29,8 @@ high
 aac
 -b:a:0
 160k
+-metadata:s:a:0
+language=eng
 -disposition:a:0
 default
 -map_metadata

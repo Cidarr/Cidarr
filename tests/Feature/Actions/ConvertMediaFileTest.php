@@ -1,0 +1,97 @@
+<?php
+
+use App\Actions\AnalyseMediaFile;
+use App\Actions\ConvertMediaFile;
+use App\Data\PlaybackProfile;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
+
+pest()->group('ffmpeg');
+
+beforeEach(function () {
+    Storage::fake();
+
+    if (! is_executable(config()->string('cidarr.ffmpeg')) || ! is_executable(config()->string('cidarr.ffprobe'))) {
+        $this->markTestSkipped('ffmpeg is not installed');
+    }
+});
+
+test('keeps chapters, normalizes language tags and leaves non-default mp4 subtitles turned off', function () {
+    Storage::put('sub-normal.srt', "1\n00:00:00,000 --> 00:00:01,000\nBonjour\n");
+    Storage::put('sub-forced.srt', "1\n00:00:00,000 --> 00:00:01,000\nSign\n");
+    Storage::put('chapters.txt', ";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=500\ntitle=Intro\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=500\nEND=1000\ntitle=Part 2\n");
+
+    $input = Storage::path('source.mkv');
+    $output = Storage::path('converted.mp4');
+
+    Process::run([
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+        '-i', Storage::path('sub-normal.srt'),
+        '-i', Storage::path('sub-forced.srt'),
+        '-i', Storage::path('chapters.txt'),
+        '-map', '0:v', '-map', '1:a', '-map', '2:s', '-map', '3:s',
+        '-map_chapters', '4',
+        '-t', '1',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-metadata:s:a:0', 'language=dut',
+        '-c:s', 'subrip',
+        '-metadata:s:s:0', 'language=fre', '-disposition:s:0', '0',
+        '-metadata:s:s:1', 'language=en', '-disposition:s:1', 'forced',
+        $input,
+    ])->throw();
+
+    $analyser = app(AnalyseMediaFile::class);
+    $converter = app(ConvertMediaFile::class);
+    $profile = PlaybackProfile::universal();
+
+    $source = $analyser->handle($input);
+    $command = $converter->plan($source, $profile, $input, $output);
+    $converter->handle($source, $profile, $command, $output);
+
+    $converted = $analyser->handle($output);
+
+    expect($converted->chapterCount)->toBe(2)
+        ->and($converted->audioStreams[0]->language)->toBe('nld')
+        ->and($converted->subtitleStreams)->toHaveCount(2)
+        ->and($converted->subtitleStreams[0]->language)->toBe('fra')
+        ->and($converted->subtitleStreams[0]->disposition->default)->toBeFalse()
+        ->and($converted->subtitleStreams[0]->disposition->forced)->toBeFalse()
+        ->and($converted->subtitleStreams[1]->language)->toBe('eng')
+        ->and($converted->subtitleStreams[1]->disposition->forced)->toBeTrue()
+        ->and($converted->subtitleStreams[1]->disposition->default)->toBeFalse();
+});
+
+test('keeps a subtitle track enabled in mp4 when it was explicitly marked as default', function () {
+    Storage::put('sub-default.srt', "1\n00:00:00,000 --> 00:00:01,000\nHello\n");
+
+    $input = Storage::path('source-default.mkv');
+    $output = Storage::path('converted-default.mp4');
+
+    Process::run([
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+        '-i', Storage::path('sub-default.srt'),
+        '-map', '0:v', '-map', '1:a', '-map', '2:s',
+        '-t', '1',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-c:s', 'subrip', '-metadata:s:s:0', 'language=eng', '-disposition:s:0', 'default',
+        $input,
+    ])->throw();
+
+    $analyser = app(AnalyseMediaFile::class);
+    $converter = app(ConvertMediaFile::class);
+    $profile = PlaybackProfile::universal();
+
+    $source = $analyser->handle($input);
+    $command = $converter->plan($source, $profile, $input, $output);
+    $converter->handle($source, $profile, $command, $output);
+
+    $converted = $analyser->handle($output);
+
+    expect($converted->subtitleStreams)->toHaveCount(1)
+        ->and($converted->subtitleStreams[0]->disposition->default)->toBeTrue();
+});

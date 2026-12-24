@@ -29,6 +29,8 @@ copy
 aac
 -b:a:0
 160k
+-metadata:s:a:0
+language=fra
 -disposition:a:0
 default
 -c:a:1
@@ -39,10 +41,14 @@ aac
 0
 -c:s:0
 mov_text
+-metadata:s:s:0
+language=fra
 -disposition:s:0
 default+forced
 -c:s:1
 mov_text
+-metadata:s:s:1
+language=fra
 -disposition:s:1
 0
 -c:s:2

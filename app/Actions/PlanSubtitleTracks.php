@@ -28,7 +28,12 @@ final class PlanSubtitleTracks
                         return new PlannedTrack(
                             type: 's',
                             source: $stream->index,
-                            options: ['-c:{track}', 'subrip', ...PlannedTrack::titleOptions($stream->title), '-disposition:{track}', $stream->disposition->forSubtitles()],
+                            options: [
+                                '-c:{track}', 'subrip',
+                                ...PlannedTrack::titleOptions($stream->title),
+                                ...PlannedTrack::languageOptions($stream->language),
+                                '-disposition:{track}', $stream->disposition->forSubtitles(),
+                            ],
                             step: "Convert subtitle #{$stream->index} ({$codec}) to SRT for MKV.",
                         );
                     }
@@ -36,7 +41,12 @@ final class PlanSubtitleTracks
                     return new PlannedTrack(
                         type: 's',
                         source: $stream->index,
-                        options: ['-c:{track}', 'copy', ...PlannedTrack::titleOptions($stream->title), '-disposition:{track}', $stream->disposition->forSubtitles()],
+                        options: [
+                            '-c:{track}', 'copy',
+                            ...PlannedTrack::titleOptions($stream->title),
+                            ...PlannedTrack::languageOptions($stream->language),
+                            '-disposition:{track}', $stream->disposition->forSubtitles(),
+                        ],
                         step: "Copy subtitle #{$stream->index} ({$codec}) as it is.",
                     );
                 }
@@ -45,8 +55,14 @@ final class PlanSubtitleTracks
                     ? new PlannedTrack(
                         type: 's',
                         source: $stream->index,
-                        options: ['-c:{track}', 'mov_text', ...PlannedTrack::titleOptions($stream->title), '-disposition:{track}', $stream->disposition->forSubtitles()],
+                        options: [
+                            '-c:{track}', 'mov_text',
+                            ...PlannedTrack::titleOptions($stream->title),
+                            ...PlannedTrack::languageOptions($stream->language),
+                            '-disposition:{track}', $stream->disposition->forSubtitles(),
+                        ],
                         step: "Keep subtitle #{$stream->index} ({$codec}) as MP4 text".(in_array($stream->codec, ['ass', 'ssa'], true) ? ', without its styling' : '').'.',
+                        enabled: $stream->disposition->default || $stream->disposition->forced,
                     )
                     : PlannedTrack::drop('s', $stream->index, "Drop subtitle #{$stream->index} ({$codec}): MP4 can't hold image subtitles.");
             })

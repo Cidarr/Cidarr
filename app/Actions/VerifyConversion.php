@@ -24,6 +24,7 @@ final readonly class VerifyConversion
             ->map(fn (CompatibilityProblem $problem): string => "Still needs work: {$problem->reason}")
             ->concat($this->durationProblem($source, $converted))
             ->concat($this->trackCountProblems($converted, $command))
+            ->concat($this->chapterProblem($source, $converted))
             ->values();
     }
 
@@ -60,5 +61,17 @@ final readonly class VerifyConversion
             ->reject(fn (array $count): bool => $count['expected'] === $count['found'])
             ->map(fn (array $count, string $type): string => "Expected {$count['expected']} {$type} tracks, found {$count['found']}.")
             ->values();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function chapterProblem(MediaInfo $source, MediaInfo $converted): array
+    {
+        if ($source->chapterCount === 0 || $converted->chapterCount === $source->chapterCount) {
+            return [];
+        }
+
+        return ["Expected {$source->chapterCount} chapters, found {$converted->chapterCount}."];
     }
 }

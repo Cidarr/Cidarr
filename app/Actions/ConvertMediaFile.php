@@ -7,6 +7,7 @@ use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\MediaManagementSettings;
 use App\Data\PlaybackProfile;
+use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
 use App\Exceptions\ConversionFailed;
 use App\Exceptions\FfmpegFailed;
@@ -20,6 +21,7 @@ final readonly class ConvertMediaFile
     public function __construct(
         private BuildFfmpegCommand $buildFfmpegCommand,
         private RunFfmpeg $runFfmpeg,
+        private ClearMp4SubtitleEnabledFlags $clearMp4SubtitleEnabledFlags,
         private AnalyseMediaFile $analyseMediaFile,
         private VerifyConversion $verifyConversion,
         private ReplaceOriginal $replaceOriginal,
@@ -108,6 +110,10 @@ final readonly class ConvertMediaFile
 
             if ($onOutput !== null && $output !== null) {
                 $onOutput($output);
+            }
+
+            if ($profile->container === ContainerFormat::Mp4) {
+                $this->clearMp4SubtitleEnabledFlags->handle($command->output, $command->subtitleEnabledFlags());
             }
 
             if ($onPhase !== null) {

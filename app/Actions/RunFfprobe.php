@@ -22,6 +22,7 @@ final class RunFfprobe
             '-print_format', 'json',
             '-show_format',
             '-show_streams',
+            '-show_chapters',
             '-show_frames',
             '-only_first_vframe', // jellyfin-ffmpeg addition: decode only the first video frame, enough to see per-frame HDR10+ metadata and the interlaced flag
             $path,

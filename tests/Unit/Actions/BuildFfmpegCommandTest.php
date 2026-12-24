@@ -460,3 +460,33 @@ test('keepMainAudioOnly with stereo-only and keep English guarantees a single au
         ->and($foreignMultiDub->arguments->filter(fn (string $arg): bool => Str::startsWith($arg, '0:'))->values()->all())->toBe(['0:0', '0:1'])
         ->and($foreignMultiDub->arguments->contains('-c:a:1'))->toBeFalse();
 });
+
+test('normalizes inconsistent and invalid language tags on audio and subtitle tracks while leaving canonical and untagged tracks alone', function () {
+    $command = buildCommand(mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('eac3', 6, ['language' => 'dut'], ['default' => 1]),
+        audioTrack('aac', 2, ['language' => 'EN-US']),
+        audioTrack('aac', 2, ['language' => '???']),
+        audioTrack('aac', 2, ['language' => 'eng']),
+        audioTrack('aac', 2, ['language' => 'und']),
+        ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => ['language' => 'fre']],
+        ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => ['language' => 'unknown']],
+        ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => ['language' => 'jpn']],
+        ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => []],
+    ]));
+
+    $languageMetadata = $command->arguments
+        ->sliding(2)
+        ->filter(fn ($pair): bool => Str::startsWith($pair->first(), '-metadata:s:') && Str::startsWith($pair->last(), 'language='))
+        ->mapWithKeys(fn ($pair): array => [Str::after($pair->first(), '-metadata:s:') => Str::after($pair->last(), 'language=')])
+        ->all();
+
+    expect($languageMetadata)->toBe([
+        'a:0' => 'nld',
+        'a:1' => 'eng',
+        'a:2' => 'und',
+        'a:3' => 'nld',
+        's:0' => 'fra',
+        's:1' => 'und',
+    ]);
+});

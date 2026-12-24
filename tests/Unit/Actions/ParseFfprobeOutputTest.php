@@ -117,6 +117,25 @@ test('ignores the empty codec tag that matroska reports', function (string $fixt
     'matroska' => ['generated/subtitles', null],
 ]);
 
+test('reads chapter counts from ffprobe output', function () {
+    $withoutChapters = new ParseFfprobeOutput()->handle([
+        'format' => ['filename' => 'movie.mp4', 'format_name' => 'mp4'],
+        'streams' => [compliantVideo()],
+    ]);
+
+    $withChapters = new ParseFfprobeOutput()->handle([
+        'format' => ['filename' => 'movie.mp4', 'format_name' => 'mp4'],
+        'streams' => [compliantVideo()],
+        'chapters' => [
+            ['id' => 0, 'start_time' => '0.000', 'end_time' => '60.000'],
+            ['id' => 1, 'start_time' => '60.000', 'end_time' => '120.000'],
+        ],
+    ]);
+
+    expect($withoutChapters->chapterCount)->toBe(0)
+        ->and($withChapters->chapterCount)->toBe(2);
+});
+
 test('rejects output without a format or streams section', function () {
     new ParseFfprobeOutput()->handle(['streams' => []]);
 })->throws(InvalidFfprobeOutput::class);

@@ -26,4 +26,16 @@ final readonly class FfmpegCommand
     {
         return $this->tracks->filter(fn (PlannedTrack $track): bool => $track->type === $type)->count();
     }
+
+    /**
+     * @return array<int, bool>
+     */
+    public function subtitleEnabledFlags(): array
+    {
+        return $this->tracks
+            ->filter(fn (PlannedTrack $track): bool => $track->type === 's')
+            ->values()
+            ->map(fn (PlannedTrack $track): bool => $track->enabled)
+            ->all();
+    }
 }

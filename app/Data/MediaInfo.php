@@ -26,6 +26,7 @@ final readonly class MediaInfo
         public Collection $subtitleStreams,
         public int $otherStreamCount,
         public ?bool $faststart,
+        public int $chapterCount = 0,
     ) {}
 
     public function withFaststart(?bool $faststart): self

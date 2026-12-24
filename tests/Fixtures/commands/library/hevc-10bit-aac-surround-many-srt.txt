@@ -195,24 +195,32 @@ handler_name=Bulgarian
 mov_text
 -metadata:s:s:4
 handler_name=Chinese Simplified
+-metadata:s:s:4
+language=zho
 -disposition:s:4
 0
 -c:s:5
 mov_text
 -metadata:s:s:5
 handler_name=Chinese Traditional
+-metadata:s:s:5
+language=zho
 -disposition:s:5
 0
 -c:s:6
 mov_text
 -metadata:s:s:6
 handler_name=Chinese Yue
+-metadata:s:s:6
+language=zho
 -disposition:s:6
 0
 -c:s:7
 mov_text
 -metadata:s:s:7
 handler_name=Czech
+-metadata:s:s:7
+language=ces
 -disposition:s:7
 0
 -c:s:8
@@ -225,6 +233,8 @@ handler_name=Danish
 mov_text
 -metadata:s:s:9
 handler_name=Dutch
+-metadata:s:s:9
+language=nld
 -disposition:s:9
 0
 -c:s:10
@@ -249,24 +259,32 @@ handler_name=Finnish
 mov_text
 -metadata:s:s:13
 handler_name=French
+-metadata:s:s:13
+language=fra
 -disposition:s:13
 0
 -c:s:14
 mov_text
 -metadata:s:s:14
 handler_name=French Canadian
+-metadata:s:s:14
+language=fra
 -disposition:s:14
 0
 -c:s:15
 mov_text
 -metadata:s:s:15
 handler_name=German
+-metadata:s:s:15
+language=deu
 -disposition:s:15
 0
 -c:s:16
 mov_text
 -metadata:s:s:16
 handler_name=Greek
+-metadata:s:s:16
+language=ell
 -disposition:s:16
 0
 -c:s:17
@@ -333,6 +351,8 @@ handler_name=Lithuanian
 mov_text
 -metadata:s:s:27
 handler_name=Malay
+-metadata:s:s:27
+language=msa
 -disposition:s:27
 0
 -c:s:28
@@ -369,6 +389,8 @@ handler_name=Russian
 mov_text
 -metadata:s:s:33
 handler_name=Slovak
+-metadata:s:s:33
+language=slk
 -disposition:s:33
 0
 -c:s:34

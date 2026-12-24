@@ -84,7 +84,12 @@ final class PlanAudioTracks
             return new PlannedTrack(
                 type: 'a',
                 source: $existing->index,
-                options: ['-c:{track}', 'copy', ...PlannedTrack::titleOptions($existing->title), '-disposition:{track}', $disposition],
+                options: [
+                    '-c:{track}', 'copy',
+                    ...PlannedTrack::titleOptions($existing->title),
+                    ...PlannedTrack::languageOptions($existing->language),
+                    '-disposition:{track}', $disposition,
+                ],
                 step: "Copy audio {$existing->describe()} as {$trackPrefix}AAC stereo track{$languageSuffix}.",
                 replacesSource: true,
             );
@@ -101,6 +106,7 @@ final class PlanAudioTracks
                 '-b:{track}', "{$profile->stereoBitrate}k",
                 ...$this->sampleRateOptions($main),
                 ...PlannedTrack::titleOptions($stereoSource ? $main->title : 'Stereo'),
+                ...PlannedTrack::languageOptions($main->language),
                 '-disposition:{track}', $disposition,
             ],
             step: $stereoSource
@@ -115,7 +121,12 @@ final class PlanAudioTracks
         return new PlannedTrack(
             type: 'a',
             source: $stream->index,
-            options: ['-c:{track}', 'copy', ...PlannedTrack::titleOptions($stream->title), '-disposition:{track}', $stream->disposition->forAudio()],
+            options: [
+                '-c:{track}', 'copy',
+                ...PlannedTrack::titleOptions($stream->title),
+                ...PlannedTrack::languageOptions($stream->language),
+                '-disposition:{track}', $stream->disposition->forAudio(),
+            ],
             step: "Copy audio {$stream->describe()} as it is.",
         );
     }
@@ -125,7 +136,12 @@ final class PlanAudioTracks
         return new PlannedTrack(
             type: 'a',
             source: $stream->index,
-            options: ['-c:{track}', 'copy', ...PlannedTrack::titleOptions($stream->title), '-disposition:{track}', $stream->disposition->forCopiedAudio()],
+            options: [
+                '-c:{track}', 'copy',
+                ...PlannedTrack::titleOptions($stream->title),
+                ...PlannedTrack::languageOptions($stream->language),
+                '-disposition:{track}', $stream->disposition->forCopiedAudio(),
+            ],
             step: "Copy audio {$stream->describe()} as it is.",
         );
     }
@@ -144,6 +160,7 @@ final class PlanAudioTracks
                 '-b:{track}', ($surround ? $profile->surroundBitrate : $profile->stereoBitrate).'k',
                 ...($surround ? [] : $this->sampleRateOptions($stream)),
                 ...PlannedTrack::titleOptions($stream->title),
+                ...PlannedTrack::languageOptions($stream->language),
                 '-disposition:{track}', $disposition,
             ],
             step: "Convert audio {$stream->describe()} to ".($surround ? 'AC-3 '.MediaLabel::channels(min($stream->channels, 6)) : 'AAC').'.',

@@ -72,6 +72,7 @@ final class ParseFfprobeOutput
             subtitleStreams: $streams->get('subtitle', collect())->map($this->subtitle(...))->values(),
             otherStreamCount: $streams->except(['video', 'audio', 'subtitle'])->flatten(1)->count(),
             faststart: null,
+            chapterCount: self::fluents($probe->array('chapters'))->count(),
         );
     }
 
@@ -228,9 +229,9 @@ final class ParseFfprobeOutput
      */
     private static function language(Collection $tags): ?string
     {
-        $language = Str::lower($tags->get('language', ''));
+        $language = Str::trim($tags->get('language', ''));
 
-        return in_array($language, ['', 'und'], true) ? null : $language;
+        return in_array(Str::lower($language), ['', 'und'], true) ? null : $language;
     }
 
     /**

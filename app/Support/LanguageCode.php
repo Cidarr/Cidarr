@@ -13,8 +13,12 @@ final class LanguageCode
      * @var array<string, string>
      */
     private const array ALIASES = [
+        'af' => 'afr',
         'ar' => 'ara',
+        'be' => 'bel',
         'bg' => 'bul',
+        'bn' => 'ben',
+        'bs' => 'bos',
         'ca' => 'cat',
         'cs' => 'ces',
         'cze' => 'ces',
@@ -24,6 +28,7 @@ final class LanguageCode
         'el' => 'ell',
         'gre' => 'ell',
         'en' => 'eng',
+        'eo' => 'epo',
         'es' => 'spa',
         'et' => 'est',
         'eu' => 'eus',
@@ -33,38 +38,54 @@ final class LanguageCode
         'fi' => 'fin',
         'fr' => 'fra',
         'fre' => 'fra',
+        'ga' => 'gle',
+        'gl' => 'glg',
+        'gu' => 'guj',
         'he' => 'heb',
+        'iw' => 'heb',
         'hi' => 'hin',
         'hr' => 'hrv',
         'hu' => 'hun',
         'hy' => 'hye',
         'arm' => 'hye',
         'id' => 'ind',
+        'in' => 'ind',
         'is' => 'isl',
         'ice' => 'isl',
         'it' => 'ita',
         'ja' => 'jpn',
         'ka' => 'kat',
         'geo' => 'kat',
+        'kk' => 'kaz',
+        'km' => 'khm',
+        'kn' => 'kan',
         'ko' => 'kor',
+        'lo' => 'lao',
         'lt' => 'lit',
         'lv' => 'lav',
         'mk' => 'mkd',
         'mac' => 'mkd',
+        'ml' => 'mal',
+        'mn' => 'mon',
+        'mr' => 'mar',
         'ms' => 'msa',
         'may' => 'msa',
+        'mt' => 'mlt',
         'my' => 'mya',
         'bur' => 'mya',
         'nb' => 'nob',
+        'ne' => 'nep',
         'nl' => 'nld',
         'dut' => 'nld',
         'nn' => 'nno',
         'no' => 'nor',
+        'pa' => 'pan',
         'pl' => 'pol',
         'pt' => 'por',
         'ro' => 'ron',
         'rum' => 'ron',
         'ru' => 'rus',
+        'si' => 'sin',
         'sk' => 'slk',
         'slo' => 'slk',
         'sl' => 'slv',
@@ -72,11 +93,15 @@ final class LanguageCode
         'alb' => 'sqi',
         'sr' => 'srp',
         'sv' => 'swe',
+        'sw' => 'swa',
         'ta' => 'tam',
         'te' => 'tel',
         'th' => 'tha',
+        'tl' => 'tgl',
         'tr' => 'tur',
         'uk' => 'ukr',
+        'ur' => 'urd',
+        'uz' => 'uzb',
         'vi' => 'vie',
         'cy' => 'cym',
         'wel' => 'cym',
@@ -107,7 +132,7 @@ final class LanguageCode
 
         $trimmed = Str::lower(Str::trim($code));
 
-        if ($trimmed === '' || $trimmed === 'und' || $trimmed === 'unknown') {
+        if (in_array($trimmed, ['', 'und', 'unk', 'unknown', 'none'], true)) {
             return null;
         }
 
@@ -115,7 +140,13 @@ final class LanguageCode
             $trimmed = Str::before(Str::replace('_', '-', $trimmed), '-');
         }
 
-        return self::ALIASES[$trimmed] ?? $trimmed;
+        $normalized = self::ALIASES[$trimmed] ?? $trimmed;
+
+        if (in_array($normalized, ['und', 'unk'], true) || ! Str::isMatch('/^[a-z]{3}$/', $normalized)) {
+            return null;
+        }
+
+        return $normalized;
     }
 
     /**
