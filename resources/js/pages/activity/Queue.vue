@@ -453,14 +453,6 @@ function executeCancel(
                                     {{ conversion.statusLabel }}
                                 </Badge>
                                 <Badge
-                                    v-else-if="conversion.status === 'sampling'"
-                                    variant="outline"
-                                    class="border-primary/60 text-primary"
-                                >
-                                    <FontAwesomeIcon :icon="faSpinner" spin />
-                                    {{ conversion.statusLabel }}
-                                </Badge>
-                                <Badge
                                     v-else-if="
                                         conversion.status === 'converting'
                                     "
@@ -585,34 +577,6 @@ function executeCancel(
 
                         <div
                             v-if="conversion.status === 'sampling'"
-                            class="mb-2.5"
-                        >
-                            <div
-                                class="relative h-5 overflow-hidden rounded-[4px] bg-muted"
-                                role="progressbar"
-                                aria-busy="true"
-                                :aria-valuetext="
-                                    conversion.phaseDetail ??
-                                    'Sampling video to pick optimal quality…'
-                                "
-                                data-test="sampling-progress"
-                            >
-                                <div
-                                    class="h-full w-full animate-pulse bg-primary/80"
-                                />
-                                <span
-                                    class="absolute inset-0 truncate px-2 text-center text-xs leading-5 font-medium text-primary-foreground"
-                                >
-                                    {{
-                                        conversion.phaseDetail ??
-                                        'Sampling video to pick optimal quality…'
-                                    }}
-                                </span>
-                            </div>
-                        </div>
-
-                        <div
-                            v-else-if="isFinalizing(conversion)"
                             class="mb-2.5"
                         >
                             <div
