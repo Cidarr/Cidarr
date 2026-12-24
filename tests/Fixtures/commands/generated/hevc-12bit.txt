@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1280×720 (CRF 22).
+# Encode video #0 to H.264 1280×720 (smart quality 95/100).
 -hide_banner
 -nostdin
 -i

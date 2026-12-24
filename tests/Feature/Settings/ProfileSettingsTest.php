@@ -137,6 +137,8 @@ test('keeps rules_hash stable on rename and updates it when rules change', funct
             'max_frame_rate' => 30,
             'video_preset' => 'medium',
             'video_crf' => 22,
+            'smart_quality' => true,
+            'smart_quality_target' => 42,
             'limit_max_bitrate' => false,
             'max_bitrate_uhd' => 12000,
             'max_bitrate_fhd' => 6000,
@@ -436,9 +438,22 @@ test('seeds Universal, Modern TV, Space Saver and YIFY built-in profiles and per
 
     expect($builtIns)->toBe(['modern_tv', 'space_saver', 'universal', 'yify']);
 
+    $universal = Profile::query()->where('builtin_key', Profile::BUILTIN_UNIVERSAL)->firstOrFail();
+    $modernTv = Profile::query()->where('builtin_key', Profile::BUILTIN_MODERN_TV)->firstOrFail();
+    $spaceSaver = Profile::query()->where('builtin_key', Profile::BUILTIN_SPACE_SAVER)->firstOrFail();
     $yify = Profile::query()->where('builtin_key', Profile::BUILTIN_YIFY)->firstOrFail();
 
-    expect($yify->enforce_max_bitrate)->toBeTrue()
+    expect($universal->smart_quality)->toBeTrue()
+        ->and($universal->smart_quality_target)->toBe(42)
+        ->and($universal->isCustomized())->toBeFalse()
+        ->and($modernTv->smart_quality)->toBeTrue()
+        ->and($modernTv->smart_quality_target)->toBe(42)
+        ->and($modernTv->isCustomized())->toBeFalse()
+        ->and($spaceSaver->smart_quality)->toBeTrue()
+        ->and($spaceSaver->smart_quality_target)->toBe(40)
+        ->and($spaceSaver->isCustomized())->toBeFalse()
+        ->and($yify->smart_quality)->toBeFalse()
+        ->and($yify->enforce_max_bitrate)->toBeTrue()
         ->and($yify->stereo_bitrate)->toBe(96)
         ->and($yify->subtitle_mode)->toBe(SubtitleMode::Remove)
         ->and($yify->isCustomized())->toBeFalse();
@@ -459,4 +474,38 @@ test('seeds Universal, Modern TV, Space Saver and YIFY built-in profiles and per
         ->and($created->stereo_bitrate)->toBe(128)
         ->and($created->toPlaybackProfile()->enforceMaxBitrate)->toBeTrue()
         ->and($created->toPlaybackProfile()->stereoBitrate)->toBe(128);
+});
+
+test('persists smart quality settings and updates rules_hash', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+    $originalHash = $universal->rules_hash;
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'Auto Quality',
+            'smart_quality' => true,
+            'smart_quality_target' => 40,
+        ]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $created = Profile::query()->where('name', 'Auto Quality')->firstOrFail();
+
+    expect($created->smart_quality)->toBeTrue()
+        ->and($created->smart_quality_target)->toBe(40)
+        ->and($created->toPlaybackProfile()->smartQuality)->toBeTrue()
+        ->and($created->toPlaybackProfile()->smartQualityTarget)->toBe(40);
+
+    $universal->update(['smart_quality' => false, 'smart_quality_target' => 44]);
+
+    expect($universal->fresh()->rules_hash)->not->toBe($originalHash);
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.reset', $universal))
+        ->assertSessionHasNoErrors();
+
+    expect($universal->fresh()->smart_quality)->toBeTrue()
+        ->and($universal->fresh()->smart_quality_target)->toBe(42)
+        ->and($universal->fresh()->rules_hash)->toBe($originalHash);
 });

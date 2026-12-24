@@ -311,7 +311,7 @@ final readonly class HandleArrWebhook
 
             $requestedCancel = Conversion::query()
                 ->where('path', $path)
-                ->where('status', ConversionStatus::Converting->value)
+                ->whereIn('status', [ConversionStatus::Sampling->value, ConversionStatus::Converting->value])
                 ->update(['cancel_requested' => true]);
 
             return $cancelledQueued + $requestedCancel;

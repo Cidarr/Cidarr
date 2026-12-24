@@ -23,19 +23,19 @@ final readonly class BuildFfmpegCommand
         private PlanExternalSubtitles $planExternalSubtitles = new PlanExternalSubtitles,
     ) {}
 
-    public function handle(MediaInfo $info, PlaybackProfile $profile, string $input, string $output): FfmpegCommand
+    public function handle(MediaInfo $info, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
     {
         $video = $info->primaryVideo() ?? throw new InvalidArgumentException("{$info->fileName} has no video track to convert.");
         $report = $this->checkPlaybackCompatibility->handle($info, $profile);
         $filteredSubtitles = $this->filterSubtitleTracks->handle($info->subtitleStreams, $profile);
         $primaryAudio = $info->audioStreams->first(fn (AudioStream $stream): bool => $stream->disposition->default)
             ?? $info->audioStreams->first();
-        $burnSubtitle = $this->planVideoTrack->willReencode($video, $profile, $report)
+        $burnSubtitle = $this->planVideoTrack->willReencode($video, $profile, $report, $forceReencode)
             ? $this->filterSubtitleTracks->pickForcedImageToBurn($filteredSubtitles['kept'], $profile, $primaryAudio?->language)
             : null;
         $externalSubtitles = $this->planExternalSubtitles->handle($filteredSubtitles['kept'], $profile, $output);
 
-        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report, $burnSubtitle)])
+        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report, $burnSubtitle, $forceReencode)])
             ->concat($this->planAudioTracks->handle($info->audioStreams, $report->mainAudioTracks, $profile))
             ->concat($this->planSubtitleTracks->handle($info->subtitleStreams, $profile, $burnSubtitle?->index, $externalSubtitles));
 

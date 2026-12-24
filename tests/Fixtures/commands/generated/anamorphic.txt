@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1048×576 (CRF 22): resize to 1048×576.
+# Encode video #0 to H.264 1048×576 (smart quality 95/100): resize to 1048×576.
 -hide_banner
 -nostdin
 -i

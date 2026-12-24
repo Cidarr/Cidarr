@@ -35,8 +35,12 @@ final class PlanVideoTrack
         52 => ['maxFs' => 36_864, 'maxMbPerSec' => 2_073_600, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
     ];
 
-    public function willReencode(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report): bool
+    public function willReencode(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, bool $forceReencode = false): bool
     {
+        if ($forceReencode) {
+            return true;
+        }
+
         if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
             return false;
         }
@@ -44,14 +48,16 @@ final class PlanVideoTrack
         return $this->bitstreamFixTrack($video, $profile, $report) === null;
     }
 
-    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null): PlannedTrack
+    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null, bool $forceReencode = false): PlannedTrack
     {
-        if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
-            return $this->copyTrack($video, $profile);
-        }
+        if (! $forceReencode) {
+            if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
+                return $this->copyTrack($video, $profile);
+            }
 
-        if (($bitstreamFix = $this->bitstreamFixTrack($video, $profile, $report)) !== null) {
-            return $bitstreamFix;
+            if (($bitstreamFix = $this->bitstreamFixTrack($video, $profile, $report)) !== null) {
+                return $bitstreamFix;
+            }
         }
 
         [$uprightWidth, $uprightHeight] = $this->uprightSize($video);
@@ -89,7 +95,10 @@ final class PlanVideoTrack
             $burnSubtitle !== null ? "burn forced subtitle #{$burnSubtitle->index}" : null,
         ])->filter();
 
+        $smartQualityScore = PlaybackProfile::qualityScore($profile->smartQualityTarget);
         $qualitySummary = match (true) {
+            $profile->smartQuality && $profile->limitMaxBitrate => "smart quality {$smartQualityScore}/100, up to ".self::formatBitrate($rung['maxBitrate']),
+            $profile->smartQuality => "smart quality {$smartQualityScore}/100",
             $profile->limitMaxBitrate && $profile->videoCrf === 22 => 'high quality, up to '.self::formatBitrate($rung['maxBitrate']),
             $profile->limitMaxBitrate => "CRF {$profile->videoCrf}, up to ".self::formatBitrate($rung['maxBitrate']),
             default => "CRF {$profile->videoCrf}",

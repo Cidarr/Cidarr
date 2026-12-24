@@ -577,7 +577,7 @@ class SeriesController extends Controller
         return back();
     }
 
-    public function convertEpisode(Series $series, Episode $episode, QueueConversion $queueConversion): RedirectResponse
+    public function convertEpisode(Request $request, Series $series, Episode $episode, QueueConversion $queueConversion): RedirectResponse
     {
         $series->loadMissing('arrConnection');
         $episode->loadMissing('mediaFile');
@@ -596,10 +596,13 @@ class SeriesController extends Controller
             return back();
         }
 
-        $queued = $queueConversion->handle($file->path, $series->arrConnection, $series->arr_id, $file->arr_path, $file);
+        $forceReencode = ! app()->isProduction() && $request->boolean('force_reencode');
+        $queued = $queueConversion->handle($file->path, $series->arrConnection, $series->arr_id, $file->arr_path, $file, forceReencode: $forceReencode);
 
         Inertia::flash('toast', $queued->wasRecentlyCreated
-            ? ['type' => 'success', 'message' => __('Queued :episode for conversion.', ['episode' => $label])]
+            ? ['type' => 'success', 'message' => $forceReencode
+                ? __('Queued :episode for forced video re-encode.', ['episode' => $label])
+                : __('Queued :episode for conversion.', ['episode' => $label])]
             : ['type' => 'info', 'message' => __(':episode is already in the queue.', ['episode' => $label])]);
 
         return back();

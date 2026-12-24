@@ -241,7 +241,7 @@ class MovieController extends Controller
         return back();
     }
 
-    public function convert(Movie $movie, QueueConversion $queueConversion): RedirectResponse
+    public function convert(Request $request, Movie $movie, QueueConversion $queueConversion): RedirectResponse
     {
         $movie->loadMissing(['mediaFile', 'arrConnection']);
         $file = $movie->mediaFile;
@@ -258,10 +258,13 @@ class MovieController extends Controller
             return back();
         }
 
-        $queued = $queueConversion->handle($file->path, $movie->arrConnection, $movie->arr_id, $file->arr_path, $file);
+        $forceReencode = ! app()->isProduction() && $request->boolean('force_reencode');
+        $queued = $queueConversion->handle($file->path, $movie->arrConnection, $movie->arr_id, $file->arr_path, $file, forceReencode: $forceReencode);
 
         Inertia::flash('toast', $queued->wasRecentlyCreated
-            ? ['type' => 'success', 'message' => __('Queued :title for conversion.', ['title' => $movie->title])]
+            ? ['type' => 'success', 'message' => $forceReencode
+                ? __('Queued :title for forced video re-encode.', ['title' => $movie->title])
+                : __('Queued :title for conversion.', ['title' => $movie->title])]
             : ['type' => 'info', 'message' => __(':title is already in the queue.', ['title' => $movie->title])]);
 
         return back();

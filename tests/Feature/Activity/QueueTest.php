@@ -50,6 +50,30 @@ test('shows the conversions that are still in the queue, with source, plan, prog
         );
 });
 
+test('shows sampling status and live phase detail and allows cancelling while sampling', function () {
+    $conversion = Conversion::factory()->create([
+        'status' => ConversionStatus::Sampling,
+        'phase_detail' => 'Testing CRF 23 (pass 1 of 4)…',
+        'started_at' => now()->subSeconds(10),
+    ]);
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('queueCount', 1)
+            ->where('conversions.0.status', 'sampling')
+            ->where('conversions.0.statusLabel', 'Sampling')
+            ->where('conversions.0.phaseDetail', 'Testing CRF 23 (pass 1 of 4)…')
+            ->where('conversions.0.percent', null),
+        );
+
+    $this->post(route('activity.queue.cancel', $conversion))
+        ->assertRedirect()
+        ->assertInertiaFlash('toast.type', 'success');
+
+    expect($conversion->fresh()?->cancel_requested)->toBeTrue()
+        ->and($conversion->fresh()?->status)->toBe(ConversionStatus::Sampling);
+});
+
 test('shows 100% progress without stale speed or time left while verifying or replacing', function () {
     Conversion::factory()->converting()->create(['status' => ConversionStatus::Verifying]);
 

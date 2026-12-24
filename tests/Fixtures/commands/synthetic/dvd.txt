@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1024×576 (CRF 22): deinterlace and resize to 1024×576.
+# Encode video #0 to H.264 1024×576 (smart quality 95/100): deinterlace and resize to 1024×576.
 # Convert audio #1 (AC-3 Stereo) to AAC as the default stereo track in English.
 # Drop subtitle #2 (VobSub): MP4 can't hold image subtitles.
 -hide_banner

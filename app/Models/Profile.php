@@ -34,6 +34,8 @@ use Illuminate\Support\Str;
  * @property float|null $max_frame_rate
  * @property string $video_preset
  * @property int $video_crf
+ * @property bool $smart_quality
+ * @property int $smart_quality_target
  * @property bool $limit_max_bitrate
  * @property bool $enforce_max_bitrate
  * @property array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}> $bitrate_ladder
@@ -69,6 +71,8 @@ use Illuminate\Support\Str;
     'max_frame_rate',
     'video_preset',
     'video_crf',
+    'smart_quality',
+    'smart_quality_target',
     'limit_max_bitrate',
     'enforce_max_bitrate',
     'bitrate_ladder',
@@ -170,6 +174,8 @@ class Profile extends Model
      *     max_frame_rate: float|null,
      *     video_preset: string,
      *     video_crf: int,
+     *     smart_quality: bool,
+     *     smart_quality_target: int,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -212,6 +218,8 @@ class Profile extends Model
      *     max_frame_rate: float|null,
      *     video_preset: string,
      *     video_crf: int,
+     *     smart_quality: bool,
+     *     smart_quality_target: int,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -245,6 +253,8 @@ class Profile extends Model
             'max_frame_rate' => $profile->maxFrameRate,
             'video_preset' => $profile->videoPreset,
             'video_crf' => $profile->videoCrf,
+            'smart_quality' => $profile->smartQuality,
+            'smart_quality_target' => $profile->smartQualityTarget,
             'limit_max_bitrate' => $profile->limitMaxBitrate,
             'enforce_max_bitrate' => $profile->enforceMaxBitrate,
             'bitrate_ladder' => $profile->bitrateLadder,
@@ -297,6 +307,8 @@ class Profile extends Model
      *     max_frame_rate: float|null,
      *     video_preset: string,
      *     video_crf: int,
+     *     smart_quality?: bool,
+     *     smart_quality_target?: int,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate?: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -386,6 +398,11 @@ class Profile extends Model
                 && (bool) ($rules['drop_ass_subtitles'] ?? true),
             'fix_language_tags' => (bool) ($rules['fix_language_tags'] ?? false),
         ];
+
+        if ((bool) ($rules['smart_quality'] ?? false)) {
+            $payload['smart_quality'] = true;
+            $payload['smart_quality_target'] = (int) ($rules['smart_quality_target'] ?? 42);
+        }
 
         return hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
     }
@@ -484,6 +501,8 @@ class Profile extends Model
                 'max_frame_rate' => $defaults['max_frame_rate'],
                 'video_preset' => $defaults['video_preset'],
                 'video_crf' => $defaults['video_crf'],
+                'smart_quality' => $defaults['smart_quality'],
+                'smart_quality_target' => $defaults['smart_quality_target'],
                 'limit_max_bitrate' => $defaults['limit_max_bitrate'],
                 'enforce_max_bitrate' => $defaults['enforce_max_bitrate'],
                 'bitrate_ladder' => $defaults['bitrate_ladder'],
@@ -523,6 +542,8 @@ class Profile extends Model
             'max_frame_rate' => $defaults['max_frame_rate'],
             'video_preset' => $defaults['video_preset'],
             'video_crf' => $defaults['video_crf'],
+            'smart_quality' => $defaults['smart_quality'],
+            'smart_quality_target' => $defaults['smart_quality_target'],
             'limit_max_bitrate' => $defaults['limit_max_bitrate'],
             'enforce_max_bitrate' => $defaults['enforce_max_bitrate'],
             'bitrate_ladder' => $defaults['bitrate_ladder'],
@@ -612,6 +633,8 @@ class Profile extends Model
             hdrMode: $hdrMode,
             convertDvProfile5: $hdrMode === HdrMode::Keep && (bool) $this->convert_dv_profile_5,
             enforceMaxBitrate: $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
+            smartQuality: (bool) $this->smart_quality,
+            smartQualityTarget: (int) ($this->smart_quality_target ?: 42),
         );
     }
 
@@ -626,6 +649,8 @@ class Profile extends Model
      *     max_frame_rate: float|null,
      *     video_preset: string,
      *     video_crf: int,
+     *     smart_quality: bool,
+     *     smart_quality_target: int,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -657,6 +682,8 @@ class Profile extends Model
             'max_frame_rate' => $this->max_frame_rate,
             'video_preset' => $this->video_preset,
             'video_crf' => $this->video_crf,
+            'smart_quality' => (bool) $this->smart_quality,
+            'smart_quality_target' => (int) ($this->smart_quality_target ?: 42),
             'limit_max_bitrate' => $this->limit_max_bitrate,
             'enforce_max_bitrate' => $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
             'bitrate_ladder' => $this->bitrate_ladder,
@@ -708,6 +735,8 @@ class Profile extends Model
             'max_short_side' => 'integer',
             'max_frame_rate' => 'float',
             'video_crf' => 'integer',
+            'smart_quality' => 'boolean',
+            'smart_quality_target' => 'integer',
             'limit_max_bitrate' => 'boolean',
             'enforce_max_bitrate' => 'boolean',
             'bitrate_ladder' => 'array',

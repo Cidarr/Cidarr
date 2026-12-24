@@ -16,8 +16,9 @@ final class QueueConversion
         ?int $arrEntityId = null,
         ?string $arrPath = null,
         ?MediaFile $mediaFile = null,
+        bool $forceReencode = false,
     ): Conversion {
-        return DB::transaction(function () use ($path, $arrConnection, $arrEntityId, $arrPath, $mediaFile): Conversion {
+        return DB::transaction(function () use ($path, $arrConnection, $arrEntityId, $arrPath, $mediaFile, $forceReencode): Conversion {
             $active = Conversion::query()
                 ->where('path', $path)
                 ->whereIn('status', ConversionStatus::active())
@@ -41,6 +42,7 @@ final class QueueConversion
                 'path' => $path,
                 'arr_path' => $arrPath,
                 'status' => ConversionStatus::Queued,
+                'force_reencode' => $forceReencode,
             ]);
         });
     }

@@ -2,6 +2,7 @@
 
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ConvertMediaFile;
+use App\Actions\FindOptimalCrf;
 use App\Data\PlaybackProfile;
 use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
@@ -201,4 +202,47 @@ test('remuxes HEVC MKV into MP4 with hvc1 tag and passes verification under an H
     expect($converted->primaryVideo()?->codec)->toBe('hevc')
         ->and($converted->primaryVideo()?->codecTag)->toBe('hvc1')
         ->and($converted->primaryVideo()?->bitDepth)->toBe(10);
+});
+
+test('measures real XPSNR samples with jellyfin-ffmpeg and picks an optimal CRF', function () {
+    $input = Storage::path('smart-source.mkv');
+    $output = Storage::path('smart-output.mp4');
+
+    Process::run([
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+        '-t', '4',
+        '-c:v', 'libx265', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        $input,
+    ])->throw();
+
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'Smart Test',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: 'ultrafast',
+        videoCrf: 22,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        smartQuality: true,
+        smartQualityTarget: 40,
+    );
+
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $command = app(ConvertMediaFile::class)->plan($source, $profile, $input, $output);
+    $result = app(FindOptimalCrf::class)->handle($source, $profile, $command, Storage::path(''), sampleCount: 1, sampleDuration: 2, minDuration: 2);
+
+    expect($result->usedFallback)->toBeFalse()
+        ->and($result->crf)->toBeGreaterThanOrEqual(16)
+        ->and($result->crf)->toBeLessThanOrEqual(30)
+        ->and($result->xpsnr)->toBeGreaterThan(35.0)
+        ->and($result->sampleCount)->toBe(1);
 });

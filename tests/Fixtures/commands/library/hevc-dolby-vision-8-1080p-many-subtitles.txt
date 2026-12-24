@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1920×1080 (CRF 22): tonemap Dolby Vision to SDR.
+# Encode video #0 to H.264 1920×1080 (smart quality 95/100): tonemap Dolby Vision to SDR.
 # Make a default AAC stereo track in English from audio #1 (E-AC-3 5.1).
 # Make an AAC stereo track in Spanish from audio #2 (AC-3 5.1).
 # Copy audio #1 (E-AC-3 5.1) as it is.

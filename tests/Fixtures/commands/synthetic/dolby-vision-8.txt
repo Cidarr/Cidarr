@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1920×1080 (CRF 22): resize to 1920×1080 and tonemap Dolby Vision to SDR.
+# Encode video #0 to H.264 1920×1080 (smart quality 95/100): resize to 1920×1080 and tonemap Dolby Vision to SDR.
 # Make a default AAC stereo track in English from audio #1 (TrueHD 7.1).
 # Convert audio #1 (TrueHD 7.1) to AC-3 5.1.
 # Copy audio #2 (AC-3 Stereo) as it is.

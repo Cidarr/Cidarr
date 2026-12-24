@@ -19,6 +19,8 @@ return new class extends Migration
             $universal->update(['limit_max_bitrate' => false]);
         }
 
+        $columns = array_flip(Schema::getColumnListing('profiles'));
+
         foreach (Profile::builtinDefinitions() as $key => $defaults) {
             if (Profile::query()->where('builtin_key', $key)->exists()) {
                 continue;
@@ -33,7 +35,7 @@ return new class extends Migration
             }
 
             Profile::query()->create([
-                ...$defaults,
+                ...array_intersect_key($defaults, $columns),
                 'name' => $name,
                 'is_default' => false,
             ]);

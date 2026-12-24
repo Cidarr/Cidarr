@@ -62,6 +62,13 @@ type SubtitleModeValue = 'embedded' | 'external' | 'remove';
 type SubtitleLanguageModeValue = 'all' | 'keep' | 'skip';
 type ModalTab = 'general' | 'video' | 'audio' | 'subtitles';
 
+type SmartQualityTargetOption = {
+    value: number;
+    score: number;
+    label: string;
+    description: string;
+};
+
 type ProfileItem = {
     id: number;
     name: string;
@@ -79,6 +86,8 @@ type ProfileItem = {
     maxLevel: number;
     videoPreset: string;
     videoCrf: number;
+    smartQuality: boolean;
+    smartQualityTarget: number;
     limitMaxBitrate: boolean;
     enforceMaxBitrate: boolean;
     bitrateLimits: BitrateLimits;
@@ -106,6 +115,7 @@ type FrameRateChoice = '30' | '60' | 'unlimited';
 const props = defineProps<{
     profiles: ProfileItem[];
     presets: string[];
+    smartQualityTargets: SmartQualityTargetOption[];
     stereoBitrateOptions: number[];
     availableTags: string[];
     languageOptions: LanguageOption[];
@@ -203,17 +213,17 @@ const frameRateOptions: {
     { value: 'unlimited', label: 'Original (no limit)', fps: null },
 ];
 
-const presetLabels: Record<string, string> = {
-    ultrafast: 'Ultrafast (largest files)',
-    superfast: 'Superfast',
-    veryfast: 'Very fast',
-    faster: 'Faster',
-    fast: 'Fast',
-    medium: 'Medium (balanced)',
-    slow: 'Slow (~10% smaller)',
-    slower: 'Slower',
-    veryslow: 'Very slow (smallest files)',
-};
+function smartQualityScore(target: number): number {
+    const match = props.smartQualityTargets.find(
+        (option) => option.value === target,
+    );
+
+    if (match) {
+        return match.score;
+    }
+
+    return Math.min(100, Math.max(0, Math.round(88 + (target - 38) * 1.5)));
+}
 
 const generalErrorFields = [
     'name',
@@ -230,6 +240,8 @@ const videoErrorFields = [
     'max_short_side',
     'max_frame_rate',
     'video_crf',
+    'smart_quality',
+    'smart_quality_target',
     'video_preset',
     'limit_max_bitrate',
     'enforce_max_bitrate',
@@ -292,6 +304,8 @@ const form = useForm({
     max_frame_rate: 30 as number | null,
     video_preset: 'medium',
     video_crf: 22,
+    smart_quality: false,
+    smart_quality_target: 42,
     limit_max_bitrate: false,
     enforce_max_bitrate: false,
     max_bitrate_uhd: props.defaultBitrateLimits.uhd,
@@ -347,6 +361,74 @@ const subtitleModeOptions = computed<
 ]);
 
 const allowsHevc = computed(() => form.video_codec !== 'h264');
+
+const presetLabels = computed<Record<string, string>>(() => ({
+    ultrafast: 'Ultrafast — fastest encode, much larger files',
+    superfast: 'Superfast — very fast, larger files',
+    veryfast: 'Very fast — fast, slightly larger files',
+    faster: 'Faster — quick with mild size increase',
+    fast: 'Fast — quicker than medium, near-identical size',
+    medium: 'Medium — balanced speed and size (recommended)',
+    slow: allowsHevc.value
+        ? 'Slow — ~10% smaller files, ~2–3× slower on H.265'
+        : 'Slow — ~10% smaller files, ~2× slower',
+    slower: allowsHevc.value
+        ? 'Slower — small extra savings, very heavy on H.265 CPU'
+        : 'Slower — modest extra savings, much slower',
+    veryslow: allowsHevc.value
+        ? 'Very slow — diminishing returns, extremely slow on H.265'
+        : 'Very slow — tiny extra savings, extremely slow',
+}));
+
+const crfHelpText = computed(() => {
+    if (form.video_codec === 'hevc') {
+        return 'Constant Rate Factor (14–32). Lower numbers keep more detail and make larger files. For H.265 (x265), 22–26 is the usual sweet spot (~2 points higher than H.264 for the same quality).';
+    }
+
+    if (form.video_codec === 'h264_hevc') {
+        return 'Constant Rate Factor (14–32). Lower numbers keep more detail and make larger files. Re-encodes use H.265 (x265), where 22–26 is the usual sweet spot.';
+    }
+
+    return 'Constant Rate Factor (14–32). Lower numbers keep more detail and make larger files. For H.264 (x264), 18–23 is the usual sweet spot (22 is the default).';
+});
+
+const crfWarning = computed(() => {
+    if (form.smart_quality) {
+        return null;
+    }
+
+    if (form.video_crf <= 16) {
+        return 'Very low CRF can produce files larger than the original with little visible benefit.';
+    }
+
+    if (form.video_crf >= 28) {
+        return 'High CRF can introduce visible blocking or banding in dark or fast-moving scenes.';
+    }
+
+    return null;
+});
+
+const presetWarning = computed(() => {
+    if (form.video_preset === 'veryslow') {
+        if (allowsHevc.value) {
+            return form.smart_quality
+                ? 'Very slow on H.265 (x265) can take 5–10× longer than medium for only a few percent smaller files, and Smart Quality sampling will also take several minutes per file. Slow is usually a much better trade-off.'
+                : 'Very slow on H.265 (x265) can take 5–10× longer than medium for only a few percent smaller files. Slow is usually a much better trade-off.';
+        }
+
+        return form.smart_quality
+            ? 'Very slow takes significantly longer than slow for only a few percent smaller files, and also slows down Smart Quality sampling.'
+            : 'Very slow takes significantly longer than slow for only a few percent smaller files. Slow or slower is usually a better trade-off.';
+    }
+
+    if (form.video_preset === 'slower' && allowsHevc.value) {
+        return form.smart_quality
+            ? 'Slower on H.265 (x265) is very CPU-intensive and makes Smart Quality sampling noticeably slower. Slow usually gives almost the same size in half the time.'
+            : 'Slower on H.265 (x265) is very CPU-intensive. Slow usually gives almost the same size in half the time.';
+    }
+
+    return null;
+});
 
 const forceHevc = computed<boolean>({
     get: () => form.video_codec === 'hevc',
@@ -549,10 +631,14 @@ const liveSummary = computed(() => {
     const hdrLabel =
         allowsHevc.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
 
+    const qualityLabel = form.smart_quality
+        ? `Smart ${smartQualityScore(form.smart_quality_target)}/100 (${form.video_preset})`
+        : `CRF ${form.video_crf} (${form.video_preset})`;
+
     const summaryParts = [
         form.container.toUpperCase(),
         `${codecLabel} ${res} @ ${fps}${hdrLabel}`,
-        `CRF ${form.video_crf} (${form.video_preset})`,
+        qualityLabel,
         extras.length > 0 ? `${audio} · ${extras.join(', ')}` : audio,
     ];
 
@@ -741,6 +827,8 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.max_frame_rate = profile.maxFrameRate;
     form.video_preset = profile.videoPreset;
     form.video_crf = profile.videoCrf;
+    form.smart_quality = profile.smartQuality;
+    form.smart_quality_target = profile.smartQualityTarget;
     form.limit_max_bitrate = profile.limitMaxBitrate;
     form.enforce_max_bitrate = profile.enforceMaxBitrate;
     form.max_bitrate_uhd = profile.bitrateLimits.uhd;
@@ -780,6 +868,8 @@ function openAdd(): void {
     form.max_frame_rate = 30;
     form.video_preset = 'medium';
     form.video_crf = 22;
+    form.smart_quality = true;
+    form.smart_quality_target = 42;
     form.limit_max_bitrate = false;
     form.enforce_max_bitrate = false;
     form.max_bitrate_uhd = props.defaultBitrateLimits.uhd;
@@ -953,11 +1043,11 @@ function videoCodecSummary(profile: ProfileItem): string {
 
 const builtInDescriptions: Record<string, string> = {
     universal:
-        'Plays on almost every device, browser, phone and older TV — H.264 MP4 up to 1080p SDR with a default AAC stereo track.',
+        'Plays on almost every device, browser, phone and older TV — H.264 MP4 up to 1080p SDR with Smart Quality (95/100 auto-CRF) and a default AAC stereo track.',
     modern_tv:
-        'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV.',
+        'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV, using Smart Quality (95/100) when re-encoding.',
     space_saver:
-        'Shrinks library size with H.265 (converting H.264 too), slow CRF 24 and a single stereo track per language.',
+        'Shrinks library size with H.265 (converting H.264 too), Smart Quality (92/100 auto-CRF, slow preset) and a single stereo track per language.',
     yify: 'Classic compact YIFY / YTS style — H.264 MP4 capped to 2.25 Mb/s (1080p) / 1.15 Mb/s (720p), 96 kb/s stereo audio and no subtitles. Shrinks bloated files too.',
 };
 
@@ -1031,7 +1121,13 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     {{ videoCodecSummary(profile) }} L{{
                                         (profile.maxLevel / 10).toFixed(1)
                                     }}
-                                    · CRF {{ profile.videoCrf }} ·
+                                    ·
+                                    {{
+                                        profile.smartQuality
+                                            ? `Smart ${smartQualityScore(profile.smartQualityTarget)}/100`
+                                            : `CRF ${profile.videoCrf}`
+                                    }}
+                                    ·
                                     {{ profile.videoPreset }}
                                 </div>
                             </button>
@@ -1240,6 +1336,12 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 variant="outline"
                             >
                                 Clean language tags
+                            </Badge>
+                            <Badge
+                                v-if="profile.smartQuality"
+                                variant="secondary"
+                            >
+                                Smart quality
                             </Badge>
                             <Badge
                                 v-if="profile.limitMaxBitrate"
@@ -1864,26 +1966,130 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             </FormGroup>
 
                             <FormGroup
-                                label="Quality (CRF)"
-                                for="profile_crf"
-                                help-text="Constant Rate Factor (14–32). Lower numbers preserve more detail and make larger files; 22 is the default."
-                                :error="form.errors.video_crf"
+                                label="Quality"
+                                :for="
+                                    form.smart_quality
+                                        ? 'profile_smart_quality_target'
+                                        : 'profile_crf'
+                                "
+                                :error="
+                                    form.errors.video_crf ||
+                                    form.errors.smart_quality ||
+                                    form.errors.smart_quality_target
+                                "
                             >
-                                <Input
-                                    id="profile_crf"
-                                    v-model.number="form.video_crf"
-                                    type="number"
-                                    min="14"
-                                    max="32"
-                                    required
-                                    data-test="profile-crf-input"
-                                />
+                                <div
+                                    class="inline-flex rounded-md border border-border p-0.5"
+                                    role="radiogroup"
+                                    aria-label="Quality mode"
+                                >
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="!form.smart_quality"
+                                        data-test="profile-quality-mode-fixed"
+                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            !form.smart_quality
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        @click="form.smart_quality = false"
+                                    >
+                                        Fixed CRF
+                                    </button>
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="form.smart_quality"
+                                        data-test="profile-quality-mode-smart"
+                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            form.smart_quality
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        @click="form.smart_quality = true"
+                                    >
+                                        Smart Quality (auto-CRF)
+                                    </button>
+                                </div>
+
+                                <div
+                                    v-if="!form.smart_quality"
+                                    class="mt-3 space-y-1.5"
+                                >
+                                    <Input
+                                        id="profile_crf"
+                                        v-model.number="form.video_crf"
+                                        type="number"
+                                        min="14"
+                                        max="32"
+                                        required
+                                        data-test="profile-crf-input"
+                                    />
+                                    <p class="text-xs text-muted-foreground">
+                                        {{ crfHelpText }}
+                                    </p>
+                                    <Alert
+                                        v-if="crfWarning"
+                                        class="border-warning/40 bg-warning/10 py-2 text-xs"
+                                    >
+                                        <FontAwesomeIcon
+                                            :icon="faTriangleExclamation"
+                                            class="text-warning"
+                                        />
+                                        <AlertDescription class="text-xs">
+                                            {{ crfWarning }}
+                                        </AlertDescription>
+                                    </Alert>
+                                </div>
+
+                                <div v-else class="mt-3 space-y-1.5">
+                                    <Select
+                                        :model-value="
+                                            String(form.smart_quality_target)
+                                        "
+                                        @update:model-value="
+                                            (value) => {
+                                                form.smart_quality_target =
+                                                    Number(value);
+                                            }
+                                        "
+                                    >
+                                        <SelectTrigger
+                                            id="profile_smart_quality_target"
+                                            class="w-full"
+                                            data-test="profile-smart-quality-target-select"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem
+                                                v-for="option in smartQualityTargets"
+                                                :key="option.value"
+                                                :value="String(option.value)"
+                                            >
+                                                {{ option.label }} —
+                                                {{ option.description }}
+                                            </SelectItem>
+                                        </SelectContent>
+                                    </Select>
+                                    <p class="text-xs text-muted-foreground">
+                                        Samples 5 short clips across the movie,
+                                        measures visual quality on a 0–100
+                                        scale, and picks the highest CRF that
+                                        still reaches your target. Falls back to
+                                        CRF {{ form.video_crf }} on clips under
+                                        1 minute.
+                                    </p>
+                                </div>
                             </FormGroup>
 
                             <FormGroup
                                 label="Encoding Speed"
                                 for="profile_preset"
-                                :help-text="`Slower ${allowsHevc ? 'x265' : 'x264'} presets compress better at the same CRF — slow makes files roughly 10% smaller than medium.`"
+                                :help-text="`Slower ${allowsHevc ? 'H.265 (x265)' : 'H.264 (x264)'} presets compress better at the same quality — slow makes files roughly 10% smaller than medium.`"
                                 :error="form.errors.video_preset"
                             >
                                 <Select v-model="form.video_preset">
@@ -1904,6 +2110,19 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         </SelectItem>
                                     </SelectContent>
                                 </Select>
+                                <Alert
+                                    v-if="presetWarning"
+                                    class="mt-2 border-warning/40 bg-warning/10 py-2 text-xs"
+                                    data-test="profile-preset-warning"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faTriangleExclamation"
+                                        class="text-warning"
+                                    />
+                                    <AlertDescription class="text-xs">
+                                        {{ presetWarning }}
+                                    </AlertDescription>
+                                </Alert>
                             </FormGroup>
 
                             <FormGroup

@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1920×1080 (CRF 22).
+# Encode video #0 to H.264 1920×1080 (smart quality 95/100).
 # Make a default AAC stereo track in English from audio #1 (E-AC-3 5.1).
 # Copy audio #1 (E-AC-3 5.1) as it is.
 # Keep subtitle #2 (SRT) as MP4 text.

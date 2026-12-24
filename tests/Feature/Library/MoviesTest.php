@@ -1,5 +1,7 @@
 <?php
 
+use App\Actions\BuildFfmpegCommand;
+use App\Data\PlaybackProfile;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
 use App\Jobs\AnalyseLibraryFileJob;
@@ -395,4 +397,51 @@ test('escapes wildcard characters in movie search', function () {
             ->has('movies.data', 1)
             ->where('movies.data.0.title', 'Back\\Slash'),
         );
+});
+
+test('allows force re-encoding only outside production and forces video re-encode in ffmpeg planning', function () {
+    Storage::fake();
+    Storage::put('movies/compliant.mp4', 'data');
+
+    $radarr = ArrConnection::factory()->create();
+    $file = MediaFile::factory()->directPlay()->create([
+        'arr_connection_id' => $radarr->id,
+        'path' => Storage::path('movies/compliant.mp4'),
+    ]);
+    $movie = Movie::factory()->create([
+        'arr_connection_id' => $radarr->id,
+        'media_file_id' => $file->id,
+    ]);
+
+    $this->post(route('movies.convert', $movie), ['force_reencode' => true])
+        ->assertRedirect();
+
+    $devConversion = Conversion::query()->latest('id')->first();
+    expect($devConversion?->force_reencode)->toBeTrue();
+
+    $devConversion?->delete();
+
+    app()->detectEnvironment(fn (): string => 'production');
+
+    try {
+        $this->withSession(['_token' => 'test-token'])
+            ->post(route('movies.convert', $movie), ['_token' => 'test-token', 'force_reencode' => true])
+            ->assertRedirect();
+
+        $prodConversion = Conversion::query()->latest('id')->first();
+        expect($prodConversion?->force_reencode)->toBeFalse();
+    } finally {
+        app()->detectEnvironment(fn (): string => 'testing');
+    }
+
+    $info = mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('aac', 2, disposition: ['default' => 1]),
+    ]);
+
+    $normal = app(BuildFfmpegCommand::class)->handle($info, PlaybackProfile::universal(), 'in.mp4', 'out.mp4');
+    $forced = app(BuildFfmpegCommand::class)->handle($info, PlaybackProfile::universal(), 'in.mp4', 'out.mp4', forceReencode: true);
+
+    expect($normal->reencodesVideo())->toBeFalse()
+        ->and($forced->reencodesVideo())->toBeTrue();
 });

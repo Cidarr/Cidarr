@@ -2,13 +2,14 @@
 import {
     faArrowLeft,
     faArrowsRotate,
+    faBolt,
     faChevronLeft,
     faChevronRight,
     faPlay,
     faTv,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import SeriesController from '@/actions/App/Http/Controllers/Library/SeriesController';
 import ManagedToggleButton from '@/components/library/ManagedToggleButton.vue';
@@ -71,9 +72,12 @@ const props = withDefaults(
 );
 
 const { formatShortDate } = useDateFormat();
+const page = usePage<{ isProduction?: boolean }>();
+const isProduction = computed(() => Boolean(page.props.isProduction));
 
 const isTogglingManaged = ref(false);
 const isConverting = ref(false);
+const isForceReencoding = ref(false);
 const isAnalysing = ref(false);
 
 function formatEpisodeCode(
@@ -100,6 +104,13 @@ const canConvert = computed(
         props.episode.file !== null &&
         props.episode.file.activeConversion === null &&
         props.episode.file.status !== 'direct_play' &&
+        props.episode.file.status !== 'missing',
+);
+
+const canForceReencode = computed(
+    () =>
+        props.episode.file !== null &&
+        props.episode.file.activeConversion === null &&
         props.episode.file.status !== 'missing',
 );
 
@@ -171,6 +182,24 @@ function convertNow(): void {
     );
 }
 
+function forceReencode(): void {
+    isForceReencoding.value = true;
+
+    router.post(
+        SeriesController.convertEpisode.url([
+            props.series.id,
+            props.episode.id,
+        ]),
+        { force_reencode: true },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isForceReencoding.value = false;
+            },
+        },
+    );
+}
+
 function reAnalyse(): void {
     isAnalysing.value = true;
 
@@ -214,6 +243,21 @@ function reAnalyse(): void {
                     :is-disabled="!canConvert"
                     data-test="episode-convert"
                     @click="convertNow"
+                />
+            </span>
+
+            <span
+                v-if="!isProduction"
+                class="inline-flex items-stretch"
+                title="Dev only: force a video re-encode even if the video already matches the profile."
+            >
+                <PageToolbarButton
+                    label="Force Re-encode"
+                    :icon="faBolt"
+                    :is-spinning="isForceReencoding"
+                    :is-disabled="!canForceReencode"
+                    data-test="episode-force-reencode"
+                    @click="forceReencode"
                 />
             </span>
 

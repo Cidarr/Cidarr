@@ -124,7 +124,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [x] Check the library again when a profile changes.
 - [x] Keep 4K and 50 or 60 fps.
 - [x] Quality settings for the CRF value, the encoding speed and the maximum bitrate for each resolution. You can turn the maximum bitrate off. A slower x264 preset such as `slow` makes files about 10% smaller.
-- [ ] Optional smart quality. Cidarr encodes short samples, measures them with VMAF and picks the CRF value that reaches a score of 93 to 95. This needs an ffmpeg build with libvmaf.
+- [x] Optional smart quality. Cidarr encodes short samples, measures perceptual quality with XPSNR and picks the CRF value that reaches your target quality.
 - [x] Support for Dolby Vision sources.
 
 ### Audio

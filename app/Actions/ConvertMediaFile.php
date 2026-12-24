@@ -14,6 +14,8 @@ use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ProbeFailed;
 use Closure;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Number;
 use Throwable;
 
 final readonly class ConvertMediaFile
@@ -26,11 +28,12 @@ final readonly class ConvertMediaFile
         private AnalyseMediaFile $analyseMediaFile,
         private VerifyConversion $verifyConversion,
         private ReplaceOriginal $replaceOriginal,
+        private FindOptimalCrf $findOptimalCrf = new FindOptimalCrf,
     ) {}
 
-    public function plan(MediaInfo $source, PlaybackProfile $profile, string $input, string $output): FfmpegCommand
+    public function plan(MediaInfo $source, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
     {
-        return $this->buildFfmpegCommand->handle($source, $profile, $input, self::partialPathFor($output));
+        return $this->buildFfmpegCommand->handle($source, $profile, $input, self::partialPathFor($output), $forceReencode);
     }
 
     /**
@@ -38,7 +41,7 @@ final readonly class ConvertMediaFile
      */
     public function handle(MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, string $output, ?Closure $onProgress = null): void
     {
-        $this->convertAndPlace($source, $profile, $command, $output, $onProgress, null, null, null, function (array $extractedSubtitles) use ($command, $output): void {
+        $this->convertAndPlace($source, $profile, $command, $output, $onProgress, null, null, null, null, null, function (array $extractedSubtitles) use ($command, $output): void {
             try {
                 $moved = File::move($command->output, $output);
             } catch (Throwable) {
@@ -58,6 +61,8 @@ final readonly class ConvertMediaFile
      * @param  (Closure(ConversionStatus): void)|null  $onPhase
      * @param  (Closure(Closure(): void): void)|null  $onStart
      * @param  (Closure(string): void)|null  $onOutput
+     * @param  (Closure(string): void)|null  $onPhaseDetail
+     * @param  (Closure(FfmpegCommand): void)|null  $onCommandUpdated
      */
     public function replace(
         MediaInfo $source,
@@ -70,11 +75,13 @@ final readonly class ConvertMediaFile
         ?Closure $onStart = null,
         ?MediaManagementSettings $settings = null,
         ?Closure $onOutput = null,
+        ?Closure $onPhaseDetail = null,
+        ?Closure $onCommandUpdated = null,
     ): ?string {
         $recycled = null;
         $fingerprint = $this->fingerprint($original);
 
-        $this->convertAndPlace($source, $profile, $command, $original, $onProgress, $onPhase, $onStart, $onOutput, function (array $extractedSubtitles) use ($command, $original, $profile, $useRecycleBin, $settings, $fingerprint, &$recycled): void {
+        $this->convertAndPlace($source, $profile, $command, $original, $onProgress, $onPhase, $onStart, $onOutput, $onPhaseDetail, $onCommandUpdated, function (array $extractedSubtitles) use ($command, $original, $profile, $useRecycleBin, $settings, $fingerprint, &$recycled): void {
             if ($this->fingerprint($original) !== $fingerprint) {
                 throw new ConversionFailed($original, 'The source file changed while Cidarr was converting it, so the original was left untouched.');
             }
@@ -97,6 +104,8 @@ final readonly class ConvertMediaFile
      * @param  (Closure(ConversionStatus): void)|null  $onPhase
      * @param  (Closure(Closure(): void): void)|null  $onStart
      * @param  (Closure(string): void)|null  $onOutput
+     * @param  (Closure(string): void)|null  $onPhaseDetail
+     * @param  (Closure(FfmpegCommand): void)|null  $onCommandUpdated
      * @param  Closure(array<int, array{partial: string, fileName: string}>): void  $place
      */
     private function convertAndPlace(
@@ -108,11 +117,44 @@ final readonly class ConvertMediaFile
         ?Closure $onPhase,
         ?Closure $onStart,
         ?Closure $onOutput,
+        ?Closure $onPhaseDetail,
+        ?Closure $onCommandUpdated,
         Closure $place,
     ): void {
         $extractedSubtitles = [];
 
         try {
+            if ($profile->smartQuality && $command->reencodesVideo()) {
+                if ($onPhase !== null) {
+                    $onPhase(ConversionStatus::Sampling);
+                }
+
+                $smart = $this->findOptimalCrf->handle(
+                    $source,
+                    $profile,
+                    $command,
+                    File::dirname($command->output),
+                    onProgress: $onPhaseDetail,
+                    onStart: $onStart,
+                );
+
+                if (! $smart->usedFallback && $smart->xpsnr !== null) {
+                    $qualityScore = PlaybackProfile::qualityScore($smart->xpsnr);
+                    $xpsnr = Number::format($smart->xpsnr, maxPrecision: 1);
+                    $command = $command->withCrf($smart->crf, "CRF {$smart->crf}, quality {$qualityScore}/100 from {$smart->sampleCount} samples");
+
+                    if ($onCommandUpdated !== null) {
+                        $onCommandUpdated($command);
+                    }
+
+                    Log::info("Smart quality selected CRF {$smart->crf} (quality {$qualityScore}/100, XPSNR {$xpsnr} dB) for {$source->fileName}.");
+                }
+
+                if ($onPhase !== null) {
+                    $onPhase(ConversionStatus::Converting);
+                }
+            }
+
             $output = $this->runFfmpeg->handle($command, $onProgress, $onStart);
 
             if ($onOutput !== null && $output !== null) {

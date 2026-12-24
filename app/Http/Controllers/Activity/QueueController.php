@@ -37,6 +37,7 @@ class QueueController extends Controller
                         'mediaUrl' => $this->mediaUrl($conversion),
                         'status' => $conversion->status->value,
                         'statusLabel' => $conversion->status->label(),
+                        'phaseDetail' => $conversion->phase_detail,
                         'workType' => $workType?->value,
                         'workTypeLabel' => $workType?->label(),
                         'source' => $conversion->arrConnection !== null
@@ -79,7 +80,7 @@ class QueueController extends Controller
 
         $requestedCancel = Conversion::query()
             ->whereKey($conversion->id)
-            ->where('status', ConversionStatus::Converting->value)
+            ->whereIn('status', [ConversionStatus::Sampling->value, ConversionStatus::Converting->value])
             ->update(['cancel_requested' => true]);
 
         if ($requestedCancel > 0) {

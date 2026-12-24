@@ -20,6 +20,7 @@ use Illuminate\Support\Facades\File;
  * @property string $path
  * @property string|null $arr_path
  * @property ConversionStatus $status
+ * @property string|null $phase_detail
  * @property array<int, string>|null $steps
  * @property array<int, array{area: string, label: string, passed: bool, detail: string}>|null $checks
  * @property string|null $command
@@ -30,6 +31,7 @@ use Illuminate\Support\Facades\File;
  * @property int|null $size_before
  * @property int|null $size_after
  * @property bool $cancel_requested
+ * @property bool $force_reencode
  * @property string|null $output_path
  * @property string|null $recycled_path
  * @property string|null $error
@@ -38,7 +40,7 @@ use Illuminate\Support\Facades\File;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'size_before', 'size_after', 'cancel_requested', 'output_path', 'recycled_path', 'error', 'started_at', 'finished_at'])]
+#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'phase_detail', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'size_before', 'size_after', 'cancel_requested', 'force_reencode', 'output_path', 'recycled_path', 'error', 'started_at', 'finished_at'])]
 class Conversion extends Model
 {
     /** @use HasFactory<ConversionFactory> */
@@ -77,6 +79,7 @@ class Conversion extends Model
         $this->update([
             ...$attributes,
             'status' => $status,
+            'phase_detail' => null,
             'error' => $error,
             'finished_at' => now(),
         ]);
@@ -113,6 +116,7 @@ class Conversion extends Model
             'size_before' => 'integer',
             'size_after' => 'integer',
             'cancel_requested' => 'boolean',
+            'force_reencode' => 'boolean',
             'started_at' => 'datetime',
             'finished_at' => 'datetime',
         ];

@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1920×1080 (CRF 22): reduce to 30 fps.
+# Encode video #0 to H.264 1920×1080 (smart quality 95/100): reduce to 30 fps.
 -hide_banner
 -nostdin
 -i

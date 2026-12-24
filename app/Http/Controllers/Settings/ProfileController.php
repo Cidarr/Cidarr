@@ -53,6 +53,8 @@ class ProfileController extends Controller
                 'maxLevel' => $profile->maxLevel(),
                 'videoPreset' => $profile->video_preset,
                 'videoCrf' => $profile->video_crf,
+                'smartQuality' => $profile->smart_quality,
+                'smartQualityTarget' => $profile->smart_quality_target,
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
                 'enforceMaxBitrate' => $profile->enforce_max_bitrate,
                 'bitrateLimits' => $profile->bitrateLimits(),
@@ -74,6 +76,7 @@ class ProfileController extends Controller
                 'seriesCount' => (int) ($profile->getAttribute('series_count') ?? 0),
             ])->values()->all(),
             'presets' => PlaybackProfile::VIDEO_PRESETS,
+            'smartQualityTargets' => PlaybackProfile::SMART_QUALITY_TARGETS,
             'stereoBitrateOptions' => PlaybackProfile::STEREO_BITRATE_OPTIONS,
             'availableTags' => $this->availableArrTags($profiles),
             'languageOptions' => LanguageCode::options(),
@@ -246,6 +249,12 @@ class ProfileController extends Controller
             'max_frame_rate' => $request->filled('max_frame_rate') ? (float) $request->input('max_frame_rate') : null,
             'video_preset' => $request->string('video_preset')->toString(),
             'video_crf' => $request->integer('video_crf'),
+            'smart_quality' => $request->has('smart_quality')
+                ? $request->boolean('smart_quality')
+                : ($existing !== null ? $existing->smart_quality : $defaults->smartQuality),
+            'smart_quality_target' => $request->has('smart_quality_target')
+                ? $request->integer('smart_quality_target')
+                : ($existing !== null ? $existing->smart_quality_target : $defaults->smartQualityTarget),
             'limit_max_bitrate' => $limitMaxBitrate,
             'enforce_max_bitrate' => $limitMaxBitrate
                 && ($request->has('enforce_max_bitrate')

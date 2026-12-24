@@ -5,6 +5,7 @@ namespace App\Enums;
 enum ConversionStatus: string
 {
     case Queued = 'queued';
+    case Sampling = 'sampling';
     case Converting = 'converting';
     case Verifying = 'verifying';
     case Replacing = 'replacing';
@@ -18,7 +19,7 @@ enum ConversionStatus: string
      */
     public static function active(): array
     {
-        return [self::Queued, self::Converting, self::Verifying, self::Replacing];
+        return [self::Queued, self::Sampling, self::Converting, self::Verifying, self::Replacing];
     }
 
     /**
@@ -38,6 +39,7 @@ enum ConversionStatus: string
     {
         return match ($this) {
             self::Queued => 'Queued',
+            self::Sampling => 'Sampling',
             self::Converting => 'Converting',
             self::Verifying => 'Verifying',
             self::Replacing => 'Replacing',

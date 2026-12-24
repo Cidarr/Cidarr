@@ -1,4 +1,4 @@
-# Encode video #0 to H.264 1918×800 (CRF 22).
+# Encode video #0 to H.264 1918×800 (smart quality 95/100).
 # Make a default AAC stereo track in English from audio #1 (TrueHD 5.1).
 # Convert audio #1 (TrueHD 5.1) to AC-3 5.1.
 # Copy audio #2 (AC-3 5.1) as it is.

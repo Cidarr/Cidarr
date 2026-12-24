@@ -67,7 +67,7 @@ final readonly class ProcessConversion
             $replacement = ReplaceOriginal::replacementPathFor($path, $profile->container);
             $report = $this->checkPlaybackCompatibility->handle($info, $profile);
 
-            if ($report->playsEverywhere()) {
+            if ($report->playsEverywhere() && ! $conversion->force_reencode) {
                 $this->finishIfQueued($conversion, ConversionStatus::Skipped, checks: $report);
                 $this->syncSkippedMediaFile($conversion, $info, $profile, $path, $resolved->profile);
                 Log::info("Skipped {$conversion->fileName()}: already matches its playback profile.", ['path' => $path]);
@@ -88,9 +88,12 @@ final readonly class ProcessConversion
                 return;
             }
 
-            $command = $this->convertMediaFile->plan($info, $profile, $path, $replacement);
+            $command = $this->convertMediaFile->plan($info, $profile, $path, $replacement, $conversion->force_reencode);
+            $initialStatus = $profile->smartQuality && $command->reencodesVideo()
+                ? ConversionStatus::Sampling
+                : ConversionStatus::Converting;
 
-            if (! $this->claimForConverting($conversion, $command, $report, $info->duration)) {
+            if (! $this->claimForConverting($conversion, $command, $report, $info->duration, $initialStatus)) {
                 return;
             }
 
@@ -117,12 +120,29 @@ final readonly class ProcessConversion
                         throw new ConversionInterrupted;
                     }
 
-                    $conversion->update(['status' => $phase]);
+                    $conversion->update(['status' => $phase, 'phase_detail' => null]);
                 },
                 onStart: $onStart,
                 settings: $mediaManagement,
                 onOutput: static function (string $output) use (&$ffmpegOutput): void {
                     $ffmpegOutput = $output;
+                },
+                onPhaseDetail: function (string $detail) use ($conversion, $isInterrupted): void {
+                    if ($this->cancelRequested($conversion)) {
+                        throw new ConversionCancelled;
+                    }
+
+                    if ($isInterrupted !== null && $isInterrupted()) {
+                        throw new ConversionInterrupted;
+                    }
+
+                    $conversion->update(['phase_detail' => $detail]);
+                },
+                onCommandUpdated: function (FfmpegCommand $updated) use ($conversion): void {
+                    $conversion->update([
+                        'steps' => $updated->steps->all(),
+                        'command' => $this->formatCommand($updated),
+                    ]);
                 },
             );
 
@@ -176,6 +196,7 @@ final readonly class ProcessConversion
 
         $conversion->update([
             'status' => ConversionStatus::Queued,
+            'phase_detail' => null,
             'steps' => null,
             'checks' => null,
             'command' => null,
@@ -188,13 +209,14 @@ final readonly class ProcessConversion
         ]);
     }
 
-    private function claimForConverting(Conversion $conversion, FfmpegCommand $command, CompatibilityReport $report, ?float $duration): bool
+    private function claimForConverting(Conversion $conversion, FfmpegCommand $command, CompatibilityReport $report, ?float $duration, ConversionStatus $initialStatus = ConversionStatus::Converting): bool
     {
         $claimed = Conversion::query()
             ->whereKey($conversion->id)
             ->where('status', ConversionStatus::Queued->value)
             ->update([
-                'status' => ConversionStatus::Converting->value,
+                'status' => $initialStatus->value,
+                'phase_detail' => null,
                 'steps' => $command->steps->toJson(),
                 'checks' => json_encode($report->checksAsArray(), JSON_THROW_ON_ERROR),
                 'command' => $this->formatCommand($command),
@@ -274,6 +296,7 @@ final readonly class ProcessConversion
             ->whereIn('status', ConversionStatus::active())
             ->update([
                 'status' => $status->value,
+                'phase_detail' => null,
                 'error' => $error,
                 'ffmpeg_output' => $ffmpegOutput,
                 'finished_at' => now(),

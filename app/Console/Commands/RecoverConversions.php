@@ -23,12 +23,14 @@ class RecoverConversions extends Command
 
         DB::transaction(function () use (&$messages): void {
             Conversion::query()
-                ->whereIn('status', [ConversionStatus::Converting, ConversionStatus::Verifying])
+                ->whereIn('status', [ConversionStatus::Sampling, ConversionStatus::Converting, ConversionStatus::Verifying])
                 ->get()
                 ->each(function (Conversion $conversion) use (&$messages): void {
                     foreach (ContainerFormat::cases() as $container) {
                         File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($conversion->path, $container)));
                     }
+
+                    File::delete(File::glob(File::dirname($conversion->path).'/.cidarr-sample-*'));
 
                     if ($conversion->cancel_requested) {
                         $conversion->finish(ConversionStatus::Cancelled);
@@ -37,10 +39,15 @@ class RecoverConversions extends Command
                         return;
                     }
 
-                    $phase = $conversion->status === ConversionStatus::Verifying ? 'verified' : 'converted';
+                    $phase = match ($conversion->status) {
+                        ConversionStatus::Sampling => 'sampled',
+                        ConversionStatus::Verifying => 'verified',
+                        default => 'converted',
+                    };
 
                     $conversion->update([
                         'status' => ConversionStatus::Queued,
+                        'phase_detail' => null,
                         'steps' => null,
                         'command' => null,
                         'duration' => null,

@@ -51,6 +51,7 @@ class HandleInertiaRequests extends Middleware
         return [
             ...parent::share($request),
             'instanceName' => fn (): string => HostSettings::current()->instanceName,
+            'isProduction' => fn (): bool => app()->isProduction(),
             'uiSettings' => fn (): array => UiSettings::current()->toArray(),
             'canLogout' => fn (): bool => $request->user() !== null && ! (bool) $request->attributes->get('auth_bypassed', false),
             'currentUsername' => fn (): ?string => $request->user() instanceof User ? $request->user()->username : null,
