@@ -2,6 +2,7 @@
 
 namespace App\Actions;
 
+use App\Data\AudioStream;
 use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\PlannedTrack;
@@ -18,18 +19,28 @@ final readonly class BuildFfmpegCommand
         private PlanVideoTrack $planVideoTrack,
         private PlanAudioTracks $planAudioTracks,
         private PlanSubtitleTracks $planSubtitleTracks,
+        private FilterSubtitleTracks $filterSubtitleTracks = new FilterSubtitleTracks,
+        private PlanExternalSubtitles $planExternalSubtitles = new PlanExternalSubtitles,
     ) {}
 
     public function handle(MediaInfo $info, PlaybackProfile $profile, string $input, string $output): FfmpegCommand
     {
         $video = $info->primaryVideo() ?? throw new InvalidArgumentException("{$info->fileName} has no video track to convert.");
         $report = $this->checkPlaybackCompatibility->handle($info, $profile);
+        $filteredSubtitles = $this->filterSubtitleTracks->handle($info->subtitleStreams, $profile);
+        $primaryAudio = $info->audioStreams->first(fn (AudioStream $stream): bool => $stream->disposition->default)
+            ?? $info->audioStreams->first();
+        $burnSubtitle = $this->planVideoTrack->willReencode($video, $profile, $report)
+            ? $this->filterSubtitleTracks->pickForcedImageToBurn($filteredSubtitles['kept'], $profile, $primaryAudio?->language)
+            : null;
+        $externalSubtitles = $this->planExternalSubtitles->handle($filteredSubtitles['kept'], $profile, $output);
 
-        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report)])
+        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report, $burnSubtitle)])
             ->concat($this->planAudioTracks->handle($info->audioStreams, $report->mainAudioTracks, $profile))
-            ->concat($this->planSubtitleTracks->handle($info->subtitleStreams, $profile));
+            ->concat($this->planSubtitleTracks->handle($info->subtitleStreams, $profile, $burnSubtitle?->index, $externalSubtitles));
 
         $kept = $tracks->reject(fn (PlannedTrack $track): bool => $track->dropped)->values();
+        $filterComplex = $kept->first(fn (PlannedTrack $track): bool => $track->filterComplex !== null)?->filterComplex;
 
         return new FfmpegCommand(
             arguments: collect([
@@ -37,8 +48,9 @@ final readonly class BuildFfmpegCommand
                 '-nostdin',
                 ...($info->isLegacyContainer() ? ['-fflags', '+genpts'] : []), // legacy containers (AVI, MPG, TS, VOB) often lack PTS, which breaks MP4 muxing with non-monotonic DTS
                 '-i', $input,
+                ...($filterComplex !== null ? ['-filter_complex', $filterComplex] : []),
             ])
-                ->concat($kept->flatMap(fn (PlannedTrack $track): array => ['-map', "0:{$track->source}"]))
+                ->concat($kept->flatMap(fn (PlannedTrack $track): array => ['-map', $track->mapSource ?? "0:{$track->source}"]))
                 ->concat($this->optionsByOutputPosition($kept))
                 ->concat([
                     '-map_metadata', '0',
@@ -54,6 +66,8 @@ final readonly class BuildFfmpegCommand
             tracks: $kept,
             output: $output,
             frameRate: $this->planVideoTrack->outputFrameRate($video, $profile) ?? $video->frameRate,
+            externalSubtitles: $externalSubtitles,
+            input: $input,
         );
     }
 

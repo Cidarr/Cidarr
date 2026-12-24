@@ -7,6 +7,8 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileRequest;
 use App\Models\Movie;
@@ -54,6 +56,12 @@ class ProfileController extends Controller
                 'dropAccessibility' => $profile->drop_accessibility,
                 'audioLanguageMode' => $profile->audio_language_mode->value,
                 'audioLanguages' => LanguageCode::normalizeList($profile->audio_languages),
+                'subtitleMode' => $profile->subtitle_mode->value,
+                'subtitleLanguageMode' => $profile->subtitle_language_mode->value,
+                'subtitleLanguages' => LanguageCode::normalizeList($profile->subtitle_languages),
+                'burnForcedImageSubtitles' => $profile->burn_forced_image_subtitles,
+                'dropAssSubtitles' => $profile->drop_ass_subtitles,
+                'fixLanguageTags' => $profile->fix_language_tags,
                 'arrTags' => Profile::normalizeTags($profile->arr_tags),
                 'moviesCount' => (int) ($profile->getAttribute('movies_count') ?? 0),
                 'seriesCount' => (int) ($profile->getAttribute('series_count') ?? 0),
@@ -191,6 +199,18 @@ class ProfileController extends Controller
             ? ($existing !== null ? LanguageCode::normalizeList($existing->audio_languages) : [])
             : LanguageCode::normalizeList($request->input('audio_languages'));
 
+        $subtitleMode = $request->has('subtitle_mode')
+            ? SubtitleMode::from($request->string('subtitle_mode')->toString())
+            : ($existing !== null ? $existing->subtitle_mode : $defaults->subtitleMode);
+
+        $subtitleLanguageMode = $request->has('subtitle_language_mode')
+            ? SubtitleLanguageMode::from($request->string('subtitle_language_mode')->toString())
+            : ($existing !== null ? $existing->subtitle_language_mode : $defaults->subtitleLanguageMode);
+
+        $subtitleLanguages = $subtitleMode === SubtitleMode::Remove || $subtitleLanguageMode === SubtitleLanguageMode::All
+            ? ($existing !== null ? LanguageCode::normalizeList($existing->subtitle_languages) : [])
+            : LanguageCode::normalizeList($request->input('subtitle_languages'));
+
         return [
             'name' => $request->string('name')->toString(),
             'is_default' => $request->boolean('is_default'),
@@ -216,6 +236,18 @@ class ProfileController extends Controller
                 : ($existing !== null ? $existing->drop_accessibility : $defaults->dropAccessibility),
             'audio_language_mode' => $audioLanguageMode,
             'audio_languages' => $audioLanguages,
+            'subtitle_mode' => $subtitleMode,
+            'subtitle_language_mode' => $subtitleLanguageMode,
+            'subtitle_languages' => $subtitleLanguages,
+            'burn_forced_image_subtitles' => $request->has('burn_forced_image_subtitles')
+                ? $request->boolean('burn_forced_image_subtitles')
+                : ($existing !== null ? $existing->burn_forced_image_subtitles : $defaults->burnForcedImageSubtitles),
+            'drop_ass_subtitles' => $request->has('drop_ass_subtitles')
+                ? $request->boolean('drop_ass_subtitles')
+                : ($existing !== null ? $existing->drop_ass_subtitles : $defaults->dropAssSubtitles),
+            'fix_language_tags' => $request->has('fix_language_tags')
+                ? $request->boolean('fix_language_tags')
+                : ($existing !== null ? $existing->fix_language_tags : $defaults->fixLanguageTags),
             'arr_tags' => $request->boolean('is_default')
                 ? []
                 : Profile::normalizeTags($request->input('arr_tags')),

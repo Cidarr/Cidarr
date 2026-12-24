@@ -10,6 +10,7 @@ final readonly class FfmpegCommand
      * @param  Collection<int, string>  $arguments
      * @param  Collection<int, string>  $steps
      * @param  Collection<int, PlannedTrack>  $tracks
+     * @param  Collection<int, PlannedExternalSubtitle>  $externalSubtitles
      */
     public function __construct(
         public Collection $arguments,
@@ -17,6 +18,8 @@ final readonly class FfmpegCommand
         public Collection $tracks,
         public string $output,
         public ?Ratio $frameRate,
+        public Collection $externalSubtitles = new Collection,
+        public ?string $input = null,
     ) {}
 
     /**

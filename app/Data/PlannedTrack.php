@@ -22,6 +22,8 @@ final readonly class PlannedTrack
         public bool $replacesSource = false,
         public bool $dropped = false,
         public bool $enabled = true,
+        public ?string $mapSource = null,
+        public ?string $filterComplex = null,
     ) {}
 
     /**

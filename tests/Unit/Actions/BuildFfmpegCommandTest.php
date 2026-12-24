@@ -13,6 +13,8 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Str;
 
@@ -489,4 +491,119 @@ test('normalizes inconsistent and invalid language tags on audio and subtitle tr
         's:0' => 'fra',
         's:1' => 'und',
     ]);
+});
+
+test('extracts kept text subtitles as external sidecars and drops unmatched or removed subtitles', function () {
+    $universal = PlaybackProfile::universal();
+    $externalProfile = new PlaybackProfile(
+        name: 'External English',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        subtitleMode: SubtitleMode::External,
+        subtitleLanguageMode: SubtitleLanguageMode::Keep,
+        subtitleLanguages: ['eng'],
+    );
+
+    $builder = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks);
+
+    $command = $builder->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => ['language' => 'eng']],
+            ['codec_type' => 'subtitle', 'codec_name' => 'ass', 'tags' => ['language' => 'eng'], 'disposition' => ['forced' => 1]],
+            ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => ['language' => 'fre']],
+            ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'tags' => ['language' => 'eng']],
+        ]),
+        $externalProfile,
+        '/media/Movie.mkv',
+        '/media/.Movie.mp4.partial',
+    );
+
+    expect($command->trackCount('s'))->toBe(0)
+        ->and($command->input)->toBe('/media/Movie.mkv')
+        ->and($command->externalSubtitles->pluck('fileName')->all())->toBe([
+            'Movie.eng.srt',
+            'Movie.eng.forced.ass',
+        ])
+        ->and($command->steps->all())->toContain(
+            'Save subtitle #2 (SRT) to Movie.eng.srt.',
+            'Save subtitle #3 (ASS) to Movie.eng.forced.ass.',
+            'Drop subtitle #4: Subtitle #4 is in French; it will be dropped.',
+            "Drop subtitle #5 (PGS): image subtitles can't be saved as text files.",
+        );
+});
+
+test('burns forced image subtitle after tonemapping when re-encoding, but never forces re-encode on video copy or MKV embedded', function () {
+    $universal = PlaybackProfile::universal();
+    $mp4Burn = new PlaybackProfile(
+        name: 'MP4 Burn',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        burnForcedImageSubtitles: true,
+    );
+    $mkvBurn = new PlaybackProfile(
+        name: 'MKV Burn',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mkv,
+        burnForcedImageSubtitles: true,
+    );
+
+    $builder = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks);
+
+    $hdrWithForcedPgs = mediaInfoWithStreams([
+        compliantVideo(['codec_name' => 'hevc', 'pix_fmt' => 'yuv420p10le', 'color_transfer' => 'smpte2084', 'width' => 3840, 'height' => 2160]),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+        ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'tags' => ['language' => 'eng'], 'disposition' => ['forced' => 1]],
+    ], 'matroska,webm');
+
+    $copyVideoWithForcedPgs = mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+        ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'tags' => ['language' => 'eng'], 'disposition' => ['forced' => 1]],
+    ], 'matroska,webm');
+
+    $burned = $builder->handle($hdrWithForcedPgs, $mp4Burn, 'in.mkv', 'out.mp4');
+    $copied = $builder->handle($copyVideoWithForcedPgs, $mp4Burn, 'in.mkv', 'out.mp4');
+    $mkv = $builder->handle($hdrWithForcedPgs, $mkvBurn, 'in.mkv', 'out.mkv');
+
+    $filterComplex = option($burned, '-filter_complex');
+
+    expect($filterComplex)->toBe('[0:0]scale=1920:1080,tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format=yuv420p[vbase];[0:2]scale=1920:1080[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]')
+        ->and($burned->arguments->contains('[vout]'))->toBeTrue()
+        ->and($burned->arguments->contains('-filter:v:0'))->toBeFalse()
+        ->and($burned->trackCount('s'))->toBe(0)
+        ->and($copied->arguments->contains('-filter_complex'))->toBeFalse()
+        ->and(option($copied, '-c:v:0'))->toBe('copy')
+        ->and($mkv->arguments->contains('-filter_complex'))->toBeFalse()
+        ->and($mkv->trackCount('s'))->toBe(1)
+        ->and(option($mkv, '-c:s:0'))->toBe('copy');
 });

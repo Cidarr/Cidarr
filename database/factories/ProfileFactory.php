@@ -38,6 +38,12 @@ class ProfileFactory extends Factory
             'drop_accessibility' => $universal->dropAccessibility,
             'audio_language_mode' => $universal->audioLanguageMode,
             'audio_languages' => $universal->audioLanguages,
+            'subtitle_mode' => $universal->subtitleMode,
+            'subtitle_language_mode' => $universal->subtitleLanguageMode,
+            'subtitle_languages' => $universal->subtitleLanguages,
+            'burn_forced_image_subtitles' => $universal->burnForcedImageSubtitles,
+            'drop_ass_subtitles' => $universal->dropAssSubtitles,
+            'fix_language_tags' => $universal->fixLanguageTags,
         ];
     }
 }

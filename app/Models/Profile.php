@@ -6,6 +6,8 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 use App\Support\LanguageCode;
 use Database\Factories\ProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -37,6 +39,12 @@ use Illuminate\Support\Str;
  * @property bool $drop_accessibility
  * @property AudioLanguageMode $audio_language_mode
  * @property array<int, string>|null $audio_languages
+ * @property SubtitleMode $subtitle_mode
+ * @property SubtitleLanguageMode $subtitle_language_mode
+ * @property array<int, string>|null $subtitle_languages
+ * @property bool $burn_forced_image_subtitles
+ * @property bool $drop_ass_subtitles
+ * @property bool $fix_language_tags
  * @property array<int, string>|null $arr_tags
  * @property string $rules_hash
  * @property Carbon|null $created_at
@@ -62,6 +70,12 @@ use Illuminate\Support\Str;
     'drop_accessibility',
     'audio_language_mode',
     'audio_languages',
+    'subtitle_mode',
+    'subtitle_language_mode',
+    'subtitle_languages',
+    'burn_forced_image_subtitles',
+    'drop_ass_subtitles',
+    'fix_language_tags',
     'arr_tags',
     'rules_hash',
 ])]
@@ -77,6 +91,7 @@ class Profile extends Model
         static::saving(function (self $profile): void {
             $profile->arr_tags = self::normalizeTags($profile->arr_tags);
             $profile->audio_languages = LanguageCode::normalizeList($profile->audio_languages);
+            $profile->subtitle_languages = LanguageCode::normalizeList($profile->subtitle_languages);
             $profile->rules_hash = self::computeRulesHash($profile->rulesPayload());
         });
     }
@@ -145,7 +160,13 @@ class Profile extends Model
      *     drop_commentary: bool,
      *     drop_accessibility: bool,
      *     audio_language_mode: AudioLanguageMode,
-     *     audio_languages: array<int, string>
+     *     audio_languages: array<int, string>,
+     *     subtitle_mode: SubtitleMode,
+     *     subtitle_language_mode: SubtitleLanguageMode,
+     *     subtitle_languages: array<int, string>,
+     *     burn_forced_image_subtitles: bool,
+     *     drop_ass_subtitles: bool,
+     *     fix_language_tags: bool
      * }>
      */
     public static function builtinDefinitions(): array
@@ -172,6 +193,12 @@ class Profile extends Model
                 'drop_accessibility' => $universal->dropAccessibility,
                 'audio_language_mode' => $universal->audioLanguageMode,
                 'audio_languages' => $universal->audioLanguages,
+                'subtitle_mode' => $universal->subtitleMode,
+                'subtitle_language_mode' => $universal->subtitleLanguageMode,
+                'subtitle_languages' => $universal->subtitleLanguages,
+                'burn_forced_image_subtitles' => $universal->burnForcedImageSubtitles,
+                'drop_ass_subtitles' => $universal->dropAssSubtitles,
+                'fix_language_tags' => $universal->fixLanguageTags,
             ],
         ];
     }
@@ -214,7 +241,13 @@ class Profile extends Model
      *     drop_commentary?: bool,
      *     drop_accessibility?: bool,
      *     audio_language_mode?: AudioLanguageMode|string|null,
-     *     audio_languages?: array<int, string>|null
+     *     audio_languages?: array<int, string>|null,
+     *     subtitle_mode?: SubtitleMode|string|null,
+     *     subtitle_language_mode?: SubtitleLanguageMode|string|null,
+     *     subtitle_languages?: array<int, string>|null,
+     *     burn_forced_image_subtitles?: bool,
+     *     drop_ass_subtitles?: bool,
+     *     fix_language_tags?: bool
      * }  $rules
      */
     public static function computeRulesHash(array $rules): string
@@ -238,6 +271,16 @@ class Profile extends Model
             ? []
             : LanguageCode::normalizeList($rules['audio_languages'] ?? []);
 
+        $subtitleMode = $rules['subtitle_mode'] ?? SubtitleMode::Embedded;
+        $subtitleModeValue = $subtitleMode instanceof SubtitleMode ? $subtitleMode->value : (string) $subtitleMode;
+
+        $subtitleLanguageMode = $rules['subtitle_language_mode'] ?? SubtitleLanguageMode::All;
+        $subtitleLanguageModeValue = $subtitleLanguageMode instanceof SubtitleLanguageMode ? $subtitleLanguageMode->value : (string) $subtitleLanguageMode;
+
+        $subtitleLanguages = $subtitleModeValue === SubtitleMode::Remove->value || $subtitleLanguageModeValue === SubtitleLanguageMode::All->value
+            ? []
+            : LanguageCode::normalizeList($rules['subtitle_languages'] ?? []);
+
         $payload = [
             'max_long_side' => $rules['max_long_side'],
             'max_short_side' => $rules['max_short_side'],
@@ -249,25 +292,22 @@ class Profile extends Model
             'bitrate_ladder' => $rules['limit_max_bitrate'] ? $rules['bitrate_ladder'] : null,
             'stereo_bitrate' => (int) $rules['stereo_bitrate'],
             'surround_bitrate' => (int) $rules['surround_bitrate'],
+            'container' => $containerValue,
+            'audio_mode' => $audioModeValue,
+            'keep_main_audio_only' => (bool) ($rules['keep_main_audio_only'] ?? false),
+            'drop_commentary' => (bool) ($rules['drop_commentary'] ?? false),
+            'drop_accessibility' => (bool) ($rules['drop_accessibility'] ?? false),
+            'audio_language_mode' => $languageModeValue,
+            'audio_languages' => $languages,
+            'subtitle_mode' => $subtitleModeValue,
+            'subtitle_language_mode' => $subtitleModeValue === SubtitleMode::Remove->value ? SubtitleLanguageMode::All->value : $subtitleLanguageModeValue,
+            'subtitle_languages' => $subtitleLanguages,
+            'burn_forced_image_subtitles' => (bool) ($rules['burn_forced_image_subtitles'] ?? false),
+            'drop_ass_subtitles' => $containerValue === ContainerFormat::Mp4->value
+                && $subtitleModeValue === SubtitleMode::Embedded->value
+                && (bool) ($rules['drop_ass_subtitles'] ?? true),
+            'fix_language_tags' => (bool) ($rules['fix_language_tags'] ?? false),
         ];
-
-        $hasNonDefaultContainerOrAudio = $containerValue !== ContainerFormat::Mp4->value
-            || $audioModeValue !== AudioMode::Universal->value
-            || (bool) ($rules['keep_main_audio_only'] ?? false)
-            || (bool) ($rules['drop_commentary'] ?? false)
-            || (bool) ($rules['drop_accessibility'] ?? false)
-            || $languageModeValue !== AudioLanguageMode::All->value
-            || $languages !== [];
-
-        if ($hasNonDefaultContainerOrAudio) {
-            $payload['container'] = $containerValue;
-            $payload['audio_mode'] = $audioModeValue;
-            $payload['keep_main_audio_only'] = (bool) ($rules['keep_main_audio_only'] ?? false);
-            $payload['drop_commentary'] = (bool) ($rules['drop_commentary'] ?? false);
-            $payload['drop_accessibility'] = (bool) ($rules['drop_accessibility'] ?? false);
-            $payload['audio_language_mode'] = $languageModeValue;
-            $payload['audio_languages'] = $languages;
-        }
 
         return hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
     }
@@ -373,6 +413,12 @@ class Profile extends Model
                 'drop_accessibility' => $defaults['drop_accessibility'],
                 'audio_language_mode' => $defaults['audio_language_mode'],
                 'audio_languages' => $defaults['audio_languages'],
+                'subtitle_mode' => $defaults['subtitle_mode'],
+                'subtitle_language_mode' => $defaults['subtitle_language_mode'],
+                'subtitle_languages' => $defaults['subtitle_languages'],
+                'burn_forced_image_subtitles' => $defaults['burn_forced_image_subtitles'],
+                'drop_ass_subtitles' => $defaults['drop_ass_subtitles'],
+                'fix_language_tags' => $defaults['fix_language_tags'],
             ]);
     }
 
@@ -402,6 +448,12 @@ class Profile extends Model
             'drop_accessibility' => $defaults['drop_accessibility'],
             'audio_language_mode' => $defaults['audio_language_mode'],
             'audio_languages' => $defaults['audio_languages'],
+            'subtitle_mode' => $defaults['subtitle_mode'],
+            'subtitle_language_mode' => $defaults['subtitle_language_mode'],
+            'subtitle_languages' => $defaults['subtitle_languages'],
+            'burn_forced_image_subtitles' => $defaults['burn_forced_image_subtitles'],
+            'drop_ass_subtitles' => $defaults['drop_ass_subtitles'],
+            'fix_language_tags' => $defaults['fix_language_tags'],
             'arr_tags' => [],
         ]);
 
@@ -438,6 +490,8 @@ class Profile extends Model
         $container = $this->container ?? ContainerFormat::Mp4;
         $audioMode = $this->audio_mode ?? AudioMode::Universal;
         $audioLanguageMode = $this->audio_language_mode ?? AudioLanguageMode::All;
+        $subtitleMode = $this->subtitle_mode ?? SubtitleMode::Embedded;
+        $subtitleLanguageMode = $this->subtitle_language_mode ?? SubtitleLanguageMode::All;
 
         return new PlaybackProfile(
             name: $this->name,
@@ -460,6 +514,12 @@ class Profile extends Model
             dropAccessibility: (bool) $this->drop_accessibility,
             audioLanguageMode: $audioLanguageMode,
             audioLanguages: LanguageCode::normalizeList($this->audio_languages),
+            subtitleMode: $subtitleMode,
+            subtitleLanguageMode: $subtitleLanguageMode,
+            subtitleLanguages: LanguageCode::normalizeList($this->subtitle_languages),
+            burnForcedImageSubtitles: (bool) $this->burn_forced_image_subtitles,
+            dropAssSubtitles: (bool) $this->drop_ass_subtitles,
+            fixLanguageTags: (bool) $this->fix_language_tags,
         );
     }
 
@@ -480,7 +540,13 @@ class Profile extends Model
      *     drop_commentary: bool,
      *     drop_accessibility: bool,
      *     audio_language_mode: AudioLanguageMode,
-     *     audio_languages: array<int, string>
+     *     audio_languages: array<int, string>,
+     *     subtitle_mode: SubtitleMode,
+     *     subtitle_language_mode: SubtitleLanguageMode,
+     *     subtitle_languages: array<int, string>,
+     *     burn_forced_image_subtitles: bool,
+     *     drop_ass_subtitles: bool,
+     *     fix_language_tags: bool
      * }
      */
     private function rulesPayload(): array
@@ -502,6 +568,12 @@ class Profile extends Model
             'drop_accessibility' => (bool) $this->drop_accessibility,
             'audio_language_mode' => $this->audio_language_mode ?? AudioLanguageMode::All,
             'audio_languages' => LanguageCode::normalizeList($this->audio_languages),
+            'subtitle_mode' => $this->subtitle_mode ?? SubtitleMode::Embedded,
+            'subtitle_language_mode' => $this->subtitle_language_mode ?? SubtitleLanguageMode::All,
+            'subtitle_languages' => LanguageCode::normalizeList($this->subtitle_languages),
+            'burn_forced_image_subtitles' => (bool) $this->burn_forced_image_subtitles,
+            'drop_ass_subtitles' => (bool) $this->drop_ass_subtitles,
+            'fix_language_tags' => (bool) $this->fix_language_tags,
         ];
     }
 
@@ -543,6 +615,12 @@ class Profile extends Model
             'drop_accessibility' => 'boolean',
             'audio_language_mode' => AudioLanguageMode::class,
             'audio_languages' => 'array',
+            'subtitle_mode' => SubtitleMode::class,
+            'subtitle_language_mode' => SubtitleLanguageMode::class,
+            'subtitle_languages' => 'array',
+            'burn_forced_image_subtitles' => 'boolean',
+            'drop_ass_subtitles' => 'boolean',
+            'fix_language_tags' => 'boolean',
             'arr_tags' => 'array',
         ];
     }

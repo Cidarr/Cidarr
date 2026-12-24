@@ -139,8 +139,8 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 
 - [x] Keep chapters.
 - [x] Fix missing and inconsistent language tags.
-- [ ] Optionally save subtitles as separate files, named the way Bazarr and Jellyfin expect.
-- [ ] Optionally burn forced image subtitles into the video when Cidarr re-encodes it, so translations of foreign dialogue are not lost.
+- [x] Optionally save subtitles as separate files, named the way Bazarr and Jellyfin expect.
+- [x] Optionally burn forced image subtitles into the video when Cidarr re-encodes it, so translations of foreign dialogue are not lost.
 - [x] Stop players from turning on the first subtitle when no subtitle is marked as default. ffmpeg marks it in MP4 files ([ffmpeg #9867](https://trac.ffmpeg.org/ticket/9867)). A possible fix is to clear the "enabled" bit in the track header after converting.
 
 ### Other

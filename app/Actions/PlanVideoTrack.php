@@ -6,6 +6,7 @@ use App\Data\CompatibilityReport;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
 use App\Data\Ratio;
+use App\Data\SubtitleStream;
 use App\Data\VideoStream;
 use App\Enums\ProblemArea;
 use App\Support\MediaLabel;
@@ -31,7 +32,16 @@ final class PlanVideoTrack
         52 => ['maxFs' => 36_864, 'maxMbPerSec' => 2_073_600, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
     ];
 
-    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report): PlannedTrack
+    public function willReencode(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report): bool
+    {
+        if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
+            return false;
+        }
+
+        return $this->bitstreamFixTrack($video, $profile, $report) === null;
+    }
+
+    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null): PlannedTrack
     {
         if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
             $codec = MediaLabel::codec($video->codec);
@@ -69,6 +79,7 @@ final class PlanVideoTrack
             $frameRate !== null ? 'reduce to '.Number::format($frameRate->value(), maxPrecision: 3).' fps' : null,
             $video->dynamicRange->isHdr() ? "tonemap {$video->dynamicRange->value} to SDR" : null,
             $video->hasClosedCaptions ? 'strip embedded closed captions' : null,
+            $burnSubtitle !== null ? "burn forced subtitle #{$burnSubtitle->index}" : null,
         ])->filter();
 
         $bitrateOptions = $profile->limitMaxBitrate
@@ -84,11 +95,16 @@ final class PlanVideoTrack
             default => "CRF {$profile->videoCrf}",
         };
 
+        $filterComplex = $burnSubtitle !== null
+            // overlay runs after scale and tonemap so SDR bitmap subtitles are sized to the output frame and never HDR-tonemapped
+            ? "[0:{$video->index}]{$filters->join(',')}[vbase];[0:{$burnSubtitle->index}]scale={$width}:{$height}[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]"
+            : null;
+
         return new PlannedTrack(
             type: 'v',
             source: $video->index,
             options: [
-                '-filter:{track}', $filters->join(','),
+                ...($filterComplex === null ? ['-filter:{track}', $filters->join(',')] : []),
                 '-c:{track}', 'libx264',
                 '-preset:{track}', $profile->videoPreset,
                 '-profile:{track}', 'high',
@@ -99,6 +115,8 @@ final class PlanVideoTrack
             ],
             step: "Encode video #{$video->index} to H.264 {$width}×{$height} ({$qualitySummary})"
                 .($changes->isEmpty() ? '' : ': '.$changes->join(', ', ' and ')).'.',
+            mapSource: $filterComplex !== null ? '[vout]' : null,
+            filterComplex: $filterComplex,
         );
     }
 

@@ -6,6 +6,8 @@ use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 use App\Models\Profile;
 use App\Support\LanguageCode;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -42,6 +44,14 @@ class ProfileRequest extends FormRequest
         } elseif ($rawLanguages === null) {
             $this->merge(['audio_languages' => []]);
         }
+
+        $rawSubtitleLanguages = $this->input('subtitle_languages');
+
+        if (is_string($rawSubtitleLanguages) || is_array($rawSubtitleLanguages)) {
+            $this->merge(['subtitle_languages' => LanguageCode::normalizeList($rawSubtitleLanguages)]);
+        } elseif ($rawSubtitleLanguages === null) {
+            $this->merge(['subtitle_languages' => []]);
+        }
     }
 
     /**
@@ -54,6 +64,10 @@ class ProfileRequest extends FormRequest
         $excludeBitrates = Rule::excludeIf(! $this->boolean('limit_max_bitrate'));
         $languageMode = $this->string('audio_language_mode', AudioLanguageMode::All->value)->toString();
         $requiresLanguages = in_array($languageMode, [AudioLanguageMode::Keep->value, AudioLanguageMode::Skip->value], true);
+        $subtitleMode = $this->string('subtitle_mode', SubtitleMode::Embedded->value)->toString();
+        $subtitleLanguageMode = $this->string('subtitle_language_mode', SubtitleLanguageMode::All->value)->toString();
+        $requiresSubtitleLanguages = $subtitleMode !== SubtitleMode::Remove->value
+            && in_array($subtitleLanguageMode, [SubtitleLanguageMode::Keep->value, SubtitleLanguageMode::Skip->value], true);
 
         return [
             'name' => [
@@ -94,6 +108,18 @@ class ProfileRequest extends FormRequest
                 'max:50',
             ],
             'audio_languages.*' => ['string', 'regex:/^[a-z]{2,3}$/'],
+            'subtitle_mode' => ['sometimes', 'required', Rule::enum(SubtitleMode::class)],
+            'subtitle_language_mode' => ['sometimes', 'required', Rule::enum(SubtitleLanguageMode::class)],
+            'subtitle_languages' => [
+                $requiresSubtitleLanguages ? 'required' : 'nullable',
+                'array',
+                ...($requiresSubtitleLanguages ? ['min:1'] : []),
+                'max:50',
+            ],
+            'subtitle_languages.*' => ['string', 'regex:/^[a-z]{2,3}$/'],
+            'burn_forced_image_subtitles' => ['sometimes', 'boolean'],
+            'drop_ass_subtitles' => ['sometimes', 'boolean'],
+            'fix_language_tags' => ['sometimes', 'boolean'],
             'arr_tags' => ['nullable', 'array', 'max:50'],
             'arr_tags.*' => ['string', 'max:64'],
         ];
@@ -109,6 +135,8 @@ class ProfileRequest extends FormRequest
             'max_short_side.lte' => 'The short side must not exceed the long side.',
             'audio_languages.required' => 'Select at least one language when filtering audio languages.',
             'audio_languages.min' => 'Select at least one language when filtering audio languages.',
+            'subtitle_languages.required' => 'Select at least one language when filtering subtitle languages.',
+            'subtitle_languages.min' => 'Select at least one language when filtering subtitle languages.',
         ];
     }
 }

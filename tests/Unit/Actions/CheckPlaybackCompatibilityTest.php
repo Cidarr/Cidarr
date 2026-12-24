@@ -10,6 +10,8 @@ use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
 use App\Enums\ProblemArea;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 
 function checkUniversal(MediaInfo $info): CompatibilityReport
 {
@@ -167,13 +169,33 @@ test('drops image subtitles and keeps text subtitles', function (MediaInfo $info
     'text subtitles only' => [fn () => mediaInfoFixture('generated/subtitles'), []],
 ]);
 
-test('notes that ASS subtitles lose their styling without counting it as a problem', function () {
-    $report = checkUniversal(mediaInfoWithStreams([
-        compliantVideo(),
-        audioTrack('aac', 2, disposition: ['default' => 1]),
-        ['codec_type' => 'subtitle', 'codec_name' => 'ass', 'tags' => ['language' => 'eng']],
-        ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => ['language' => 'eng']],
-    ]));
+test('notes that ASS subtitles lose their styling when keeping ASS as plain MP4 text', function () {
+    $universal = PlaybackProfile::universal();
+    $keepAssAsText = new PlaybackProfile(
+        name: 'Keep ASS as text',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        dropAssSubtitles: false,
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, disposition: ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'ass', 'tags' => ['language' => 'eng']],
+            ['codec_type' => 'subtitle', 'codec_name' => 'subrip', 'tags' => ['language' => 'eng']],
+        ]),
+        $keepAssAsText,
+    );
 
     expect($report->notes->all())->toBe(['Subtitle #2 is ASS; it will become plain text and lose its styling.'])
         ->and($report->playsEverywhere())->toBeTrue();
@@ -481,4 +503,187 @@ test('keepMainAudioOnly drops duplicate tracks and stays compliant after convers
             'Audio #2 (AC-3 5.1) is an extra audio track; it will be dropped.',
             'Audio #3 (AC-3 Stereo) is an extra audio track; it will be dropped.',
         );
+});
+
+test('filters subtitles by language and remove mode without a fallback', function () {
+    $universal = PlaybackProfile::universal();
+    $keepEnglish = new PlaybackProfile(
+        name: 'Keep English Subs',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        subtitleLanguageMode: SubtitleLanguageMode::Keep,
+        subtitleLanguages: ['eng'],
+    );
+    $removeAll = new PlaybackProfile(
+        name: 'No Subs',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        subtitleMode: SubtitleMode::Remove,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $noMatching = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'fre']],
+        ]),
+        $keepEnglish,
+    );
+
+    $removed = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'eng']],
+        ]),
+        $removeAll,
+    );
+
+    expect($noMatching->reasonsFor(ProblemArea::Subtitles)->all())->toBe(['Subtitle #2 is in French; it will be dropped.'])
+        ->and($removed->reasonsFor(ProblemArea::Subtitles)->all())->toBe(['Subtitle #2 will be removed by this profile.']);
+});
+
+test('flags embedded text subtitles for extraction in external subtitle mode', function () {
+    $universal = PlaybackProfile::universal();
+    $externalProfile = new PlaybackProfile(
+        name: 'External Subs',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        subtitleMode: SubtitleMode::External,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $withEmbedded = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'eng']],
+        ]),
+        $externalProfile,
+    );
+
+    $afterExtraction = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+        ]),
+        $externalProfile,
+    );
+
+    expect($withEmbedded->reasonsFor(ProblemArea::Subtitles)->all())->toBe(['Subtitle #2 will be saved as a separate file.'])
+        ->and($afterExtraction->playsEverywhere())->toBeTrue();
+});
+
+test('flags non-standard language tags only when fixLanguageTags is enabled', function () {
+    $universal = PlaybackProfile::universal();
+    $strictTags = new PlaybackProfile(
+        name: 'Clean Tags',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        fixLanguageTags: true,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $messy = mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('aac', 2, ['language' => 'dut'], ['default' => 1]),
+        ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'en']],
+    ]);
+
+    $clean = mediaInfoWithStreams([
+        compliantVideo(),
+        audioTrack('aac', 2, ['language' => 'nld'], ['default' => 1]),
+        ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'eng']],
+        ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'und']],
+    ]);
+
+    expect($compat->handle($messy, $universal)->playsEverywhere())->toBeTrue()
+        ->and($compat->handle($messy, $strictTags)->reasonsFor(ProblemArea::Audio)->all())->toContain("Audio #1 (AAC Stereo) uses language tag 'dut'; it will be normalized to 'nld'.")
+        ->and($compat->handle($messy, $strictTags)->reasonsFor(ProblemArea::Subtitles)->all())->toContain("Subtitle #2 uses language tag 'en'; it will be normalized to 'eng'.")
+        ->and($compat->handle($clean, $strictTags)->playsEverywhere())->toBeTrue();
+});
+
+test('drops ASS and SSA subtitles by default in MP4 embedded mode but keeps them in MKV', function () {
+    $universal = PlaybackProfile::universal();
+    $mkvProfile = new PlaybackProfile(
+        name: 'MKV',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        container: ContainerFormat::Mkv,
+        dropAssSubtitles: true,
+    );
+
+    $compat = new CheckPlaybackCompatibility(new PickMainAudioTracks);
+
+    $mp4Report = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'ass', 'tags' => ['language' => 'eng']],
+            ['codec_type' => 'subtitle', 'codec_name' => 'mov_text', 'tags' => ['language' => 'eng']],
+        ]),
+        $universal,
+    );
+
+    $mkvReport = $compat->handle(
+        mediaInfoWithStreams([
+            compliantVideo(),
+            audioTrack('aac', 2, ['language' => 'eng'], ['default' => 1]),
+            ['codec_type' => 'subtitle', 'codec_name' => 'ass', 'tags' => ['language' => 'eng']],
+        ], 'matroska,webm'),
+        $mkvProfile,
+    );
+
+    expect($mp4Report->reasonsFor(ProblemArea::Subtitles)->all())->toBe(['Subtitle #2 is ASS; MP4 strips its styling, so it will be dropped.'])
+        ->and($mp4Report->notes->all())->toBe([])
+        ->and($mkvReport->playsEverywhere())->toBeTrue();
 });

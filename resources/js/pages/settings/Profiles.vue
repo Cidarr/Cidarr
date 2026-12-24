@@ -2,6 +2,7 @@
 import {
     faCircleInfo,
     faClone,
+    faCog,
     faPlus,
     faRotateLeft,
     faTriangleExclamation,
@@ -12,6 +13,7 @@ import { computed, ref } from 'vue';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import ResetProfileController from '@/actions/App/Http/Controllers/Settings/ResetProfileController';
 import RestoreDefaultProfilesController from '@/actions/App/Http/Controllers/Settings/RestoreDefaultProfilesController';
+import AdvancedSettingsButton from '@/components/AdvancedSettingsButton.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import FieldSet from '@/components/FieldSet.vue';
 import FormGroup from '@/components/FormGroup.vue';
@@ -42,6 +44,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import { useAdvancedSettings } from '@/composables/useAdvancedSettings';
 
 type BitrateLimits = {
     uhd: number;
@@ -53,7 +56,9 @@ type BitrateLimits = {
 type ContainerValue = 'mp4' | 'mkv';
 type AudioModeValue = 'universal' | 'stereo_only' | 'copy';
 type AudioLanguageModeValue = 'all' | 'keep' | 'skip';
-type ModalTab = 'general' | 'video' | 'audio';
+type SubtitleModeValue = 'embedded' | 'external' | 'remove';
+type SubtitleLanguageModeValue = 'all' | 'keep' | 'skip';
+type ModalTab = 'general' | 'video' | 'audio' | 'subtitles';
 
 type ProfileItem = {
     id: number;
@@ -77,6 +82,12 @@ type ProfileItem = {
     dropAccessibility: boolean;
     audioLanguageMode: AudioLanguageModeValue;
     audioLanguages: string[];
+    subtitleMode: SubtitleModeValue;
+    subtitleLanguageMode: SubtitleLanguageModeValue;
+    subtitleLanguages: string[];
+    burnForcedImageSubtitles: boolean;
+    dropAssSubtitles: boolean;
+    fixLanguageTags: boolean;
     arrTags: string[];
     moviesCount: number;
     seriesCount: number;
@@ -196,7 +207,13 @@ const presetLabels: Record<string, string> = {
     veryslow: 'Very slow (smallest files)',
 };
 
-const generalErrorFields = ['name', 'is_default', 'container', 'arr_tags'];
+const generalErrorFields = [
+    'name',
+    'is_default',
+    'container',
+    'arr_tags',
+    'fix_language_tags',
+];
 const videoErrorFields = [
     'max_long_side',
     'max_short_side',
@@ -217,7 +234,16 @@ const audioErrorFields = [
     'audio_language_mode',
     'audio_languages',
 ];
+const subtitleErrorFields = [
+    'subtitle_mode',
+    'subtitle_language_mode',
+    'subtitle_languages',
+    'burn_forced_image_subtitles',
+    'drop_ass_subtitles',
+];
+const advancedErrorFields = ['fix_language_tags'];
 
+const { showAdvancedSettings, toggleAdvancedSettings } = useAdvancedSettings();
 const isModalOpen = ref(false);
 const activeTab = ref<ModalTab>('general');
 const editing = ref<ProfileItem | null>(null);
@@ -251,8 +277,50 @@ const form = useForm({
     drop_accessibility: false,
     audio_language_mode: 'all' as AudioLanguageModeValue,
     audio_languages: [] as string[],
+    subtitle_mode: 'embedded' as SubtitleModeValue,
+    subtitle_language_mode: 'all' as SubtitleLanguageModeValue,
+    subtitle_languages: [] as string[],
+    burn_forced_image_subtitles: false,
+    drop_ass_subtitles: true,
+    fix_language_tags: false,
     arr_tags: [] as string[],
 });
+
+const subtitleModeOptions = computed<
+    {
+        value: SubtitleModeValue;
+        title: string;
+        useCase: string;
+        description: string;
+    }[]
+>(() => [
+    {
+        value: 'embedded',
+        title: 'Keep embedded',
+        useCase: 'Best for single-file libraries',
+        description:
+            form.container === 'mkv'
+                ? 'Keeps all subtitles inside the MKV — including PGS/VobSub picture subtitles and styled ASS.'
+                : 'Keeps text subtitles inside the MP4 as plain text. Picture subtitles (PGS/VobSub) cannot fit in MP4.',
+    },
+    {
+        value: 'external',
+        title: 'Save as separate files',
+        useCase: 'Best for Bazarr, Jellyfin & styled anime subs',
+        description:
+            'Saves text subtitles (.srt, .ass, .vtt) next to the video with styling intact — named for Jellyfin, Plex & Bazarr (never overwrites existing files) — and removes the embedded copy.',
+    },
+    {
+        value: 'remove',
+        title: 'Remove all',
+        useCase: 'Best if you download subtitles separately',
+        description: 'Strips all embedded subtitles from the file.',
+    },
+]);
+
+const burnInNotNeeded = computed(
+    () => form.container === 'mkv' && form.subtitle_mode === 'embedded',
+);
 
 const languageLabelMap = computed(() => {
     const map: Record<string, string> = {};
@@ -383,12 +451,91 @@ const liveSummary = computed(() => {
         extras.push(`skip ${formatLanguages(form.audio_languages)}`);
     }
 
-    return [
+    const subtitleParts: string[] = [];
+
+    if (form.subtitle_mode === 'external') {
+        subtitleParts.push('External subs');
+    } else if (form.subtitle_mode === 'remove') {
+        subtitleParts.push('No subs');
+    }
+
+    if (form.subtitle_mode !== 'remove') {
+        if (form.burn_forced_image_subtitles && !burnInNotNeeded.value) {
+            subtitleParts.push('burn forced');
+        }
+
+        if (
+            form.container === 'mp4' &&
+            form.subtitle_mode === 'embedded' &&
+            !form.drop_ass_subtitles
+        ) {
+            subtitleParts.push('keep ASS as text');
+        }
+
+        if (
+            form.subtitle_language_mode === 'keep' &&
+            form.subtitle_languages.length > 0
+        ) {
+            subtitleParts.push(
+                `keep ${formatLanguages(form.subtitle_languages)} subs`,
+            );
+        } else if (
+            form.subtitle_language_mode === 'skip' &&
+            form.subtitle_languages.length > 0
+        ) {
+            subtitleParts.push(
+                `skip ${formatLanguages(form.subtitle_languages)} subs`,
+            );
+        }
+    }
+
+    const summaryParts = [
         form.container.toUpperCase(),
         `H.264 ${res} @ ${fps}`,
         `CRF ${form.video_crf} (${form.video_preset})`,
         extras.length > 0 ? `${audio} · ${extras.join(', ')}` : audio,
-    ].join(' · ');
+    ];
+
+    if (subtitleParts.length > 0) {
+        summaryParts.push(subtitleParts.join(', '));
+    }
+
+    return summaryParts.join(' · ');
+});
+
+const subtitleOutcomePreview = computed(() => {
+    if (form.subtitle_mode === 'remove') {
+        return 'Result: All embedded subtitles are removed from the file.';
+    }
+
+    const langCount = form.subtitle_languages.length;
+    const languageClause =
+        form.subtitle_language_mode === 'keep' && langCount > 0
+            ? `in ${formatLanguages(form.subtitle_languages)}`
+            : form.subtitle_language_mode === 'skip' && langCount > 0
+              ? `except ${formatLanguages(form.subtitle_languages)}`
+              : 'in all languages';
+
+    if (form.subtitle_mode === 'external') {
+        const imageClause = form.burn_forced_image_subtitles
+            ? 'Forced picture subtitles are burned in when video re-encodes; other picture subtitles are dropped.'
+            : 'Picture subtitles (PGS/VobSub) are dropped.';
+
+        return `Result: Text subtitles (${languageClause}) are saved as separate .srt/.ass/.vtt files next to the video and omitted from the ${form.container.toUpperCase()}. ${imageClause}`;
+    }
+
+    if (form.container === 'mkv') {
+        return `Result: All subtitles (${languageClause}) — text, styled ASS, and PGS/VobSub — are kept embedded in the MKV.`;
+    }
+
+    const assClause = form.drop_ass_subtitles
+        ? 'Styled ASS/SSA subtitles are dropped; other text subtitles'
+        : 'Text subtitles (including unstyled ASS/SSA)';
+    const imageClause = form.burn_forced_image_subtitles
+        ? 'Forced picture subtitles are burned in when video re-encodes; other picture subtitles are dropped.'
+        : 'Picture subtitles (PGS/VobSub) are dropped.';
+
+    return `Result: ${assClause} (${languageClause}) are kept inside the MP4 as plain text. ${imageClause}`;
 });
 
 const audioOutcomePreview = computed(() => {
@@ -465,6 +612,11 @@ const tabHasErrors = computed<Record<ModalTab, boolean>>(() => {
                 (field) => key === field || key.startsWith(`${field}.`),
             ),
         ),
+        subtitles: keys.some((key) =>
+            subtitleErrorFields.some(
+                (field) => key === field || key.startsWith(`${field}.`),
+            ),
+        ),
     };
 });
 
@@ -537,6 +689,12 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.drop_accessibility = profile.dropAccessibility;
     form.audio_language_mode = profile.audioLanguageMode;
     form.audio_languages = [...profile.audioLanguages];
+    form.subtitle_mode = profile.subtitleMode;
+    form.subtitle_language_mode = profile.subtitleLanguageMode;
+    form.subtitle_languages = [...profile.subtitleLanguages];
+    form.burn_forced_image_subtitles = profile.burnForcedImageSubtitles;
+    form.drop_ass_subtitles = profile.dropAssSubtitles;
+    form.fix_language_tags = profile.fixLanguageTags;
     form.arr_tags = cloned ? [] : [...profile.arrTags];
     resolutionChoice.value = resolutionFromProfile(profile);
     frameRateChoice.value = frameRateFromProfile(profile);
@@ -565,6 +723,12 @@ function openAdd(): void {
     form.drop_accessibility = false;
     form.audio_language_mode = 'all';
     form.audio_languages = [];
+    form.subtitle_mode = 'embedded';
+    form.subtitle_language_mode = 'all';
+    form.subtitle_languages = [];
+    form.burn_forced_image_subtitles = false;
+    form.drop_ass_subtitles = true;
+    form.fix_language_tags = false;
     form.arr_tags = [];
     resolutionChoice.value = '1080p';
     frameRateChoice.value = '30';
@@ -589,13 +753,19 @@ function save(): void {
         onSuccess: () => {
             isModalOpen.value = false;
         },
-        onError: () => {
+        onError: (errors: Record<string, string>) => {
+            if (advancedErrorFields.some((field) => field in errors)) {
+                showAdvancedSettings.value = true;
+            }
+
             if (tabHasErrors.value.general) {
                 activeTab.value = 'general';
             } else if (tabHasErrors.value.video) {
                 activeTab.value = 'video';
             } else if (tabHasErrors.value.audio) {
                 activeTab.value = 'audio';
+            } else if (tabHasErrors.value.subtitles) {
+                activeTab.value = 'subtitles';
             }
         },
     };
@@ -717,6 +887,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
         <Head title="Profiles" />
 
         <PageToolbar>
+            <AdvancedSettingsButton />
             <PageToolbarButton
                 label="Restore Defaults"
                 :icon="faRotateLeft"
@@ -730,9 +901,10 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
         <PageContentBody>
             <FieldSet legend="Playback Profiles">
                 <p class="mb-4 text-sm text-muted-foreground">
-                    Profiles define the container, video, and audio rules Cidarr
-                    checks and converts files against. You can edit built-in
-                    profiles freely and restore their defaults at any time.
+                    Profiles define the container, video, audio, and subtitle
+                    rules Cidarr checks and converts files against. You can edit
+                    built-in profiles freely and restore their defaults at any
+                    time.
                 </p>
 
                 <div class="flex flex-wrap gap-2.5">
@@ -827,7 +999,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         : '1 track / lang'
                                 }}
                             </Badge>
-                            <template v-else>
+                            <template v-else-if="activeTab === 'audio'">
                                 <Badge
                                     v-if="profile.dropCommentary"
                                     variant="outline"
@@ -854,6 +1026,63 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         : 'Skip'
                                 }}:
                                 {{ formatLanguages(profile.audioLanguages) }}
+                            </Badge>
+                            <Badge
+                                v-if="profile.subtitleMode === 'external'"
+                                variant="secondary"
+                            >
+                                External subs
+                            </Badge>
+                            <Badge
+                                v-else-if="profile.subtitleMode === 'remove'"
+                                variant="secondary"
+                            >
+                                No subs
+                            </Badge>
+                            <Badge
+                                v-if="
+                                    profile.subtitleMode !== 'remove' &&
+                                    profile.subtitleLanguageMode !== 'all' &&
+                                    profile.subtitleLanguages.length > 0
+                                "
+                                variant="outline"
+                            >
+                                Subs
+                                {{
+                                    profile.subtitleLanguageMode === 'keep'
+                                        ? 'keep'
+                                        : 'skip'
+                                }}:
+                                {{ formatLanguages(profile.subtitleLanguages) }}
+                            </Badge>
+                            <Badge
+                                v-if="
+                                    profile.burnForcedImageSubtitles &&
+                                    profile.subtitleMode !== 'remove' &&
+                                    !(
+                                        profile.container === 'mkv' &&
+                                        profile.subtitleMode === 'embedded'
+                                    )
+                                "
+                                variant="outline"
+                            >
+                                Burn forced subs
+                            </Badge>
+                            <Badge
+                                v-if="
+                                    profile.container === 'mp4' &&
+                                    profile.subtitleMode === 'embedded' &&
+                                    !profile.dropAssSubtitles
+                                "
+                                variant="outline"
+                            >
+                                Keep ASS as text
+                            </Badge>
+                            <Badge
+                                v-if="profile.fixLanguageTags"
+                                variant="outline"
+                            >
+                                Clean language tags
                             </Badge>
                             <Badge
                                 v-if="!profile.limitMaxBitrate"
@@ -911,8 +1140,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             }}
                         </DialogTitle>
                         <DialogDescription class="sr-only">
-                            Configure container, video, and audio rules for this
-                            playback profile.
+                            Configure container, video, audio, and subtitle
+                            rules for this playback profile.
                         </DialogDescription>
                     </DialogHeader>
 
@@ -923,36 +1152,61 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                         {{ liveSummary }}
                     </div>
 
-                    <div
-                        class="mt-3 flex gap-1"
-                        role="tablist"
-                        aria-label="Profile sections"
-                    >
-                        <button
-                            v-for="tab in [
-                                { key: 'general', label: 'General' },
-                                { key: 'video', label: 'Video' },
-                                { key: 'audio', label: 'Audio' },
-                            ] as const"
-                            :key="tab.key"
-                            type="button"
-                            role="tab"
-                            :aria-selected="activeTab === tab.key"
-                            :data-test="`profile-tab-${tab.key}`"
-                            class="relative flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                            :class="
-                                activeTab === tab.key
-                                    ? 'border-primary text-foreground'
-                                    : 'border-transparent text-muted-foreground hover:text-foreground'
-                            "
-                            @click="activeTab = tab.key"
+                    <div class="mt-3 flex items-center justify-between gap-2">
+                        <div
+                            class="flex gap-1"
+                            role="tablist"
+                            aria-label="Profile sections"
                         >
-                            <span>{{ tab.label }}</span>
-                            <span
-                                v-if="tabHasErrors[tab.key]"
-                                class="size-1.5 rounded-full bg-destructive"
-                                aria-label="Has validation errors"
-                            />
+                            <button
+                                v-for="tab in [
+                                    { key: 'general', label: 'General' },
+                                    { key: 'video', label: 'Video' },
+                                    { key: 'audio', label: 'Audio' },
+                                    { key: 'subtitles', label: 'Subtitles' },
+                                ] as const"
+                                :key="tab.key"
+                                type="button"
+                                role="tab"
+                                :aria-selected="activeTab === tab.key"
+                                :data-test="`profile-tab-${tab.key}`"
+                                class="relative flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                :class="
+                                    activeTab === tab.key
+                                        ? 'border-primary text-foreground'
+                                        : 'border-transparent text-muted-foreground hover:text-foreground'
+                                "
+                                @click="activeTab = tab.key"
+                            >
+                                <span>{{ tab.label }}</span>
+                                <span
+                                    v-if="tabHasErrors[tab.key]"
+                                    class="size-1.5 rounded-full bg-destructive"
+                                    aria-label="Has validation errors"
+                                />
+                            </button>
+                        </div>
+
+                        <button
+                            type="button"
+                            class="mb-1 flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            :class="
+                                showAdvancedSettings
+                                    ? 'bg-warning/15 text-warning hover:bg-warning/20'
+                                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            "
+                            :aria-pressed="showAdvancedSettings"
+                            data-test="profile-modal-advanced-toggle"
+                            @click="toggleAdvancedSettings"
+                        >
+                            <FontAwesomeIcon :icon="faCog" class="size-3" />
+                            <span>
+                                {{
+                                    showAdvancedSettings
+                                        ? 'Hide Advanced'
+                                        : 'Show Advanced'
+                                }}
+                            </span>
                         </button>
                     </div>
                 </div>
@@ -1076,6 +1330,40 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     placeholder="Pick a synced tag or type one and press Enter"
                                     data-test="profile-arr-tags-input"
                                 />
+                            </FormGroup>
+
+                            <FormGroup
+                                v-if="showAdvancedSettings"
+                                label="Language Tags"
+                                :error="form.errors.fix_language_tags"
+                            >
+                                <label
+                                    for="profile_fix_language_tags"
+                                    class="flex cursor-pointer items-start gap-2.5 pt-1"
+                                >
+                                    <Checkbox
+                                        id="profile_fix_language_tags"
+                                        v-model="form.fix_language_tags"
+                                        class="mt-0.5"
+                                        data-test="profile-fix-language-tags-checkbox"
+                                    />
+                                    <span class="flex flex-col">
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            Fix non-standard language tags
+                                        </span>
+                                        <span
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            Flag files with messy or old track
+                                            language codes (like dut, fre, or en
+                                            instead of nld, fra, or eng) as
+                                            Needs Work so Cidarr remuxes them to
+                                            clean standard codes.
+                                        </span>
+                                    </span>
+                                </label>
                             </FormGroup>
                         </template>
 
@@ -1293,7 +1581,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             </FormGroup>
                         </template>
 
-                        <template v-else>
+                        <template v-else-if="activeTab === 'audio'">
                             <FormGroup
                                 label="Audio Handling"
                                 :error="form.errors.audio_mode"
@@ -1547,6 +1835,336 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 data-test="audio-outcome-preview"
                             >
                                 {{ audioOutcomePreview }}
+                            </div>
+                        </template>
+
+                        <template v-else>
+                            <FormGroup
+                                label="Subtitle Handling"
+                                :error="form.errors.subtitle_mode"
+                            >
+                                <div
+                                    class="space-y-2"
+                                    role="radiogroup"
+                                    aria-label="Subtitle handling"
+                                >
+                                    <div
+                                        v-for="option in subtitleModeOptions"
+                                        :key="option.value"
+                                        class="space-y-2"
+                                    >
+                                        <button
+                                            type="button"
+                                            role="radio"
+                                            :aria-checked="
+                                                form.subtitle_mode ===
+                                                option.value
+                                            "
+                                            :data-test="`profile-subtitle-mode-${option.value}`"
+                                            class="flex w-full flex-col gap-0.5 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                            :class="
+                                                form.subtitle_mode ===
+                                                option.value
+                                                    ? 'border-primary bg-primary/5'
+                                                    : 'border-border hover:border-foreground/30'
+                                            "
+                                            @click="
+                                                form.subtitle_mode =
+                                                    option.value
+                                            "
+                                        >
+                                            <div
+                                                class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5"
+                                            >
+                                                <span
+                                                    class="text-sm font-medium text-foreground"
+                                                >
+                                                    {{ option.title }}
+                                                </span>
+                                                <span
+                                                    class="text-[11px] text-muted-foreground"
+                                                >
+                                                    {{ option.useCase }}
+                                                </span>
+                                            </div>
+                                            <span
+                                                class="text-xs leading-snug text-muted-foreground"
+                                            >
+                                                {{ option.description }}
+                                            </span>
+                                        </button>
+
+                                        <div
+                                            v-if="
+                                                option.value === 'embedded' &&
+                                                form.subtitle_mode ===
+                                                    'embedded' &&
+                                                form.container === 'mp4'
+                                            "
+                                            class="ml-2 border-l-2 border-border/70 py-1 pl-3.5"
+                                        >
+                                            <label
+                                                for="profile_drop_ass_subtitles"
+                                                class="flex cursor-pointer items-start gap-2.5"
+                                            >
+                                                <Checkbox
+                                                    id="profile_drop_ass_subtitles"
+                                                    v-model="
+                                                        form.drop_ass_subtitles
+                                                    "
+                                                    class="mt-0.5"
+                                                    data-test="profile-drop-ass-checkbox"
+                                                />
+                                                <span class="flex flex-col">
+                                                    <span
+                                                        class="text-sm font-medium text-foreground"
+                                                    >
+                                                        Drop ASS/SSA subtitles
+                                                    </span>
+                                                    <span
+                                                        class="text-xs text-muted-foreground"
+                                                    >
+                                                        MP4 strips ASS/SSA
+                                                        styling and positioning.
+                                                        Uncheck to keep them as
+                                                        plain text instead.
+                                                    </span>
+                                                </span>
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <Alert
+                                    v-if="
+                                        form.subtitle_mode === 'embedded' &&
+                                        form.container === 'mp4'
+                                    "
+                                    class="mt-3 border-warning/40 bg-warning/10"
+                                    data-test="subtitle-embedded-mp4-note"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faTriangleExclamation"
+                                        class="text-warning"
+                                    />
+                                    <AlertDescription class="inline text-xs">
+                                        <template
+                                            v-if="form.drop_ass_subtitles"
+                                        >
+                                            MP4 can't keep styled ASS/SSA or
+                                            PGS/VobSub picture subtitles, so
+                                            they will be dropped.
+                                        </template>
+                                        <template v-else>
+                                            MP4 only holds plain text subtitles
+                                            — styled ASS/SSA loses formatting
+                                            and PGS/VobSub picture subtitles are
+                                            dropped.
+                                        </template>
+                                        <button
+                                            type="button"
+                                            class="ml-1 font-medium text-link underline underline-offset-2 hover:text-link-hover"
+                                            data-test="subtitle-switch-to-mkv-button"
+                                            @click="form.container = 'mkv'"
+                                        >
+                                            Switch container to MKV
+                                        </button>
+                                        to keep all subtitle types intact.
+                                    </AlertDescription>
+                                </Alert>
+
+                                <Alert
+                                    v-else-if="
+                                        form.subtitle_mode === 'embedded' &&
+                                        form.container === 'mkv'
+                                    "
+                                    class="mt-3 border-info/30 bg-info/10"
+                                    data-test="subtitle-embedded-mkv-note"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faCircleInfo"
+                                        class="text-info"
+                                    />
+                                    <AlertDescription class="inline text-xs">
+                                        MKV keeps SRT, styled ASS, and
+                                        PGS/VobSub picture subtitles intact
+                                        inside the file.
+                                    </AlertDescription>
+                                </Alert>
+
+                                <Alert
+                                    v-else-if="
+                                        form.subtitle_mode === 'external'
+                                    "
+                                    class="mt-3 border-warning/40 bg-warning/10"
+                                    data-test="subtitle-external-warning"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faTriangleExclamation"
+                                        class="text-warning"
+                                    />
+                                    <AlertDescription class="inline text-xs">
+                                        <template
+                                            v-if="
+                                                form.burn_forced_image_subtitles
+                                            "
+                                        >
+                                            Styled ASS is preserved and forced
+                                            PGS/VobSub tracks are burned in when
+                                            re-encoding, but regular picture
+                                            subtitles (PGS/VobSub) can't be
+                                            saved as text files and will still
+                                            be dropped.
+                                        </template>
+                                        <template v-else>
+                                            Styled ASS is preserved, but picture
+                                            subtitles (PGS/VobSub) can't be
+                                            saved as text files and will still
+                                            be dropped.
+                                        </template>
+                                        <button
+                                            type="button"
+                                            class="ml-1 font-medium text-link underline underline-offset-2 hover:text-link-hover"
+                                            data-test="subtitle-switch-to-mkv-embedded-button"
+                                            @click="
+                                                form.container = 'mkv';
+                                                form.subtitle_mode = 'embedded';
+                                            "
+                                        >
+                                            {{
+                                                form.container === 'mkv'
+                                                    ? 'Keep embedded in MKV'
+                                                    : 'Switch to MKV + Keep embedded'
+                                            }}
+                                        </button>
+                                        to keep them intact.
+                                    </AlertDescription>
+                                </Alert>
+                            </FormGroup>
+
+                            <FormGroup
+                                v-if="form.subtitle_mode !== 'remove'"
+                                label="Picture Subtitles"
+                                :error="form.errors.burn_forced_image_subtitles"
+                            >
+                                <label
+                                    for="profile_burn_forced_image_subtitles"
+                                    class="flex items-start gap-2.5 pt-1"
+                                    :class="
+                                        burnInNotNeeded
+                                            ? 'cursor-not-allowed opacity-60'
+                                            : 'cursor-pointer'
+                                    "
+                                >
+                                    <Checkbox
+                                        id="profile_burn_forced_image_subtitles"
+                                        v-model="
+                                            form.burn_forced_image_subtitles
+                                        "
+                                        :disabled="burnInNotNeeded"
+                                        class="mt-0.5"
+                                        data-test="profile-burn-forced-checkbox"
+                                    />
+                                    <span class="flex flex-col">
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            Burn forced image subtitles when
+                                            re-encoding
+                                        </span>
+                                        <span
+                                            v-if="burnInNotNeeded"
+                                            class="text-xs text-muted-foreground"
+                                            data-test="burn-in-mkv-note"
+                                        >
+                                            Not needed for MKV with embedded
+                                            subtitles — MKV already keeps PGS
+                                            and VobSub tracks natively.
+                                        </span>
+                                        <span
+                                            v-else
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            When Cidarr is already re-encoding
+                                            the video, draws forced PGS/VobSub
+                                            translations onto the picture
+                                            instead of dropping them. Never
+                                            re-encodes video just for subtitles.
+                                        </span>
+                                    </span>
+                                </label>
+                            </FormGroup>
+
+                            <FormGroup
+                                v-if="form.subtitle_mode !== 'remove'"
+                                label="Languages"
+                                :error="
+                                    form.errors.subtitle_language_mode ||
+                                    form.errors.subtitle_languages
+                                "
+                            >
+                                <div
+                                    class="inline-flex rounded-md border border-border p-0.5"
+                                    role="radiogroup"
+                                    aria-label="Subtitle language filter"
+                                >
+                                    <button
+                                        v-for="option in languageModeOptions"
+                                        :key="option.value"
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="
+                                            form.subtitle_language_mode ===
+                                            option.value
+                                        "
+                                        :data-test="`profile-subtitle-language-mode-${option.value}`"
+                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            form.subtitle_language_mode ===
+                                            option.value
+                                                ? 'bg-primary text-primary-foreground'
+                                                : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        @click="
+                                            form.subtitle_language_mode =
+                                                option.value
+                                        "
+                                    >
+                                        {{ option.label }}
+                                    </button>
+                                </div>
+
+                                <div
+                                    v-if="form.subtitle_language_mode !== 'all'"
+                                    class="mt-3 space-y-1.5"
+                                >
+                                    <LanguagePicker
+                                        id="profile_subtitle_languages"
+                                        v-model="form.subtitle_languages"
+                                        :options="languageOptions"
+                                        :placeholder="
+                                            form.subtitle_language_mode ===
+                                            'keep'
+                                                ? 'Choose subtitle languages to keep (e.g. English, Dutch)'
+                                                : 'Choose subtitle languages to remove (e.g. French, German)'
+                                        "
+                                    />
+                                    <p class="text-xs text-muted-foreground">
+                                        {{
+                                            form.subtitle_language_mode ===
+                                            'keep'
+                                                ? 'Only subtitles in these languages are kept. Files without them simply end up with no subtitles.'
+                                                : 'Subtitles in these languages are dropped. Files with only these languages end up with no subtitles.'
+                                        }}
+                                    </p>
+                                </div>
+                            </FormGroup>
+
+                            <div
+                                class="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                                data-test="subtitle-outcome-preview"
+                            >
+                                {{ subtitleOutcomePreview }}
                             </div>
                         </template>
                     </div>

@@ -3,6 +3,8 @@
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 use App\Models\Profile;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -300,5 +302,66 @@ test('persists container and audio policies, normalizes language codes, updates 
         ->and($universal->drop_accessibility)->toBeFalse()
         ->and($universal->audio_language_mode)->toBe(AudioLanguageMode::All)
         ->and($universal->audio_languages)->toBe([])
+        ->and($universal->rules_hash)->toBe($originalHash);
+});
+
+test('persists subtitle options and fix_language_tags, validates subtitle languages, and resets built-ins', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+    $originalHash = $universal->rules_hash;
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'Missing Sub Langs',
+            'subtitle_mode' => 'external',
+            'subtitle_language_mode' => 'keep',
+            'subtitle_languages' => [],
+        ]))
+        ->assertSessionHasErrors('subtitle_languages');
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'External Subs Clean',
+            'subtitle_mode' => 'external',
+            'subtitle_language_mode' => 'keep',
+            'subtitle_languages' => ['en', 'dut'],
+            'burn_forced_image_subtitles' => true,
+            'drop_ass_subtitles' => false,
+            'fix_language_tags' => true,
+        ]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $created = Profile::query()->where('name', 'External Subs Clean')->firstOrFail();
+
+    expect($created->subtitle_mode)->toBe(SubtitleMode::External)
+        ->and($created->subtitle_language_mode)->toBe(SubtitleLanguageMode::Keep)
+        ->and($created->subtitle_languages)->toBe(['eng', 'nld'])
+        ->and($created->burn_forced_image_subtitles)->toBeTrue()
+        ->and($created->drop_ass_subtitles)->toBeFalse()
+        ->and($created->fix_language_tags)->toBeTrue();
+
+    $universal->update([
+        'subtitle_mode' => SubtitleMode::External,
+        'burn_forced_image_subtitles' => true,
+        'drop_ass_subtitles' => false,
+        'fix_language_tags' => true,
+    ]);
+
+    expect($universal->fresh()->rules_hash)->not->toBe($originalHash)
+        ->and($universal->fresh()->isCustomized())->toBeTrue();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.reset', $universal))
+        ->assertSessionHasNoErrors();
+
+    $universal->refresh();
+
+    expect($universal->subtitle_mode)->toBe(SubtitleMode::Embedded)
+        ->and($universal->subtitle_language_mode)->toBe(SubtitleLanguageMode::All)
+        ->and($universal->subtitle_languages)->toBe([])
+        ->and($universal->burn_forced_image_subtitles)->toBeFalse()
+        ->and($universal->drop_ass_subtitles)->toBeTrue()
+        ->and($universal->fix_language_tags)->toBeFalse()
         ->and($universal->rules_hash)->toBe($originalHash);
 });

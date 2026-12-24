@@ -21,6 +21,7 @@ final readonly class ConvertMediaFile
     public function __construct(
         private BuildFfmpegCommand $buildFfmpegCommand,
         private RunFfmpeg $runFfmpeg,
+        private ExtractExternalSubtitles $extractExternalSubtitles,
         private ClearMp4SubtitleEnabledFlags $clearMp4SubtitleEnabledFlags,
         private AnalyseMediaFile $analyseMediaFile,
         private VerifyConversion $verifyConversion,
@@ -37,7 +38,7 @@ final readonly class ConvertMediaFile
      */
     public function handle(MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, string $output, ?Closure $onProgress = null): void
     {
-        $this->convertAndPlace($source, $profile, $command, $output, $onProgress, null, null, null, function () use ($command, $output): void {
+        $this->convertAndPlace($source, $profile, $command, $output, $onProgress, null, null, null, function (array $extractedSubtitles) use ($command, $output): void {
             try {
                 $moved = File::move($command->output, $output);
             } catch (Throwable) {
@@ -47,6 +48,8 @@ final readonly class ConvertMediaFile
             if (! $moved) {
                 throw new ConversionFailed($output, 'Could not move the converted file into place.');
             }
+
+            $this->extractExternalSubtitles->place($extractedSubtitles, File::dirname($output));
         });
     }
 
@@ -71,12 +74,14 @@ final readonly class ConvertMediaFile
         $recycled = null;
         $fingerprint = $this->fingerprint($original);
 
-        $this->convertAndPlace($source, $profile, $command, $original, $onProgress, $onPhase, $onStart, $onOutput, function () use ($command, $original, $profile, $useRecycleBin, $settings, $fingerprint, &$recycled): void {
+        $this->convertAndPlace($source, $profile, $command, $original, $onProgress, $onPhase, $onStart, $onOutput, function (array $extractedSubtitles) use ($command, $original, $profile, $useRecycleBin, $settings, $fingerprint, &$recycled): void {
             if ($this->fingerprint($original) !== $fingerprint) {
                 throw new ConversionFailed($original, 'The source file changed while Cidarr was converting it, so the original was left untouched.');
             }
 
+            $originalMtime = File::isFile($original) ? File::lastModified($original) : null;
             $recycled = $this->replaceOriginal->handle($original, $command->output, $useRecycleBin, $settings, $profile->container);
+            $this->extractExternalSubtitles->place($extractedSubtitles, File::dirname($original), $originalMtime, $settings);
         });
 
         return $recycled;
@@ -92,7 +97,7 @@ final readonly class ConvertMediaFile
      * @param  (Closure(ConversionStatus): void)|null  $onPhase
      * @param  (Closure(Closure(): void): void)|null  $onStart
      * @param  (Closure(string): void)|null  $onOutput
-     * @param  Closure(): void  $place
+     * @param  Closure(array<int, array{partial: string, fileName: string}>): void  $place
      */
     private function convertAndPlace(
         MediaInfo $source,
@@ -105,11 +110,21 @@ final readonly class ConvertMediaFile
         ?Closure $onOutput,
         Closure $place,
     ): void {
+        $extractedSubtitles = [];
+
         try {
             $output = $this->runFfmpeg->handle($command, $onProgress, $onStart);
 
             if ($onOutput !== null && $output !== null) {
                 $onOutput($output);
+            }
+
+            if ($command->externalSubtitles->isNotEmpty() && $command->input !== null) {
+                $extractedSubtitles = $this->extractExternalSubtitles->handle(
+                    $command->input,
+                    File::dirname($command->output),
+                    $command->externalSubtitles,
+                );
             }
 
             if ($profile->container === ContainerFormat::Mp4) {
@@ -130,7 +145,7 @@ final readonly class ConvertMediaFile
                 $onPhase(ConversionStatus::Replacing);
             }
 
-            $place();
+            $place($extractedSubtitles);
         } catch (FfmpegFailed $exception) {
             if ($onOutput !== null && $exception->output !== null) {
                 $onOutput($exception->output);
@@ -141,6 +156,7 @@ final readonly class ConvertMediaFile
             throw new ConversionFailed($target, $exception->getMessage());
         } finally {
             File::delete($command->output);
+            $this->extractExternalSubtitles->cleanup($extractedSubtitles);
         }
     }
 

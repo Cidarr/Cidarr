@@ -3,6 +3,8 @@
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ConvertMediaFile;
 use App\Data\PlaybackProfile;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 
@@ -94,4 +96,61 @@ test('keeps a subtitle track enabled in mp4 when it was explicitly marked as def
 
     expect($converted->subtitleStreams)->toHaveCount(1)
         ->and($converted->subtitleStreams[0]->disposition->default)->toBeTrue();
+});
+
+test('extracts kept text subtitles as Bazarr-named external sidecars and removes them from the container', function () {
+    Storage::put('sub-en.srt', "1\n00:00:00,000 --> 00:00:01,000\nHello world\n");
+    Storage::put('sub-fr.srt', "1\n00:00:00,000 --> 00:00:01,000\nBonjour\n");
+
+    $input = Storage::path('Batman Begins (2005).mkv');
+    $output = Storage::path('Batman Begins (2005).mp4');
+
+    Process::run([
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=25',
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+        '-i', Storage::path('sub-en.srt'),
+        '-i', Storage::path('sub-fr.srt'),
+        '-map', '0:v', '-map', '1:a', '-map', '2:s', '-map', '3:s',
+        '-t', '1',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac',
+        '-c:s', 'subrip',
+        '-metadata:s:s:0', 'language=en', '-disposition:s:0', 'forced+hearing_impaired',
+        '-metadata:s:s:1', 'language=fre', '-disposition:s:1', '0',
+        $input,
+    ])->throw();
+
+    $universal = PlaybackProfile::universal();
+    $profile = new PlaybackProfile(
+        name: 'External English',
+        maxLongSide: $universal->maxLongSide,
+        maxShortSide: $universal->maxShortSide,
+        maxFrameRate: $universal->maxFrameRate,
+        maxLevel: $universal->maxLevel,
+        videoProfiles: $universal->videoProfiles,
+        keptAudioCodecs: $universal->keptAudioCodecs,
+        videoPreset: $universal->videoPreset,
+        videoCrf: $universal->videoCrf,
+        bitrateLadder: $universal->bitrateLadder,
+        stereoBitrate: $universal->stereoBitrate,
+        surroundBitrate: $universal->surroundBitrate,
+        subtitleMode: SubtitleMode::External,
+        subtitleLanguageMode: SubtitleLanguageMode::Keep,
+        subtitleLanguages: ['eng'],
+    );
+
+    $analyser = app(AnalyseMediaFile::class);
+    $converter = app(ConvertMediaFile::class);
+
+    $source = $analyser->handle($input);
+    $command = $converter->plan($source, $profile, $input, $output);
+    $converter->handle($source, $profile, $command, $output);
+
+    $converted = $analyser->handle($output);
+
+    expect($converted->subtitleStreams)->toHaveCount(0)
+        ->and(Storage::exists('Batman Begins (2005).eng.forced.sdh.srt'))->toBeTrue()
+        ->and(Storage::get('Batman Begins (2005).eng.forced.sdh.srt'))->toContain('Hello world')
+        ->and(Storage::exists('Batman Begins (2005).fra.srt'))->toBeFalse();
 });

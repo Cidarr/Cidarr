@@ -1,7 +1,7 @@
 # Encode video #0 to H.264 1920×960 (high quality, up to 6 Mb/s).
 # Make a default AAC stereo track in English from audio #1 (E-AC-3 5.1).
 # Copy audio #1 (E-AC-3 5.1) as it is.
-# Keep subtitle #2 (ASS) as MP4 text, without its styling.
+# Drop subtitle #2: Subtitle #2 is ASS; MP4 strips its styling, so it will be dropped.
 -hide_banner
 -nostdin
 -i
@@ -12,8 +12,6 @@ in.mkv
 0:1
 -map
 0:1
--map
-0:2
 -filter:v:0
 format=yuv420p
 -c:v:0
@@ -44,12 +42,6 @@ default
 copy
 -disposition:a:1
 0
--c:s:0
-mov_text
--metadata:s:s:0
-handler_name=English [Forced]
--disposition:s:0
-default+forced
 -map_metadata
 0
 -map_chapters

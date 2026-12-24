@@ -5,6 +5,8 @@ namespace App\Data;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\SubtitleLanguageMode;
+use App\Enums\SubtitleMode;
 
 final readonly class PlaybackProfile
 {
@@ -28,6 +30,7 @@ final readonly class PlaybackProfile
      * @param  array<int, string>  $keptAudioCodecs
      * @param  array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>  $bitrateLadder
      * @param  array<int, string>  $audioLanguages
+     * @param  array<int, string>  $subtitleLanguages
      */
     public function __construct(
         public string $name,
@@ -50,6 +53,12 @@ final readonly class PlaybackProfile
         public bool $dropAccessibility = false,
         public AudioLanguageMode $audioLanguageMode = AudioLanguageMode::All,
         public array $audioLanguages = [],
+        public SubtitleMode $subtitleMode = SubtitleMode::Embedded,
+        public SubtitleLanguageMode $subtitleLanguageMode = SubtitleLanguageMode::All,
+        public array $subtitleLanguages = [],
+        public bool $burnForcedImageSubtitles = false,
+        public bool $dropAssSubtitles = true,
+        public bool $fixLanguageTags = false,
     ) {}
 
     public static function universal(): self

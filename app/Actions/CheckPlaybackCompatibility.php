@@ -15,6 +15,8 @@ use App\Enums\AudioMode;
 use App\Enums\ChromaSubsampling;
 use App\Enums\ContainerFormat;
 use App\Enums\ProblemArea;
+use App\Enums\SubtitleMode;
+use App\Support\LanguageCode;
 use App\Support\MediaLabel;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Number;
@@ -31,16 +33,27 @@ final readonly class CheckPlaybackCompatibility
     public function __construct(
         private PickMainAudioTracks $pickMainAudioTracks,
         private FilterAudioTracks $filterAudioTracks = new FilterAudioTracks,
+        private FilterSubtitleTracks $filterSubtitleTracks = new FilterSubtitleTracks,
     ) {}
 
     public function handle(MediaInfo $info, PlaybackProfile $profile): CompatibilityReport
     {
         $filteredAudio = $this->filterAudioTracks->handle($info->audioStreams, $profile);
         $mainAudioTracks = $this->pickMainAudioTracks->handleStreams($filteredAudio['kept']);
+        $filteredSubtitles = $this->filterSubtitleTracks->handle($info->subtitleStreams, $profile);
+        $videoChecks = $this->video($info->primaryVideo(), $profile);
+        $willReencodeVideo = $videoChecks->contains(
+            fn (CompatibilityCheck $check): bool => ! $check->passed
+                && ! in_array($check->label, [self::H264_LEVEL_CHECK, self::CLOSED_CAPTIONS_CHECK], true),
+        );
+        $primaryAudio = $filteredAudio['kept']->first(fn (AudioStream $stream): bool => $stream->disposition->default)
+            ?? $filteredAudio['kept']->first();
+        $forcedImageToBurn = $this->filterSubtitleTracks->pickForcedImageToBurn($filteredSubtitles['kept'], $profile, $primaryAudio?->language);
+
         $checks = $this->container($info, $profile)
-            ->concat($this->video($info->primaryVideo(), $profile))
+            ->concat($videoChecks)
             ->concat($this->audio($info->audioStreams, $filteredAudio['kept'], $filteredAudio['dropped'], $mainAudioTracks, $profile))
-            ->concat($this->subtitles($info->subtitleStreams, $profile))
+            ->concat($this->subtitles($info->subtitleStreams, $filteredSubtitles['kept'], $filteredSubtitles['dropped'], $profile, $willReencodeVideo, $forcedImageToBurn))
             ->values();
 
         $problems = $checks
@@ -53,10 +66,12 @@ final readonly class CheckPlaybackCompatibility
             problems: $problems,
             mainAudioTracks: $mainAudioTracks,
             notes: $this->notes(
-                $info->subtitleStreams,
+                $filteredSubtitles['kept'],
                 $profile,
                 $filteredAudio['languageFallback'],
                 $filteredAudio['languageFallbackLanguage'],
+                $willReencodeVideo,
+                $forcedImageToBurn,
             ),
             checks: $checks,
         );
@@ -281,6 +296,7 @@ final readonly class CheckPlaybackCompatibility
         if ($profile->audioMode === AudioMode::Copy) {
             if ($profile->container === ContainerFormat::Mkv) {
                 $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio', true, 'Audio copied untouched'));
+                $this->appendAudioLanguageTagChecks($checks, $keptStreams, $profile);
 
                 return $checks;
             }
@@ -296,6 +312,8 @@ final readonly class CheckPlaybackCompatibility
                     $checks->push(new CompatibilityCheck(ProblemArea::Audio, 'Audio codec', false, $reason));
                 }
             }
+
+            $this->appendAudioLanguageTagChecks($checks, $keptStreams, $profile);
 
             return $checks;
         }
@@ -356,6 +374,8 @@ final readonly class CheckPlaybackCompatibility
                 }
             }
 
+            $this->appendAudioLanguageTagChecks($checks, $keptStreams->filter(fn (AudioStream $stream): bool => $stream->channels <= 2), $profile);
+
             return $checks;
         }
 
@@ -371,55 +391,194 @@ final readonly class CheckPlaybackCompatibility
             }
         }
 
+        $this->appendAudioLanguageTagChecks($checks, $keptStreams, $profile);
+
         return $checks;
     }
 
     /**
-     * @param  Collection<int, SubtitleStream>  $streams
+     * @param  Collection<int, CompatibilityCheck>  $checks
+     * @param  Collection<int, AudioStream>  $streams
+     */
+    private function appendAudioLanguageTagChecks(Collection $checks, Collection $streams, PlaybackProfile $profile): void
+    {
+        if (! $profile->fixLanguageTags) {
+            return;
+        }
+
+        foreach ($streams as $stream) {
+            if ($stream->language === null) {
+                continue;
+            }
+
+            $canonical = LanguageCode::normalize($stream->language) ?? 'und';
+
+            if ($stream->language !== $canonical) {
+                $checks->push(new CompatibilityCheck(
+                    ProblemArea::Audio,
+                    'Language tags',
+                    false,
+                    "Audio {$stream->describe()} uses language tag '{$stream->language}'; it will be normalized to '{$canonical}'.",
+                ));
+            }
+        }
+    }
+
+    /**
+     * @param  Collection<int, SubtitleStream>  $allStreams
+     * @param  Collection<int, SubtitleStream>  $keptStreams
+     * @param  Collection<int, array{stream: SubtitleStream, reason: string}>  $droppedStreams
      * @return Collection<int, CompatibilityCheck>
      */
-    private function subtitles(Collection $streams, PlaybackProfile $profile): Collection
-    {
-        if ($streams->isEmpty()) {
+    private function subtitles(
+        Collection $allStreams,
+        Collection $keptStreams,
+        Collection $droppedStreams,
+        PlaybackProfile $profile,
+        bool $willReencodeVideo,
+        ?SubtitleStream $forcedImageToBurn,
+    ): Collection {
+        if ($allStreams->isEmpty()) {
             return collect([
                 new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'No subtitles'),
             ]);
         }
 
+        $checks = collect();
+
+        foreach ($droppedStreams as $dropped) {
+            $checks->push(new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', false, $dropped['reason']));
+        }
+
+        if ($profile->subtitleMode === SubtitleMode::Remove) {
+            return $checks;
+        }
+
+        if ($profile->subtitleMode === SubtitleMode::External) {
+            foreach ($keptStreams as $stream) {
+                if ($stream->isText()) {
+                    $checks->push(new CompatibilityCheck(
+                        ProblemArea::Subtitles,
+                        'Subtitles',
+                        false,
+                        "Subtitle #{$stream->index} will be saved as a separate file.",
+                    ));
+
+                    continue;
+                }
+
+                $codec = MediaLabel::codec($stream->codec);
+
+                if ($forcedImageToBurn !== null && $forcedImageToBurn->index === $stream->index && $willReencodeVideo) {
+                    $checks->push(new CompatibilityCheck(
+                        ProblemArea::Subtitles,
+                        'Subtitles',
+                        false,
+                        "Subtitle #{$stream->index} is a forced {$codec} image subtitle; it will be burned into the video.",
+                    ));
+
+                    continue;
+                }
+
+                $checks->push(new CompatibilityCheck(
+                    ProblemArea::Subtitles,
+                    'Subtitles',
+                    false,
+                    "Subtitle #{$stream->index} is a {$codec} image subtitle; it can't be saved as a text file, so it will be dropped.",
+                ));
+            }
+
+            return $checks->isEmpty()
+                ? collect([new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'No subtitles to extract')])
+                : $checks;
+        }
+
         if ($profile->container === ContainerFormat::Mkv) {
-            return collect([
-                new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'All subtitles are supported in MKV'),
-            ]);
+            if ($checks->isEmpty()) {
+                $checks->push(new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'All subtitles are supported in MKV'));
+            }
+
+            $this->appendSubtitleLanguageTagChecks($checks, $keptStreams, $profile);
+
+            return $checks;
         }
 
-        $imageGroups = $streams
+        $unburnedImages = $keptStreams
             ->reject(fn (SubtitleStream $stream): bool => $stream->isText())
-            ->groupBy('codec');
+            ->reject(fn (SubtitleStream $stream): bool => $forcedImageToBurn !== null && $forcedImageToBurn->index === $stream->index && $willReencodeVideo);
 
-        if ($imageGroups->isEmpty()) {
-            return collect([
-                new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'All subtitles are MP4-compatible text'),
-            ]);
-        }
-
-        return $imageGroups
-            ->map(fn (Collection $images, string $codec): CompatibilityCheck => new CompatibilityCheck(
+        if ($forcedImageToBurn !== null && $willReencodeVideo) {
+            $codec = MediaLabel::codec($forcedImageToBurn->codec);
+            $checks->push(new CompatibilityCheck(
                 ProblemArea::Subtitles,
                 'Subtitles',
                 false,
-                Str::plural('Subtitle', $images->count()).' '.$images->map(fn (SubtitleStream $stream): string => "#{$stream->index}")->join(', ', ' and ')
-                    .' '.($images->count() === 1 ? 'is a ' : 'are ').MediaLabel::codec($codec).' image '.Str::plural('subtitle', $images->count())
-                    .'; MP4 can\'t hold '.($images->count() === 1 ? 'it' : 'them').', so '.($images->count() === 1 ? 'it' : 'they').' will be dropped.',
-            ))
-            ->values();
+                "Subtitle #{$forcedImageToBurn->index} is a forced {$codec} image subtitle; MP4 can't hold it, so it will be burned into the video.",
+            ));
+        }
+
+        $imageGroups = $unburnedImages->groupBy('codec');
+
+        if ($imageGroups->isEmpty() && ($forcedImageToBurn === null || ! $willReencodeVideo) && $checks->isEmpty()) {
+            $checks->push(new CompatibilityCheck(ProblemArea::Subtitles, 'Subtitles', true, 'All subtitles are MP4-compatible text'));
+        } else {
+            foreach ($imageGroups as $codec => $images) {
+                $checks->push(new CompatibilityCheck(
+                    ProblemArea::Subtitles,
+                    'Subtitles',
+                    false,
+                    Str::plural('Subtitle', $images->count()).' '.$images->map(fn (SubtitleStream $stream): string => "#{$stream->index}")->join(', ', ' and ')
+                        .' '.($images->count() === 1 ? 'is a ' : 'are ').MediaLabel::codec($codec).' image '.Str::plural('subtitle', $images->count())
+                        .'; MP4 can\'t hold '.($images->count() === 1 ? 'it' : 'them').', so '.($images->count() === 1 ? 'it' : 'they').' will be dropped.',
+                ));
+            }
+        }
+
+        $this->appendSubtitleLanguageTagChecks($checks, $keptStreams->filter(fn (SubtitleStream $stream): bool => $stream->isText()), $profile);
+
+        return $checks->values();
     }
 
     /**
-     * @param  Collection<int, SubtitleStream>  $subtitles
+     * @param  Collection<int, CompatibilityCheck>  $checks
+     * @param  Collection<int, SubtitleStream>  $streams
+     */
+    private function appendSubtitleLanguageTagChecks(Collection $checks, Collection $streams, PlaybackProfile $profile): void
+    {
+        if (! $profile->fixLanguageTags) {
+            return;
+        }
+
+        foreach ($streams as $stream) {
+            if ($stream->language === null) {
+                continue;
+            }
+
+            $canonical = LanguageCode::normalize($stream->language) ?? 'und';
+
+            if ($stream->language !== $canonical) {
+                $checks->push(new CompatibilityCheck(
+                    ProblemArea::Subtitles,
+                    'Language tags',
+                    false,
+                    "Subtitle #{$stream->index} uses language tag '{$stream->language}'; it will be normalized to '{$canonical}'.",
+                ));
+            }
+        }
+    }
+
+    /**
+     * @param  Collection<int, SubtitleStream>  $keptSubtitles
      * @return Collection<int, non-falsy-string>
      */
-    private function notes(Collection $subtitles, PlaybackProfile $profile, bool $languageFallback, ?string $fallbackLanguage = null): Collection
-    {
+    private function notes(
+        Collection $keptSubtitles,
+        PlaybackProfile $profile,
+        bool $languageFallback,
+        ?string $fallbackLanguage = null,
+        bool $willReencodeVideo = false,
+        ?SubtitleStream $forcedImageToBurn = null,
+    ): Collection {
         $notes = collect();
 
         if ($languageFallback) {
@@ -434,10 +593,14 @@ final readonly class CheckPlaybackCompatibility
             );
         }
 
-        if ($profile->container === ContainerFormat::Mp4) {
-            foreach ($subtitles->filter(fn (SubtitleStream $stream): bool => in_array($stream->codec, ['ass', 'ssa'], true)) as $stream) {
+        if ($profile->container === ContainerFormat::Mp4 && $profile->subtitleMode === SubtitleMode::Embedded) {
+            foreach ($keptSubtitles->filter(fn (SubtitleStream $stream): bool => in_array($stream->codec, ['ass', 'ssa'], true)) as $stream) {
                 $notes->push("Subtitle #{$stream->index} is ".MediaLabel::codec($stream->codec).'; it will become plain text and lose its styling.');
             }
+        }
+
+        if ($forcedImageToBurn !== null && ! $willReencodeVideo) {
+            $notes->push("Subtitle #{$forcedImageToBurn->index} is a forced image subtitle, but the video is being copied so it won't be burned in.");
         }
 
         return $notes->values();
