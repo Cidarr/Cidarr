@@ -88,6 +88,7 @@ final readonly class PlaybackProfile
         public bool $enforceMaxBitrate = false,
         public bool $smartQuality = false,
         public int $smartQualityTarget = 42,
+        public bool $keepMainSubtitleOnly = false,
     ) {}
 
     public static function universal(): self

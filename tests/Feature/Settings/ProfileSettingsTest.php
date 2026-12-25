@@ -509,3 +509,34 @@ test('persists smart quality settings and updates rules_hash', function () {
         ->and($universal->fresh()->smart_quality_target)->toBe(42)
         ->and($universal->fresh()->rules_hash)->toBe($originalHash);
 });
+
+test('persists the main subtitle only option, updates rules_hash, and resets built-ins', function () {
+    $user = User::factory()->create();
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+    $originalHash = $universal->rules_hash;
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'One Subtitle',
+            'keep_main_subtitle_only' => true,
+        ]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $created = Profile::query()->where('name', 'One Subtitle')->firstOrFail();
+
+    expect($created->keep_main_subtitle_only)->toBeTrue()
+        ->and($created->toPlaybackProfile()->keepMainSubtitleOnly)->toBeTrue();
+
+    $universal->update(['keep_main_subtitle_only' => true]);
+
+    expect($universal->fresh()->rules_hash)->not->toBe($originalHash)
+        ->and($universal->fresh()->isCustomized())->toBeTrue();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.reset', $universal))
+        ->assertSessionHasNoErrors();
+
+    expect($universal->fresh()->keep_main_subtitle_only)->toBeFalse()
+        ->and($universal->fresh()->rules_hash)->toBe($originalHash);
+});

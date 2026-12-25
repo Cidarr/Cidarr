@@ -99,6 +99,7 @@ type ProfileItem = {
     audioLanguageMode: AudioLanguageModeValue;
     audioLanguages: string[];
     subtitleMode: SubtitleModeValue;
+    keepMainSubtitleOnly: boolean;
     subtitleLanguageMode: SubtitleLanguageModeValue;
     subtitleLanguages: string[];
     burnForcedImageSubtitles: boolean;
@@ -261,6 +262,7 @@ const audioErrorFields = [
 ];
 const subtitleErrorFields = [
     'subtitle_mode',
+    'keep_main_subtitle_only',
     'subtitle_language_mode',
     'subtitle_languages',
     'burn_forced_image_subtitles',
@@ -320,6 +322,7 @@ const form = useForm({
     audio_language_mode: 'all' as AudioLanguageModeValue,
     audio_languages: [] as string[],
     subtitle_mode: 'embedded' as SubtitleModeValue,
+    keep_main_subtitle_only: false,
     subtitle_language_mode: 'all' as SubtitleLanguageModeValue,
     subtitle_languages: [] as string[],
     burn_forced_image_subtitles: false,
@@ -593,6 +596,10 @@ const liveSummary = computed(() => {
     }
 
     if (form.subtitle_mode !== 'remove') {
+        if (form.keep_main_subtitle_only) {
+            subtitleParts.push('1 sub/lang');
+        }
+
         if (form.burn_forced_image_subtitles && !burnInNotNeeded.value) {
             subtitleParts.push('burn forced');
         }
@@ -661,13 +668,20 @@ const subtitleOutcomePreview = computed(() => {
             : form.subtitle_language_mode === 'skip' && langCount > 0
               ? `except ${formatLanguages(form.subtitle_languages)}`
               : 'in all languages';
+    const mainOnlyClause = form.keep_main_subtitle_only
+        ? ' Only the main track per language is kept, plus forced tracks.'
+        : '';
 
     if (form.subtitle_mode === 'external') {
         const imageClause = form.burn_forced_image_subtitles
             ? 'Forced picture subtitles are burned in when video re-encodes; other picture subtitles are dropped.'
             : 'Picture subtitles (PGS/VobSub) are dropped.';
 
-        return `Result: Text subtitles (${languageClause}) are saved as separate .srt/.ass/.vtt files next to the video and omitted from the ${form.container.toUpperCase()}. ${imageClause}`;
+        return `Result: Text subtitles (${languageClause}) are saved as separate .srt/.ass/.vtt files next to the video and omitted from the ${form.container.toUpperCase()}. ${imageClause}${mainOnlyClause}`;
+    }
+
+    if (form.container === 'mkv' && form.keep_main_subtitle_only) {
+        return `Result: 1 main subtitle track per language (${languageClause}), plus forced tracks, is kept embedded in the MKV.`;
     }
 
     if (form.container === 'mkv') {
@@ -681,7 +695,7 @@ const subtitleOutcomePreview = computed(() => {
         ? 'Forced picture subtitles are burned in when video re-encodes; other picture subtitles are dropped.'
         : 'Picture subtitles (PGS/VobSub) are dropped.';
 
-    return `Result: ${assClause} (${languageClause}) are kept inside the MP4 as plain text. ${imageClause}`;
+    return `Result: ${assClause} (${languageClause}) are kept inside the MP4 as plain text. ${imageClause}${mainOnlyClause}`;
 });
 
 const audioOutcomePreview = computed(() => {
@@ -843,6 +857,7 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.audio_language_mode = profile.audioLanguageMode;
     form.audio_languages = [...profile.audioLanguages];
     form.subtitle_mode = profile.subtitleMode;
+    form.keep_main_subtitle_only = profile.keepMainSubtitleOnly;
     form.subtitle_language_mode = profile.subtitleLanguageMode;
     form.subtitle_languages = [...profile.subtitleLanguages];
     form.burn_forced_image_subtitles = profile.burnForcedImageSubtitles;
@@ -884,6 +899,7 @@ function openAdd(): void {
     form.audio_language_mode = 'all';
     form.audio_languages = [];
     form.subtitle_mode = 'embedded';
+    form.keep_main_subtitle_only = false;
     form.subtitle_language_mode = 'all';
     form.subtitle_languages = [];
     form.burn_forced_image_subtitles = false;
@@ -1291,6 +1307,15 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 variant="secondary"
                             >
                                 No subs
+                            </Badge>
+                            <Badge
+                                v-if="
+                                    profile.subtitleMode !== 'remove' &&
+                                    profile.keepMainSubtitleOnly
+                                "
+                                variant="outline"
+                            >
+                                1 sub / lang
                             </Badge>
                             <Badge
                                 v-if="
@@ -2764,6 +2789,40 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         to keep them intact.
                                     </AlertDescription>
                                 </Alert>
+                            </FormGroup>
+
+                            <FormGroup
+                                v-if="form.subtitle_mode !== 'remove'"
+                                label="Extra Tracks"
+                                :error="form.errors.keep_main_subtitle_only"
+                            >
+                                <label
+                                    for="profile_keep_main_subtitle_only"
+                                    class="flex cursor-pointer items-start gap-2.5 pt-1"
+                                >
+                                    <Checkbox
+                                        id="profile_keep_main_subtitle_only"
+                                        v-model="form.keep_main_subtitle_only"
+                                        class="mt-0.5"
+                                        data-test="profile-keep-main-subtitle-only-checkbox"
+                                    />
+                                    <span class="flex flex-col">
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            Keep only the main track per
+                                            language
+                                        </span>
+                                        <span
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            Drops SDH, commentary and duplicate
+                                            subtitles. SDH stays when a language
+                                            has nothing else. Forced subtitles
+                                            stay too.
+                                        </span>
+                                    </span>
+                                </label>
                             </FormGroup>
 
                             <FormGroup

@@ -45,6 +45,7 @@ class ProfileFactory extends Factory
             'audio_language_mode' => $universal->audioLanguageMode,
             'audio_languages' => $universal->audioLanguages,
             'subtitle_mode' => $universal->subtitleMode,
+            'keep_main_subtitle_only' => $universal->keepMainSubtitleOnly,
             'subtitle_language_mode' => $universal->subtitleLanguageMode,
             'subtitle_languages' => $universal->subtitleLanguages,
             'burn_forced_image_subtitles' => $universal->burnForcedImageSubtitles,

@@ -129,6 +129,7 @@ class ProfileRequest extends FormRequest
             ],
             'audio_languages.*' => ['string', 'regex:/^[a-z]{2,3}$/'],
             'subtitle_mode' => ['sometimes', 'required', Rule::enum(SubtitleMode::class)],
+            'keep_main_subtitle_only' => ['sometimes', 'boolean'],
             'subtitle_language_mode' => ['sometimes', 'required', Rule::enum(SubtitleLanguageMode::class)],
             'subtitle_languages' => [
                 $requiresSubtitleLanguages ? 'required' : 'nullable',

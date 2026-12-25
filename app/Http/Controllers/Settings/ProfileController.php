@@ -66,6 +66,7 @@ class ProfileController extends Controller
                 'audioLanguageMode' => $profile->audio_language_mode->value,
                 'audioLanguages' => LanguageCode::normalizeList($profile->audio_languages),
                 'subtitleMode' => $profile->subtitle_mode->value,
+                'keepMainSubtitleOnly' => $profile->keep_main_subtitle_only,
                 'subtitleLanguageMode' => $profile->subtitle_language_mode->value,
                 'subtitleLanguages' => LanguageCode::normalizeList($profile->subtitle_languages),
                 'burnForcedImageSubtitles' => $profile->burn_forced_image_subtitles,
@@ -278,6 +279,9 @@ class ProfileController extends Controller
             'audio_language_mode' => $audioLanguageMode,
             'audio_languages' => $audioLanguages,
             'subtitle_mode' => $subtitleMode,
+            'keep_main_subtitle_only' => $request->has('keep_main_subtitle_only')
+                ? $request->boolean('keep_main_subtitle_only')
+                : ($existing !== null ? $existing->keep_main_subtitle_only : $defaults->keepMainSubtitleOnly),
             'subtitle_language_mode' => $subtitleLanguageMode,
             'subtitle_languages' => $subtitleLanguages,
             'burn_forced_image_subtitles' => $request->has('burn_forced_image_subtitles')

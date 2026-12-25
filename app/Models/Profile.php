@@ -48,6 +48,7 @@ use Illuminate\Support\Str;
  * @property AudioLanguageMode $audio_language_mode
  * @property array<int, string>|null $audio_languages
  * @property SubtitleMode $subtitle_mode
+ * @property bool $keep_main_subtitle_only
  * @property SubtitleLanguageMode $subtitle_language_mode
  * @property array<int, string>|null $subtitle_languages
  * @property bool $burn_forced_image_subtitles
@@ -85,6 +86,7 @@ use Illuminate\Support\Str;
     'audio_language_mode',
     'audio_languages',
     'subtitle_mode',
+    'keep_main_subtitle_only',
     'subtitle_language_mode',
     'subtitle_languages',
     'burn_forced_image_subtitles',
@@ -188,6 +190,7 @@ class Profile extends Model
      *     audio_language_mode: AudioLanguageMode,
      *     audio_languages: array<int, string>,
      *     subtitle_mode: SubtitleMode,
+     *     keep_main_subtitle_only: bool,
      *     subtitle_language_mode: SubtitleLanguageMode,
      *     subtitle_languages: array<int, string>,
      *     burn_forced_image_subtitles: bool,
@@ -232,6 +235,7 @@ class Profile extends Model
      *     audio_language_mode: AudioLanguageMode,
      *     audio_languages: array<int, string>,
      *     subtitle_mode: SubtitleMode,
+     *     keep_main_subtitle_only: bool,
      *     subtitle_language_mode: SubtitleLanguageMode,
      *     subtitle_languages: array<int, string>,
      *     burn_forced_image_subtitles: bool,
@@ -267,6 +271,7 @@ class Profile extends Model
             'audio_language_mode' => $profile->audioLanguageMode,
             'audio_languages' => $profile->audioLanguages,
             'subtitle_mode' => $profile->subtitleMode,
+            'keep_main_subtitle_only' => $profile->keepMainSubtitleOnly,
             'subtitle_language_mode' => $profile->subtitleLanguageMode,
             'subtitle_languages' => $profile->subtitleLanguages,
             'burn_forced_image_subtitles' => $profile->burnForcedImageSubtitles,
@@ -321,6 +326,7 @@ class Profile extends Model
      *     audio_language_mode?: AudioLanguageMode|string|null,
      *     audio_languages?: array<int, string>|null,
      *     subtitle_mode?: SubtitleMode|string|null,
+     *     keep_main_subtitle_only?: bool,
      *     subtitle_language_mode?: SubtitleLanguageMode|string|null,
      *     subtitle_languages?: array<int, string>|null,
      *     burn_forced_image_subtitles?: bool,
@@ -402,6 +408,10 @@ class Profile extends Model
         if ((bool) ($rules['smart_quality'] ?? false)) {
             $payload['smart_quality'] = true;
             $payload['smart_quality_target'] = (int) ($rules['smart_quality_target'] ?? 42);
+        }
+
+        if ($subtitleModeValue !== SubtitleMode::Remove->value && (bool) ($rules['keep_main_subtitle_only'] ?? false)) {
+            $payload['keep_main_subtitle_only'] = true;
         }
 
         return hash('sha256', json_encode($payload, JSON_THROW_ON_ERROR));
@@ -515,6 +525,7 @@ class Profile extends Model
                 'audio_language_mode' => $defaults['audio_language_mode'],
                 'audio_languages' => $defaults['audio_languages'],
                 'subtitle_mode' => $defaults['subtitle_mode'],
+                'keep_main_subtitle_only' => $defaults['keep_main_subtitle_only'],
                 'subtitle_language_mode' => $defaults['subtitle_language_mode'],
                 'subtitle_languages' => $defaults['subtitle_languages'],
                 'burn_forced_image_subtitles' => $defaults['burn_forced_image_subtitles'],
@@ -556,6 +567,7 @@ class Profile extends Model
             'audio_language_mode' => $defaults['audio_language_mode'],
             'audio_languages' => $defaults['audio_languages'],
             'subtitle_mode' => $defaults['subtitle_mode'],
+            'keep_main_subtitle_only' => $defaults['keep_main_subtitle_only'],
             'subtitle_language_mode' => $defaults['subtitle_language_mode'],
             'subtitle_languages' => $defaults['subtitle_languages'],
             'burn_forced_image_subtitles' => $defaults['burn_forced_image_subtitles'],
@@ -624,6 +636,7 @@ class Profile extends Model
             audioLanguageMode: $audioLanguageMode,
             audioLanguages: LanguageCode::normalizeList($this->audio_languages),
             subtitleMode: $subtitleMode,
+            keepMainSubtitleOnly: (bool) $this->keep_main_subtitle_only,
             subtitleLanguageMode: $subtitleLanguageMode,
             subtitleLanguages: LanguageCode::normalizeList($this->subtitle_languages),
             burnForcedImageSubtitles: (bool) $this->burn_forced_image_subtitles,
@@ -663,6 +676,7 @@ class Profile extends Model
      *     audio_language_mode: AudioLanguageMode,
      *     audio_languages: array<int, string>,
      *     subtitle_mode: SubtitleMode,
+     *     keep_main_subtitle_only: bool,
      *     subtitle_language_mode: SubtitleLanguageMode,
      *     subtitle_languages: array<int, string>,
      *     burn_forced_image_subtitles: bool,
@@ -696,6 +710,7 @@ class Profile extends Model
             'audio_language_mode' => $this->audio_language_mode ?? AudioLanguageMode::All,
             'audio_languages' => LanguageCode::normalizeList($this->audio_languages),
             'subtitle_mode' => $this->subtitle_mode ?? SubtitleMode::Embedded,
+            'keep_main_subtitle_only' => (bool) $this->keep_main_subtitle_only,
             'subtitle_language_mode' => $this->subtitle_language_mode ?? SubtitleLanguageMode::All,
             'subtitle_languages' => LanguageCode::normalizeList($this->subtitle_languages),
             'burn_forced_image_subtitles' => (bool) $this->burn_forced_image_subtitles,
@@ -749,6 +764,7 @@ class Profile extends Model
             'audio_language_mode' => AudioLanguageMode::class,
             'audio_languages' => 'array',
             'subtitle_mode' => SubtitleMode::class,
+            'keep_main_subtitle_only' => 'boolean',
             'subtitle_language_mode' => SubtitleLanguageMode::class,
             'subtitle_languages' => 'array',
             'burn_forced_image_subtitles' => 'boolean',

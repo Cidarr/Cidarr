@@ -7,7 +7,7 @@ use Illuminate\Support\Str;
 
 final readonly class AudioStream
 {
-    private const array COMMENTARY_TITLE_WORDS = [
+    public const array COMMENTARY_TITLE_WORDS = [
         'comment', 'coment', 'koment', 'komment', 'коммент', 'コメンタリー', '코멘터리', 'director',
     ];
 

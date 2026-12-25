@@ -46,7 +46,7 @@ final class FilterSubtitleTracks
             && $profile->subtitleMode === SubtitleMode::Embedded
             && $profile->dropAssSubtitles;
 
-        if (! $languageActive && ! $dropAss) {
+        if (! $languageActive && ! $dropAss && ! $profile->keepMainSubtitleOnly) {
             return [
                 'kept' => $streams->values(),
                 'dropped' => collect([]),
@@ -60,6 +60,11 @@ final class FilterSubtitleTracks
                     : ($languageActive ? $this->languageDropReason($stream, $profile) : null),
             ])
             ->filter(fn (?string $reason): bool => $reason !== null);
+
+        if ($profile->keepMainSubtitleOnly) {
+            $remaining = $streams->reject(fn (SubtitleStream $stream): bool => $dropReasons->has($stream->index));
+            $dropReasons = $dropReasons->union($this->extraDropReasons($remaining, $profile));
+        }
 
         return [
             'kept' => $streams
@@ -116,6 +121,40 @@ final class FilterSubtitleTracks
         }
 
         return $forcedImages->first();
+    }
+
+    /**
+     * @param  Collection<int, SubtitleStream>  $streams
+     * @return Collection<int, string>
+     */
+    private function extraDropReasons(Collection $streams, PlaybackProfile $profile): Collection
+    {
+        $keepsImages = $profile->container === ContainerFormat::Mkv && $profile->subtitleMode === SubtitleMode::Embedded;
+
+        return $streams
+            ->reject(fn (SubtitleStream $stream): bool => $stream->isForced())
+            ->filter(fn (SubtitleStream $stream): bool => $keepsImages || $stream->isText())
+            ->filter(fn (SubtitleStream $stream): bool => LanguageCode::normalize($stream->language) !== null)
+            ->groupBy(fn (SubtitleStream $stream): string => (string) LanguageCode::normalize($stream->language))
+            ->flatMap(fn (Collection $sameLanguage): Collection => $sameLanguage
+                ->sortBy([
+                    fn (SubtitleStream $a, SubtitleStream $b): int => $a->isCommentary() <=> $b->isCommentary(),
+                    fn (SubtitleStream $a, SubtitleStream $b): int => $a->isHearingImpaired() <=> $b->isHearingImpaired(),
+                    fn (SubtitleStream $a, SubtitleStream $b): int => $b->isText() <=> $a->isText(),
+                    fn (SubtitleStream $a, SubtitleStream $b): int => $b->disposition->default <=> $a->disposition->default,
+                    fn (SubtitleStream $a, SubtitleStream $b): int => $a->index <=> $b->index,
+                ])
+                ->skip(1))
+            ->mapWithKeys(fn (SubtitleStream $stream): array => [$stream->index => $this->extraDropReason($stream)]);
+    }
+
+    private function extraDropReason(SubtitleStream $stream): string
+    {
+        return match (true) {
+            $stream->isCommentary() => "Subtitle #{$stream->index} is a commentary track; it will be dropped.",
+            $stream->isHearingImpaired() => "Subtitle #{$stream->index} is an SDH track; it will be dropped.",
+            default => "Subtitle #{$stream->index} is an extra subtitle track; it will be dropped.",
+        };
     }
 
     private function languageDropReason(SubtitleStream $stream, PlaybackProfile $profile): ?string
