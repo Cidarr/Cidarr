@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -93,6 +94,28 @@ class QueueController extends Controller
         (new QueueSettings(paused: false))->save();
         Log::info('Resumed the queue.');
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Queue resumed.')]);
+
+        return back();
+    }
+
+    public function clear(): RedirectResponse
+    {
+        $removed = Conversion::query()
+            ->where('status', ConversionStatus::Queued)
+            ->update([
+                'status' => ConversionStatus::Cancelled,
+                'finished_at' => now(),
+            ]);
+
+        if ($removed === 0) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __('No files are waiting in the queue.')]);
+
+            return back();
+        }
+
+        $files = "{$removed} ".Str::plural('file', $removed);
+        Log::info("Cleared the queue: removed {$files}.");
+        Inertia::flash('toast', ['type' => 'success', 'message' => __(':files removed from the queue.', ['files' => $files])]);
 
         return back();
     }

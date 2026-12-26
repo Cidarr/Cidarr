@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,13 +32,6 @@ class HistoryController extends Controller
 
     public function index(Request $request): Response
     {
-        $statusFilter = ConversionStatus::tryFrom($request->string('status')->toString());
-
-        if ($statusFilter !== null && ! in_array($statusFilter, ConversionStatus::finished(), true)) {
-            $statusFilter = null;
-        }
-
-        $search = Str::trim($request->string('search')->toString());
         $sort = $request->string('sort')->toString();
 
         if (! in_array($sort, self::SORTS, true)) {
@@ -52,28 +46,10 @@ class HistoryController extends Controller
             default => $defaultDirection,
         };
 
-        $statuses = $statusFilter !== null ? [$statusFilter] : ConversionStatus::finished();
         $pageSize = $this->resolvePageSize($request);
 
-        $query = Conversion::query()
-            ->with(['arrConnection.pathMappings', 'mediaFile.movie', 'mediaFile.episodes'])
-            ->whereIn('status', $statuses);
-
-        if ($search !== '') {
-            $escaped = Str::replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
-            $pattern = "%{$escaped}%";
-
-            $query->where(function (Builder $builder) use ($pattern): void {
-                $builder
-                    ->whereRaw("conversions.path LIKE ? ESCAPE '\\'", [$pattern])
-                    ->orWhereRaw("conversions.output_path LIKE ? ESCAPE '\\'", [$pattern])
-                    ->orWhereRaw("conversions.error LIKE ? ESCAPE '\\'", [$pattern])
-                    ->orWhereHas('mediaFile.movie', fn (Builder $movies): Builder => $movies->whereRaw("movies.title LIKE ? ESCAPE '\\'", [$pattern]))
-                    ->orWhereHas('mediaFile.episodes', fn (Builder $episodes): Builder => $episodes
-                        ->whereRaw("episodes.title LIKE ? ESCAPE '\\'", [$pattern])
-                        ->orWhereHas('series', fn (Builder $series): Builder => $series->whereRaw("series.title LIKE ? ESCAPE '\\'", [$pattern])));
-            });
-        }
+        $query = $this->filteredConversions($request)
+            ->with(['arrConnection.pathMappings', 'mediaFile.movie', 'mediaFile.episodes']);
 
         $this->applySort($query, $sort, $direction);
 
@@ -88,11 +64,12 @@ class HistoryController extends Controller
         }
 
         return Inertia::render('activity/History', [
-            'statusFilter' => $statusFilter?->value,
-            'search' => $search,
+            'statusFilter' => $this->statusFilter($request)?->value,
+            'search' => $this->search($request),
             'sort' => $sort,
             'direction' => $direction,
             'pageSize' => $pageSize,
+            'retryableCount' => $this->retryableConversions($request)->count(),
             'conversions' => [
                 'data' => $paginator->getCollection()->map(function (Conversion $conversion): array {
                     $workType = $this->workType($conversion);
@@ -152,19 +129,55 @@ class HistoryController extends Controller
             return back();
         }
 
-        $path = $conversion->mappedPath();
+        $queued = $this->queueAgain($conversion, $queueConversion);
 
-        if (! File::isFile($path)) {
+        if ($queued === null) {
             Inertia::flash('toast', ['type' => 'error', 'message' => __("Can't retry :file: the file is no longer on disk.", ['file' => $conversion->fileName()])]);
 
             return back();
         }
 
-        $queued = $queueConversion->handle($path, $conversion->arrConnection, $conversion->arr_entity_id, $conversion->arr_path, forceReencode: $conversion->force_reencode);
-
         Inertia::flash('toast', $queued->wasRecentlyCreated
             ? ['type' => 'success', 'message' => __('Queued :file for conversion.', ['file' => $conversion->fileName()])]
             : ['type' => 'info', 'message' => __(':file is already in the queue.', ['file' => $conversion->fileName()])]);
+
+        return back();
+    }
+
+    public function retryFailed(Request $request, QueueConversion $queueConversion): RedirectResponse
+    {
+        $results = $this->retryableConversions($request)
+            ->with('arrConnection.pathMappings')
+            ->lazyById(100)
+            ->countBy(function (Conversion $conversion) use ($queueConversion): string {
+                $queued = $this->queueAgain($conversion, $queueConversion);
+
+                return match (true) {
+                    $queued === null => 'missing',
+                    $queued->wasRecentlyCreated => 'queued',
+                    default => 'waiting',
+                };
+            });
+
+        $queued = $results->get('queued', 0);
+        $missing = $results->get('missing', 0);
+        $waiting = $results->get('waiting', 0);
+        $files = fn (int $count): string => "{$count} ".Str::plural('file', $count);
+
+        $message = collect([
+            $queued > 0 ? __(':files queued again.', ['files' => $files($queued)]) : null,
+            $missing > 0 ? __(':files skipped: no longer on disk.', ['files' => $files($missing)]) : null,
+            $waiting > 0 ? __(':files skipped: already in the queue.', ['files' => $files($waiting)]) : null,
+        ])->filter()->join(' ');
+
+        if ($queued > 0) {
+            Log::info("Retried failed conversions: queued {$files($queued)}.");
+        }
+
+        Inertia::flash('toast', [
+            'type' => $queued > 0 ? 'success' : 'info',
+            'message' => $message !== '' ? $message : __('There are no failed files to retry.'),
+        ]);
 
         return back();
     }
@@ -182,6 +195,75 @@ class HistoryController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Restored original :file.', ['file' => $conversion->fileName()])]);
 
         return back();
+    }
+
+    private function queueAgain(Conversion $conversion, QueueConversion $queueConversion): ?Conversion
+    {
+        $path = $conversion->mappedPath();
+
+        if (! File::isFile($path)) {
+            return null;
+        }
+
+        return $queueConversion->handle(
+            $path,
+            $conversion->arrConnection,
+            $conversion->arr_entity_id,
+            $conversion->arr_path,
+            forceReencode: $conversion->force_reencode,
+        );
+    }
+
+    private function statusFilter(Request $request): ?ConversionStatus
+    {
+        $status = ConversionStatus::tryFrom($request->string('status')->toString());
+
+        return in_array($status, ConversionStatus::finished(), true) ? $status : null;
+    }
+
+    private function search(Request $request): string
+    {
+        return Str::trim($request->string('search')->toString());
+    }
+
+    /**
+     * @return Builder<Conversion>
+     */
+    private function filteredConversions(Request $request): Builder
+    {
+        $statusFilter = $this->statusFilter($request);
+        $search = $this->search($request);
+        $query = Conversion::query()->whereIn('status', $statusFilter !== null ? [$statusFilter] : ConversionStatus::finished());
+
+        if ($search === '') {
+            return $query;
+        }
+
+        $escaped = Str::replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $search);
+        $pattern = "%{$escaped}%";
+
+        return $query->where(function (Builder $builder) use ($pattern): void {
+            $builder
+                ->whereRaw("conversions.path LIKE ? ESCAPE '\\'", [$pattern])
+                ->orWhereRaw("conversions.output_path LIKE ? ESCAPE '\\'", [$pattern])
+                ->orWhereRaw("conversions.error LIKE ? ESCAPE '\\'", [$pattern])
+                ->orWhereHas('mediaFile.movie', fn (Builder $movies): Builder => $movies->whereRaw("movies.title LIKE ? ESCAPE '\\'", [$pattern]))
+                ->orWhereHas('mediaFile.episodes', fn (Builder $episodes): Builder => $episodes
+                    ->whereRaw("episodes.title LIKE ? ESCAPE '\\'", [$pattern])
+                    ->orWhereHas('series', fn (Builder $series): Builder => $series->whereRaw("series.title LIKE ? ESCAPE '\\'", [$pattern])));
+        });
+    }
+
+    /**
+     * @return Builder<Conversion>
+     */
+    private function retryableConversions(Request $request): Builder
+    {
+        $latestAttempts = Conversion::query()->selectRaw('max(id)')->groupBy('path');
+
+        return $this->filteredConversions($request)
+            ->where('status', ConversionStatus::Failed)
+            ->whereIn('id', $latestAttempts);
     }
 
     /**

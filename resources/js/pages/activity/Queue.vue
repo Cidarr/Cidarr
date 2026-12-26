@@ -17,6 +17,7 @@ import {
     faPause,
     faPlay,
     faSpinner,
+    faTrashCan,
     faTriangleExclamation,
     faTv,
     faXmark,
@@ -132,6 +133,8 @@ const movingIds = ref<number[]>([]);
 const convertingNowIds = ref<number[]>([]);
 const isRefreshing = ref(false);
 const isTogglingPause = ref(false);
+const isClearing = ref(false);
+const isClearDialogOpen = ref(false);
 const inspectingId = ref<number | null>(null);
 const confirmCancelTarget = ref<QueuedConversion | null>(null);
 const now = ref(Date.now());
@@ -206,6 +209,18 @@ const isCancelDialogLoading = computed(
         cancellingIds.value.includes(confirmCancelTarget.value.id),
 );
 
+const clearDescription = computed(() => {
+    const count = queuedConversions.value.length;
+    const files =
+        count === 1 ? 'the 1 waiting file' : `all ${count} waiting files`;
+    const running =
+        activeConversions.value.length > 0
+            ? ' The file that is converting now continues.'
+            : '';
+
+    return `This removes ${files} from the queue. Nothing is deleted from disk.${running}`;
+});
+
 const toolbarSummary = computed(() => {
     const parts: string[] = [];
 
@@ -259,6 +274,28 @@ function togglePause(): void {
             preserveScroll: true,
             onFinish: () => {
                 isTogglingPause.value = false;
+            },
+        },
+    );
+}
+
+function confirmClear(): void {
+    if (isClearing.value) {
+        return;
+    }
+
+    isClearing.value = true;
+
+    router.post(
+        QueueController.clear.url(),
+        {},
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                isClearDialogOpen.value = false;
+            },
+            onFinish: () => {
+                isClearing.value = false;
             },
         },
     );
@@ -424,6 +461,14 @@ function postOnce(
                 :is-spinning="isTogglingPause"
                 data-test="queue-toggle-pause"
                 @click="togglePause"
+            />
+            <PageToolbarButton
+                label="Clear Queue"
+                :icon="faTrashCan"
+                :is-spinning="isClearing"
+                :is-disabled="queuedConversions.length === 0"
+                data-test="clear-queue"
+                @click="isClearDialogOpen = true"
             />
 
             <template #right>
@@ -1379,6 +1424,16 @@ function postOnce(
             variant="destructive"
             :loading="isCancelDialogLoading"
             @confirm="confirmActiveCancel"
+        />
+
+        <ConfirmDialog
+            v-model:open="isClearDialogOpen"
+            title="Clear the queue?"
+            :description="clearDescription"
+            confirm-label="Clear Queue"
+            variant="destructive"
+            :loading="isClearing"
+            @confirm="confirmClear"
         />
     </div>
 </template>

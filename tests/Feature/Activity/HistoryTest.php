@@ -145,6 +145,60 @@ test('retries a failed conversion by queueing a fresh conversion with the same a
         ->and($retried->force_reencode)->toBeTrue();
 });
 
+test('retries every file whose last conversion failed, and reports the ones that are gone', function () {
+    Storage::fake();
+    collect(['failed-twice', 'forced', 'converted-since', 'queued-since', 'cancelled'])->each(fn (string $name) => Storage::put("{$name}.mkv", 'video'));
+    $convert = fn (string $name, ConversionStatus $status, bool $forceReencode = false) => Conversion::factory()->create([
+        'path' => Storage::path("{$name}.mkv"),
+        'status' => $status,
+        'force_reencode' => $forceReencode,
+    ]);
+    $convert('failed-twice', ConversionStatus::Failed);
+    $convert('failed-twice', ConversionStatus::Failed);
+    $convert('forced', ConversionStatus::Failed, forceReencode: true);
+    $convert('converted-since', ConversionStatus::Failed);
+    $convert('converted-since', ConversionStatus::Done);
+    $convert('queued-since', ConversionStatus::Failed);
+    $convert('queued-since', ConversionStatus::Queued);
+    $convert('cancelled', ConversionStatus::Cancelled);
+    $convert('gone', ConversionStatus::Failed);
+
+    $this->get(route('activity.history'))
+        ->assertInertia(fn (Assert $page) => $page->where('retryableCount', 3));
+
+    $this->post(route('activity.history.retry-failed'))
+        ->assertRedirect()
+        ->assertInertiaFlash('toast', ['type' => 'success', 'message' => '2 files queued again. 1 file skipped: no longer on disk.']);
+
+    $queued = Conversion::query()->where('status', ConversionStatus::Queued)->orderBy('id')->get();
+
+    expect($queued->map->fileName()->all())->toBe(['queued-since.mkv', 'failed-twice.mkv', 'forced.mkv'])
+        ->and($queued->pluck('force_reencode')->all())->toBe([false, false, true]);
+
+    $this->get(route('activity.history'))
+        ->assertInertia(fn (Assert $page) => $page->where('retryableCount', 1));
+});
+
+test('retries only the failed files that match the search and filter of the history page', function (array $query, array $expected) {
+    Storage::fake();
+    collect(['Dune', 'Arrival', 'Heat'])->each(function (string $title): void {
+        Storage::put("{$title}.mkv", 'video');
+        Conversion::factory()->create(['path' => Storage::path("{$title}.mkv"), 'status' => ConversionStatus::Failed, 'error' => $title === 'Heat' ? 'Not enough space' : null]);
+    });
+
+    $this->get(route('activity.history', $query))
+        ->assertInertia(fn (Assert $page) => $page->where('retryableCount', count($expected)));
+
+    $this->post(route('activity.history.retry-failed'), $query)->assertRedirect();
+
+    expect(Conversion::query()->where('status', ConversionStatus::Queued)->get()->map->fileName()->all())->toBe($expected);
+})->with([
+    'no filter' => [[], ['Dune.mkv', 'Arrival.mkv', 'Heat.mkv']],
+    'search by name' => [['search' => 'arrival'], ['Arrival.mkv']],
+    'search by error' => [['search' => 'enough space', 'status' => 'failed'], ['Heat.mkv']],
+    'filtered on another status' => [['status' => 'done'], []],
+]);
+
 test('does not retry a conversion whose source file is gone on disk', function () {
     $failed = Conversion::factory()->create([
         'path' => '/missing/movie.mkv',

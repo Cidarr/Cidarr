@@ -118,6 +118,7 @@ const props = defineProps<{
     sort: 'date' | 'title' | 'duration';
     direction: 'asc' | 'desc';
     pageSize: number;
+    retryableCount: number;
     conversions: PaginatedConversions;
 }>();
 
@@ -139,6 +140,8 @@ const searchInput = ref(props.search);
 let lastSubmittedSearch = props.search;
 const isRefreshing = ref(false);
 const isOptionsOpen = ref(false);
+const isRetryingFailed = ref(false);
+const isRetryFailedDialogOpen = ref(false);
 const retryingIds = ref<number[]>([]);
 const restoringIds = ref<number[]>([]);
 const inspecting = ref<HistoryConversion | null>(null);
@@ -189,6 +192,17 @@ const activeFilterLabel = computed(
         'Filter',
 );
 
+const retryFailedDescription = computed(() => {
+    const count = props.retryableCount;
+    const matching = props.search !== '' ? ` matching “${props.search}”` : '';
+    const files =
+        count === 1
+            ? `the 1 failed file${matching}`
+            : `all ${count} failed files${matching}`;
+
+    return `This adds ${files} to the queue again. Files that are no longer on disk are skipped.`;
+});
+
 const isCustomSort = computed(
     () => props.sort !== 'date' || props.direction !== 'desc',
 );
@@ -205,7 +219,7 @@ function refresh(): void {
     isRefreshing.value = true;
 
     router.reload({
-        only: ['conversions', 'queueCount'],
+        only: ['conversions', 'retryableCount', 'queueCount'],
         onFinish: () => {
             isRefreshing.value = false;
         },
@@ -335,6 +349,28 @@ function retry(conversion: HistoryConversion): void {
     );
 }
 
+function confirmRetryFailed(): void {
+    if (isRetryingFailed.value) {
+        return;
+    }
+
+    isRetryingFailed.value = true;
+
+    router.post(
+        HistoryController.retryFailed.url(),
+        { status: props.statusFilter, search: props.search },
+        {
+            preserveScroll: true,
+            onSuccess: () => {
+                isRetryFailedDialogOpen.value = false;
+            },
+            onFinish: () => {
+                isRetryingFailed.value = false;
+            },
+        },
+    );
+}
+
 function requestRestore(conversion: HistoryConversion): void {
     if (restoringIds.value.includes(conversion.id)) {
         return;
@@ -416,6 +452,14 @@ const { formatDateCell, formatDateTime } = useDateFormat();
                 :icon="faSliders"
                 data-test="history-options"
                 @click="isOptionsOpen = true"
+            />
+            <PageToolbarButton
+                label="Retry Failed"
+                :icon="faRotateRight"
+                :is-spinning="isRetryingFailed"
+                :is-disabled="retryableCount === 0"
+                data-test="history-retry-failed"
+                @click="isRetryFailedDialogOpen = true"
             />
 
             <template #right>
@@ -1257,6 +1301,15 @@ const { formatDateCell, formatDateTime } = useDateFormat();
             variant="destructive"
             :loading="isRestoreDialogLoading"
             @confirm="confirmRestore"
+        />
+
+        <ConfirmDialog
+            v-model:open="isRetryFailedDialogOpen"
+            title="Retry failed files?"
+            :description="retryFailedDescription"
+            confirm-label="Retry Failed"
+            :loading="isRetryingFailed"
+            @confirm="confirmRetryFailed"
         />
 
         <TableOptionsModal

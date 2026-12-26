@@ -331,3 +331,16 @@ test('does not offer converting outside the hours when there are no hours or the
     'no hours set' => ['always', ConversionStatus::Queued],
     'already done' => ['daily', ConversionStatus::Done],
 ]);
+
+test('clears every waiting file, but lets the running conversion continue', function () {
+    $running = Conversion::factory()->converting()->create();
+    $waiting = Conversion::factory()->count(2)->create();
+
+    $this->post(route('activity.queue.clear'))
+        ->assertRedirect()
+        ->assertInertiaFlash('toast', ['type' => 'success', 'message' => '2 files removed from the queue.']);
+
+    expect($waiting->map(fn (Conversion $conversion) => $conversion->fresh()?->status)->unique()->all())->toBe([ConversionStatus::Cancelled])
+        ->and($running->fresh()?->status)->toBe(ConversionStatus::Converting)
+        ->and($running->fresh()?->cancel_requested)->toBeFalse();
+});
