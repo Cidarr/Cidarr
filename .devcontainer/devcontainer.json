@@ -7,9 +7,6 @@
     "remoteUser": "abc",
     "updateRemoteUserUID": false,
     "overrideCommand": false,
-    "remoteEnv": {
-        "AGY_RELEASE_BASE_URL": "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64_musl.json"
-    },
     "customizations": {
         "vscode": {
             "extensions": [
@@ -20,10 +17,7 @@
                 "bradlc.vscode-tailwindcss",
                 "EditorConfig.EditorConfig"
             ],
-            "settings": {
-                "laravel.testRunner.enabled": false,
-                "antigravity.serverArgs": ["--mode", "auto"]
-            }
+            "settings": {}
         }
     }
 }
