@@ -9,4 +9,4 @@ cd /app || exit 1
 
 s6-setuidgid abc php artisan cidarr:recover-conversions || exit 1
 
-exec s6-setuidgid abc php artisan cidarr:encoder
+exec s6-setuidgid abc php artisan cidarr:encoder:listen
