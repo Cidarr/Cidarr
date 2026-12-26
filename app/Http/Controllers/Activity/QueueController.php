@@ -7,11 +7,13 @@ use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Enums\ConversionWorkType;
+use App\Enums\ScheduleMode;
 use App\Http\Controllers\Controller;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
@@ -28,13 +30,14 @@ class QueueController extends Controller
             'encoderRunning' => Cache::has(RunEncoder::HEARTBEAT_CACHE_KEY),
             'queuePaused' => QueueSettings::current()->paused,
             'schedule' => [
+                'isSet' => $schedule->mode !== ScheduleMode::Always,
                 'isOpen' => $schedule->isOpen(),
                 'opensAt' => $schedule->opensAt()?->toIso8601String(),
             ],
             'conversions' => Conversion::query()
                 ->with(['arrConnection', 'mediaFile.movie', 'mediaFile.episodes'])
                 ->whereIn('status', ConversionStatus::active())
-                ->orderBy('id')
+                ->inQueueOrder()
                 ->get()
                 ->map(function (Conversion $conversion): array {
                     $workType = $this->workType($conversion);
@@ -70,6 +73,7 @@ class QueueController extends Controller
                         'pausedAt' => $conversion->paused_at?->toIso8601String(),
                         'pausedSeconds' => $conversion->paused_seconds,
                         'cancelRequested' => $conversion->cancel_requested,
+                        'convertNow' => $conversion->convert_now,
                     ];
                 }),
         ]);
@@ -89,6 +93,52 @@ class QueueController extends Controller
         (new QueueSettings(paused: false))->save();
         Log::info('Resumed the queue.');
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Queue resumed.')]);
+
+        return back();
+    }
+
+    public function moveToTop(Conversion $conversion): RedirectResponse
+    {
+        Inertia::flash('toast', $this->putOnTop($conversion)
+            ? ['type' => 'success', 'message' => __(':file moved to the top of the queue.', ['file' => $conversion->fileName()])]
+            : ['type' => 'info', 'message' => __(':file is no longer waiting in the queue.', ['file' => $conversion->fileName()])]);
+
+        return back();
+    }
+
+    public function convertNow(Conversion $conversion): RedirectResponse
+    {
+        if (ConversionSchedule::current()->mode === ScheduleMode::Always) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __('No conversion hours are set, so files are converted at any time.')]);
+
+            return back();
+        }
+
+        $isMarked = Conversion::query()
+            ->whereKey($conversion->id)
+            ->whereIn('status', ConversionStatus::active())
+            ->update(['convert_now' => true]);
+
+        if ($isMarked === 0) {
+            Inertia::flash('toast', ['type' => 'info', 'message' => __(':file is no longer in the queue.', ['file' => $conversion->fileName()])]);
+
+            return back();
+        }
+
+        $this->putOnTop($conversion);
+        Log::info("Converting {$conversion->fileName()} without waiting for the conversion hours.");
+
+        $isAnotherConverting = Conversion::query()
+            ->whereKeyNot($conversion->id)
+            ->whereIn('status', ConversionStatus::running())
+            ->whereNull('paused_at')
+            ->exists();
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => match (true) {
+            QueueSettings::current()->paused => __(':file will be converted as soon as you resume the queue.', ['file' => $conversion->fileName()]),
+            $isAnotherConverting => __(':file will be converted after the current file.', ['file' => $conversion->fileName()]),
+            default => __('Converting :file now.', ['file' => $conversion->fileName()]),
+        }]);
 
         return back();
     }
@@ -127,6 +177,14 @@ class QueueController extends Controller
             : ['type' => 'info', 'message' => __(':file is no longer in the queue.', ['file' => $conversion->fileName()])]);
 
         return back();
+    }
+
+    private function putOnTop(Conversion $conversion): bool
+    {
+        return DB::transaction(fn (): int => Conversion::query()
+            ->whereKey($conversion->id)
+            ->where('status', ConversionStatus::Queued)
+            ->update(['priority' => Conversion::query()->where('status', ConversionStatus::Queued)->max('priority') + 1])) > 0;
     }
 
     private function workType(Conversion $conversion): ?ConversionWorkType

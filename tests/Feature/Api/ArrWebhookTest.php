@@ -67,6 +67,7 @@ test('queues a Radarr download and stores the connection and movie ID', function
 
     expect($conversion->path)->toBe($path)
         ->and($conversion->status)->toBe(ConversionStatus::Queued)
+        ->and($conversion->is_import)->toBeTrue()
         ->and($conversion->arr_connection_id)->toBe($connection->id)
         ->and($conversion->arr_entity_id)->toBe(42);
 });

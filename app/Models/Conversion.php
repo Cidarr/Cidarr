@@ -4,8 +4,11 @@ namespace App\Models;
 
 use App\Actions\MapArrPath;
 use App\Enums\ConversionStatus;
+use App\Enums\QueueOrder;
 use Database\Factories\ConversionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,6 +35,9 @@ use Illuminate\Support\Facades\File;
  * @property int|null $size_after
  * @property bool $cancel_requested
  * @property bool $force_reencode
+ * @property bool $is_import
+ * @property int $priority
+ * @property bool $convert_now
  * @property string|null $output_path
  * @property string|null $recycled_path
  * @property string|null $error
@@ -42,7 +48,7 @@ use Illuminate\Support\Facades\File;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'phase_detail', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'size_before', 'size_after', 'cancel_requested', 'force_reencode', 'output_path', 'recycled_path', 'error', 'started_at', 'paused_at', 'paused_seconds', 'finished_at'])]
+#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'phase_detail', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'size_before', 'size_after', 'cancel_requested', 'force_reencode', 'is_import', 'priority', 'convert_now', 'output_path', 'recycled_path', 'error', 'started_at', 'paused_at', 'paused_seconds', 'finished_at'])]
 class Conversion extends Model
 {
     /** @use HasFactory<ConversionFactory> */
@@ -62,6 +68,19 @@ class Conversion extends Model
     public function mediaFile(): BelongsTo
     {
         return $this->belongsTo(MediaFile::class);
+    }
+
+    /**
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function inQueueOrder(Builder $query): void
+    {
+        $query->orderByDesc('priority')
+            ->when(QueueOrder::current() === QueueOrder::NewImportsFirst, fn (Builder $query): Builder => $query
+                ->orderByDesc('is_import')
+                ->orderByRaw('case when is_import then created_at end desc'))
+            ->orderBy('id');
     }
 
     public function secondsLeft(): ?float
@@ -134,6 +153,9 @@ class Conversion extends Model
             'size_after' => 'integer',
             'cancel_requested' => 'boolean',
             'force_reencode' => 'boolean',
+            'is_import' => 'boolean',
+            'priority' => 'integer',
+            'convert_now' => 'boolean',
             'started_at' => 'datetime',
             'paused_at' => 'datetime',
             'paused_seconds' => 'integer',

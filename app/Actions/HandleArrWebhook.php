@@ -87,7 +87,7 @@ final readonly class HandleArrWebhook
                 continue;
             }
 
-            $conversion = $this->queueConversion->handle($path, $connection, $event->entityId, $remotePath);
+            $conversion = $this->queueConversion->handle($path, $connection, $event->entityId, $remotePath, isImport: true);
 
             if ($conversion->wasRecentlyCreated) {
                 Log::info("Queued {$conversion->fileName()} from {$connection->name}.", [

@@ -19,7 +19,15 @@ enum ConversionStatus: string
      */
     public static function active(): array
     {
-        return [self::Queued, self::Sampling, self::Converting, self::Verifying, self::Replacing];
+        return [self::Queued, ...self::running()];
+    }
+
+    /**
+     * @return array<int, self>
+     */
+    public static function running(): array
+    {
+        return [self::Sampling, self::Converting, self::Verifying, self::Replacing];
     }
 
     /**

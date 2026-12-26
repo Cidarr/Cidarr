@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Settings;
 
 use App\Data\ConversionSchedule;
 use App\Data\MediaManagementSettings;
+use App\Enums\QueueOrder;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\MediaManagementSettingsUpdateRequest;
 use Illuminate\Http\RedirectResponse;
@@ -16,6 +17,7 @@ class MediaManagementController extends Controller
     {
         return Inertia::render('settings/MediaManagement', [
             ...MediaManagementSettings::current()->toArray(),
+            'queueOrder' => QueueOrder::current()->value,
             'schedule' => ConversionSchedule::current()->toArray(),
             'timezone' => ConversionSchedule::timezone(),
             'serverTime' => now(ConversionSchedule::timezone())->format('H:i'),
@@ -55,6 +57,8 @@ class MediaManagementController extends Controller
                 ? $request->boolean('require_approval')
                 : $current->requireApproval,
         )->save();
+
+        $request->enum('queue_order', QueueOrder::class)?->save();
 
         if ($request->has('schedule')) {
             ConversionSchedule::fromArray(array_replace_recursive(

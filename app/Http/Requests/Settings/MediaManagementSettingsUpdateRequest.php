@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Settings;
 
 use App\Data\ConversionSchedule;
+use App\Enums\QueueOrder;
 use App\Enums\ScheduleMode;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -18,6 +19,7 @@ class MediaManagementSettingsUpdateRequest extends FormRequest
     {
         return [
             'require_approval' => ['sometimes', 'required', 'boolean'],
+            'queue_order' => ['sometimes', 'required', Rule::enum(QueueOrder::class)],
             'recycle_bin' => ['required', 'boolean'],
             'recycle_bin_cleanup_days' => [
                 Rule::excludeIf(! $this->boolean('recycle_bin')),

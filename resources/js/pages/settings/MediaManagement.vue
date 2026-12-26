@@ -25,6 +25,8 @@ import { useAdvancedSettings } from '@/composables/useAdvancedSettings';
 import { useDateFormat } from '@/composables/useDateFormat';
 import { usePendingChanges } from '@/composables/usePendingChanges';
 
+type QueueOrder = 'new_imports_first' | 'oldest_first';
+
 type Hours = { start: string; end: string };
 
 type Weekday =
@@ -52,6 +54,7 @@ const props = defineProps<{
     setPermissions: boolean;
     chmodFile: string;
     chownGroup: string;
+    queueOrder: QueueOrder;
     schedule: ConversionSchedule;
     timezone: string;
     serverTime: string;
@@ -67,8 +70,14 @@ const form = useForm({
     set_permissions: props.setPermissions,
     chmod_file: props.chmodFile,
     chown_group: props.chownGroup,
+    queue_order: props.queueOrder,
     schedule: structuredClone(toRaw(props.schedule)),
 });
+
+const queueOrders: { value: QueueOrder; label: string }[] = [
+    { value: 'new_imports_first', label: 'New imports first' },
+    { value: 'oldest_first', label: 'In the order added' },
+];
 
 const scheduleModes: { value: ConversionSchedule['mode']; label: string }[] = [
     { value: 'always', label: 'Always' },
@@ -85,6 +94,10 @@ const weekdays: { key: Weekday; label: string }[] = [
     { key: 'saturday', label: 'Saturday' },
     { key: 'sunday', label: 'Sunday' },
 ];
+
+const selectedQueueOrder = computed(() =>
+    queueOrders.find((order) => order.value === form.queue_order),
+);
 
 const selectedScheduleMode = computed(() =>
     scheduleModes.find((mode) => mode.value === form.schedule.mode),
@@ -188,11 +201,40 @@ function submit(): void {
                 </FormGroup>
             </FieldSet>
 
+            <FieldSet legend="Queue">
+                <FormGroup
+                    label="Queue Order"
+                    for="queue_order"
+                    help-text="Choose New imports first to watch new downloads sooner: they go before files you queued from your library, newest first. Choose In the order added to convert every file in turn. Either way, you can move a file to the top on the Queue page."
+                    :error="form.errors.queue_order"
+                >
+                    <Select v-model="form.queue_order">
+                        <SelectTrigger
+                            id="queue_order"
+                            data-test="queue-order-select"
+                        >
+                            <SelectValue>
+                                {{ selectedQueueOrder?.label }}
+                            </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem
+                                v-for="order in queueOrders"
+                                :key="order.value"
+                                :value="order.value"
+                            >
+                                {{ order.label }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </FormGroup>
+            </FieldSet>
+
             <FieldSet legend="Conversion Hours">
                 <FormGroup
                     label="Convert"
                     for="schedule_mode"
-                    help-text="Converting uses a lot of processing power. Set hours to keep your server free at busy times. Outside these hours, new files wait in the queue and a running conversion pauses until the hours start again."
+                    help-text="Converting uses a lot of processing power. Set hours to keep your server free at busy times. Outside these hours, new files wait in the queue and a running conversion pauses until the hours start again. Use Convert Now on the Queue page for a file that can't wait."
                     :error="scheduleErrors['schedule.mode']"
                 >
                     <Select v-model="form.schedule.mode">

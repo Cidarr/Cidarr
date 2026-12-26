@@ -142,3 +142,67 @@ test('only starts queued conversions during the conversion hours', function (str
     'before opening' => ['2027-01-11 20:59 UTC', 0],
     'after opening' => ['2027-01-11 21:00 UTC', 1],
 ]);
+
+test('starts the file at the top of the queue', function () {
+    Conversion::factory()->create();
+    $import = Conversion::factory()->create(['is_import' => true]);
+    Process::fake();
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    Process::assertRanTimes(fn (PendingProcess $process): bool => (int) collect($process->command)->last() === $import->id, 1);
+});
+
+test('outside the conversion hours only starts a file marked to convert now, unless the queue is paused', function (bool $paused, int $expectedProcesses) {
+    ConversionSchedule::fromArray(['mode' => 'daily', 'daily' => ['start' => '22:00', 'end' => '06:00']])->save();
+    new QueueSettings(paused: $paused)->save();
+    $this->travelTo('2027-01-11 12:00 UTC');
+    Conversion::factory()->create(['priority' => 5]);
+    $convertNow = Conversion::factory()->create(['convert_now' => true]);
+    Process::fake();
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    Process::assertRanTimes(fn (PendingProcess $process): bool => (int) collect($process->command)->last() === $convertNow->id, $expectedProcesses);
+    Process::assertRanTimes(fn (): bool => true, $expectedProcesses);
+})->with([
+    'queue running' => [false, 1],
+    'queue paused' => [true, 0],
+]);
+
+test('starts a file marked to convert now beside a file that is frozen by the hours, but never beside one that is converting', function (array $running, int $expectedProcesses) {
+    ConversionSchedule::fromArray(['mode' => 'daily', 'daily' => ['start' => '22:00', 'end' => '06:00']])->save();
+    $this->travelTo('2027-01-11 22:00 UTC');
+    $first = Conversion::factory()->create();
+
+    Process::fake([
+        '*' => function (PendingProcess $process) use ($first, $running) {
+            $id = (int) collect($process->command)->last();
+            Conversion::query()->whereKey($id)->update(['status' => ConversionStatus::Converting]);
+
+            if ($id === $first->id) {
+                $first->update($running);
+
+                return Process::describe()->iterations(6);
+            }
+
+            return Process::result();
+        },
+    ]);
+
+    Sleep::fake();
+    Sleep::whenFakingSleep(function (): void {
+        if (Conversion::query()->count() === 1) {
+            $this->travelTo('2027-01-12 06:00 UTC');
+            Conversion::factory()->create(['convert_now' => true]);
+        }
+    });
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    Process::assertRanTimes(fn (): bool => true, $expectedProcesses);
+})->with([
+    'frozen' => [['paused_at' => '2027-01-12 06:00:00'], 2],
+    'still converting' => [['paused_at' => null], 1],
+    'frozen, but about to continue itself' => [['paused_at' => '2027-01-12 06:00:00', 'convert_now' => true], 1],
+]);

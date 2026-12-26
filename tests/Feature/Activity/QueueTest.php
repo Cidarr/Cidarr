@@ -4,6 +4,7 @@ use App\Console\Commands\RunEncoder;
 use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
+use App\Enums\QueueOrder;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\Episode;
@@ -11,6 +12,7 @@ use App\Models\MediaFile;
 use App\Models\Movie;
 use App\Models\Series;
 use App\Models\User;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -253,3 +255,79 @@ test('shows whether it is inside the conversion hours, in the timezone of the se
         'clocks go back: does not open again when 02:15 comes round twice' => [$daily('01:00', '02:30'), '2027-10-31 01:15 UTC', false, '2027-11-01T01:00:00+01:00'],
     ];
 });
+
+test('lists the queue in the order the encoder takes it', function (QueueOrder $order, array $expected) {
+    $order->save();
+    $this->travelTo('2027-01-11 12:00 UTC');
+    Conversion::factory()->create(['path' => '/media/library-1.mkv']);
+    Conversion::factory()->create(['path' => '/media/older-import.mkv', 'is_import' => true, 'created_at' => now()->subHour()]);
+    Conversion::factory()->create(['path' => '/media/library-2.mkv']);
+    Conversion::factory()->create(['path' => '/media/season-e01.mkv', 'is_import' => true]);
+    Conversion::factory()->create(['path' => '/media/season-e02.mkv', 'is_import' => true]);
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions', fn (Collection $conversions): bool => $conversions->pluck('fileName')->all() === $expected),
+        );
+})->with([
+    'new imports first' => [QueueOrder::NewImportsFirst, ['season-e01.mkv', 'season-e02.mkv', 'older-import.mkv', 'library-1.mkv', 'library-2.mkv']],
+    'in the order added' => [QueueOrder::OldestFirst, ['library-1.mkv', 'older-import.mkv', 'library-2.mkv', 'season-e01.mkv', 'season-e02.mkv']],
+]);
+
+test('moves a queued file to the top, above new imports and files moved there earlier', function () {
+    $import = Conversion::factory()->create(['is_import' => true]);
+    $first = Conversion::factory()->create();
+    $second = Conversion::factory()->create();
+
+    collect([$first, $second])->each(fn (Conversion $conversion) => $this
+        ->post(route('activity.queue.move-to-top', $conversion))
+        ->assertRedirect()
+        ->assertInertiaFlash('toast.type', 'success'));
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions', fn (Collection $conversions): bool => $conversions->pluck('id')->all() === [$second->id, $first->id, $import->id]),
+        );
+});
+
+test('does not move a file that already started or finished', function (ConversionStatus $status) {
+    $conversion = Conversion::factory()->create(['status' => $status]);
+
+    $this->post(route('activity.queue.move-to-top', $conversion))
+        ->assertRedirect()
+        ->assertInertiaFlash('toast.type', 'info');
+
+    expect($conversion->fresh()?->priority)->toBe(0);
+})->with([ConversionStatus::Converting, ConversionStatus::Done]);
+
+test('marks a queued file to convert outside the conversion hours and moves it to the top', function () {
+    ConversionSchedule::fromArray(['mode' => 'daily', 'daily' => ['start' => '22:00', 'end' => '06:00']])->save();
+    Conversion::factory()->create();
+    $conversion = Conversion::factory()->create();
+
+    $this->post(route('activity.queue.convert-now', $conversion))
+        ->assertRedirect()
+        ->assertInertiaFlash('toast.type', 'success');
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('schedule.isSet', true)
+            ->where('conversions.0.id', $conversion->id)
+            ->where('conversions.0.convertNow', true)
+            ->where('conversions.1.convertNow', false),
+        );
+});
+
+test('does not offer converting outside the hours when there are no hours or the file is done', function (string $mode, ConversionStatus $status) {
+    ConversionSchedule::fromArray(['mode' => $mode])->save();
+    $conversion = Conversion::factory()->create(['status' => $status]);
+
+    $this->post(route('activity.queue.convert-now', $conversion))
+        ->assertRedirect()
+        ->assertInertiaFlash('toast.type', 'info');
+
+    expect($conversion->fresh()?->convert_now)->toBeFalse();
+})->with([
+    'no hours set' => ['always', ConversionStatus::Queued],
+    'already done' => ['daily', ConversionStatus::Done],
+]);

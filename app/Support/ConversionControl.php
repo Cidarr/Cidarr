@@ -2,7 +2,9 @@
 
 namespace App\Support;
 
+use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
+use App\Enums\ConversionStatus;
 use App\Exceptions\ConversionCancelled;
 use App\Models\Conversion;
 
@@ -12,11 +14,25 @@ final readonly class ConversionControl
 
     public function shouldPause(): bool
     {
-        if (Conversion::query()->whereKey($this->conversion->id)->value('cancel_requested')) {
+        $current = Conversion::query()->findOrFail($this->conversion->id, ['id', 'cancel_requested', 'convert_now', 'paused_at']);
+
+        if ($current->cancel_requested) {
             throw new ConversionCancelled;
         }
 
-        return QueueSettings::current()->holdsConversions();
+        return QueueSettings::current()->paused
+            || (! $current->convert_now && ! ConversionSchedule::current()->isOpen())
+            || ($current->paused_at !== null && $this->anotherGoesFirst($current));
+    }
+
+    private function anotherGoesFirst(Conversion $current): bool
+    {
+        return Conversion::query()
+            ->whereKeyNot($current->id)
+            ->whereIn('status', ConversionStatus::running())
+            ->get(['id', 'convert_now', 'paused_at'])
+            ->contains(fn (Conversion $other): bool => $other->paused_at === null
+                || [$other->convert_now, -$other->id] > [$current->convert_now, -$current->id]);
     }
 
     public function recordPause(): void

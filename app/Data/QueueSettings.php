@@ -15,11 +15,6 @@ final readonly class QueueSettings
         return new self(paused: Setting::read(self::PAUSED) === '1');
     }
 
-    public function holdsConversions(): bool
-    {
-        return $this->paused || ! ConversionSchedule::current()->isOpen();
-    }
-
     public function save(): void
     {
         Setting::write(self::PAUSED, $this->paused ? '1' : '0');

@@ -11,7 +11,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [ ] **Queue control and scheduling**
   - [x] Pause and resume the queue.
   - [x] Convert only during the hours you set.
-  - [ ] Convert the newest imports first, and move any file to the top of the queue.
+  - [x] Convert the newest imports first, and move any file to the top of the queue.
   - [ ] Bulk actions to clear all queued items at once and retry all failed conversions.
 - [ ] **Encoding speed and resource control**
   - [ ] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails. ARM boards may follow.

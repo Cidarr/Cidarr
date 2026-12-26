@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Actions\ConvertMediaFile;
 use App\Actions\ReplaceOriginal;
+use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
 use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
@@ -12,6 +13,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Process\FakeInvokedProcess;
 use Illuminate\Process\InvokedProcess;
 use Illuminate\Support\Facades\Cache;
@@ -27,8 +29,6 @@ class RunEncoder extends Command
     public const string HEARTBEAT_CACHE_KEY = 'encoder.heartbeat';
 
     public const int HEARTBEAT_TTL_SECONDS = 30;
-
-    private const int CONCURRENCY = 1;
 
     private const int TIMEOUT_SECONDS = 86400;
 
@@ -57,13 +57,14 @@ class RunEncoder extends Command
         $this->recordHeartbeat();
 
         if ($this->option('once')) {
-            $this->launchAvailable($running);
+            $this->launchNext($running);
 
             while ($running !== [] && ! $this->stopping) {
                 $this->recordHeartbeat();
                 $this->reapFinished($running);
 
                 if ($running !== [] && ! $this->stopping) {
+                    $this->launchNext($running);
                     Sleep::for(self::ACTIVE_POLL_SECONDS)->seconds();
                 }
             }
@@ -76,7 +77,7 @@ class RunEncoder extends Command
         while (! $this->stopping) {
             $this->recordHeartbeat();
             $this->reapFinished($running);
-            $this->launchAvailable($running);
+            $this->launchNext($running);
 
             if (! $this->stopping) {
                 Sleep::for($running === [] ? self::IDLE_POLL_SECONDS : self::ACTIVE_POLL_SECONDS)->seconds();
@@ -91,32 +92,50 @@ class RunEncoder extends Command
     /**
      * @param  array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess, launchedAt: CarbonInterface}>  $running
      */
-    private function launchAvailable(array &$running): void
+    private function launchNext(array &$running): void
     {
-        $slots = self::CONCURRENCY - count($running);
+        $conversion = $this->nextConversion(array_keys($running));
 
-        if ($slots <= 0 || QueueSettings::current()->holdsConversions()) {
+        if ($conversion === null) {
             return;
         }
 
-        Conversion::query()
+        $running[$conversion->id] = [
+            'conversion' => $conversion,
+            'process' => Process::forever()->start([
+                PHP_BINARY,
+                base_path('artisan'),
+                'cidarr:process-conversion',
+                (string) $conversion->id,
+            ]),
+            'launchedAt' => now(),
+        ];
+    }
+
+    /**
+     * @param  array<int, int>  $runningIds
+     */
+    private function nextConversion(array $runningIds): ?Conversion
+    {
+        if (QueueSettings::current()->paused) {
+            return null;
+        }
+
+        $isOutsideHours = ! ConversionSchedule::current()->isOpen();
+        $areAllFrozenByHours = $isOutsideHours && Conversion::query()
+            ->whereKey($runningIds)
+            ->where(fn (Builder $query): Builder => $query->whereNull('paused_at')->orWhere('convert_now', true))
+            ->doesntExist();
+
+        if ($runningIds !== [] && ! $areAllFrozenByHours) {
+            return null;
+        }
+
+        return Conversion::query()
             ->where('status', ConversionStatus::Queued)
-            ->whereNotIn('id', array_keys($running))
-            ->orderBy('id')
-            ->limit($slots)
-            ->get()
-            ->each(function (Conversion $conversion) use (&$running): void {
-                $running[$conversion->id] = [
-                    'conversion' => $conversion,
-                    'process' => Process::forever()->start([
-                        PHP_BINARY,
-                        base_path('artisan'),
-                        'cidarr:process-conversion',
-                        (string) $conversion->id,
-                    ]),
-                    'launchedAt' => now(),
-                ];
-            });
+            ->when($isOutsideHours, fn (Builder $query): Builder => $query->where('convert_now', true))
+            ->inQueueOrder()
+            ->first();
     }
 
     /**

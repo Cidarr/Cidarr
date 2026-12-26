@@ -147,3 +147,18 @@ test('rejects conversion hours that would never convert anything or are not a ti
     'missing end' => [['mode' => 'weekly', 'weekly' => weekWith(['friday' => ['enabled' => true, 'start' => '22:00', 'end' => '']])], 'schedule.weekly.friday.end'],
     'unknown mode' => [['mode' => 'sometimes'], 'schedule.mode'],
 ]);
+
+test('saves the queue order, and keeps it when a request leaves it out', function () {
+    $this->actingAs(User::factory()->create());
+    $payload = ['recycle_bin' => false, 'skip_free_space_check' => true];
+
+    $this->get(route('settings.media-management.edit'))
+        ->assertInertia(fn (Assert $page) => $page->where('queueOrder', 'new_imports_first'));
+
+    $this->put(route('settings.media-management.update'), [...$payload, 'queue_order' => 'oldest_first'])->assertSessionHasNoErrors();
+    $this->put(route('settings.media-management.update'), $payload)->assertSessionHasNoErrors();
+    $this->put(route('settings.media-management.update'), [...$payload, 'queue_order' => 'random'])->assertSessionHasErrors('queue_order');
+
+    $this->get(route('settings.media-management.edit'))
+        ->assertInertia(fn (Assert $page) => $page->where('queueOrder', 'oldest_first'));
+});

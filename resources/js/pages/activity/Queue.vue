@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {
+    faAnglesUp,
     faArrowsRotate,
+    faBolt,
     faCheck,
     faCircleCheck,
     faCircleInfo,
@@ -23,6 +25,7 @@ import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
 import { Head, Link, router, usePage, usePoll } from '@inertiajs/vue3';
 import { useClipboard } from '@vueuse/core';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
+import type { Ref } from 'vue';
 import QueueController from '@/actions/App/Http/Controllers/Activity/QueueController';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import EmptyState from '@/components/EmptyState.vue';
@@ -85,13 +88,14 @@ type QueuedConversion = {
     pausedAt: string | null;
     pausedSeconds: number;
     cancelRequested: boolean;
+    convertNow: boolean;
 };
 
 const props = defineProps<{
     hasArrConnections: boolean;
     encoderRunning: boolean;
     queuePaused: boolean;
-    schedule: { isOpen: boolean; opensAt: string | null };
+    schedule: { isSet: boolean; isOpen: boolean; opensAt: string | null };
     conversions: QueuedConversion[];
 }>();
 
@@ -124,6 +128,8 @@ usePoll(2000, {
 });
 
 const cancellingIds = ref<number[]>([]);
+const movingIds = ref<number[]>([]);
+const convertingNowIds = ref<number[]>([]);
 const isRefreshing = ref(false);
 const isTogglingPause = ref(false);
 const inspectingId = ref<number | null>(null);
@@ -153,6 +159,12 @@ const activeConversions = computed(() =>
 
 const queuedConversions = computed(() =>
     props.conversions.filter((conversion) => conversion.status === 'queued'),
+);
+
+const isWaitingForHours = computed(
+    () =>
+        !props.schedule.isOpen &&
+        props.conversions.some((conversion) => !conversion.convertNow),
 );
 
 const inspecting = computed(
@@ -293,6 +305,35 @@ function previewSteps(steps: string[]): string[] {
     return [...mutating, ...copyOnly].slice(0, 2);
 }
 
+function canConvertNow(conversion: QueuedConversion): boolean {
+    if (!props.schedule.isSet || conversion.convertNow) {
+        return false;
+    }
+
+    return (
+        conversion.status === 'queued' ||
+        (conversion.pausedAt !== null &&
+            !props.schedule.isOpen &&
+            !conversion.cancelRequested)
+    );
+}
+
+function moveToTop(conversion: QueuedConversion): void {
+    postOnce(
+        QueueController.moveToTop.url(conversion.id),
+        conversion,
+        movingIds,
+    );
+}
+
+function convertNow(conversion: QueuedConversion): void {
+    postOnce(
+        QueueController.convertNow.url(conversion.id),
+        conversion,
+        convertingNowIds,
+    );
+}
+
 function canCancel(conversion: QueuedConversion): boolean {
     return (
         ['queued', 'sampling', 'converting'].includes(conversion.status) &&
@@ -328,14 +369,28 @@ function executeCancel(
     conversion: QueuedConversion,
     onSuccess?: () => void,
 ): void {
-    if (cancellingIds.value.includes(conversion.id)) {
+    postOnce(
+        QueueController.cancel.url(conversion.id),
+        conversion,
+        cancellingIds,
+        onSuccess,
+    );
+}
+
+function postOnce(
+    url: string,
+    conversion: QueuedConversion,
+    pendingIds: Ref<number[]>,
+    onSuccess?: () => void,
+): void {
+    if (pendingIds.value.includes(conversion.id)) {
         return;
     }
 
-    cancellingIds.value = [...cancellingIds.value, conversion.id];
+    pendingIds.value = [...pendingIds.value, conversion.id];
 
     router.post(
-        QueueController.cancel.url(conversion.id),
+        url,
         {},
         {
             preserveScroll: true,
@@ -343,7 +398,7 @@ function executeCancel(
                 onSuccess?.();
             },
             onFinish: () => {
-                cancellingIds.value = cancellingIds.value.filter(
+                pendingIds.value = pendingIds.value.filter(
                     (id) => id !== conversion.id,
                 );
             },
@@ -395,7 +450,7 @@ function executeCancel(
             </Alert>
 
             <Alert
-                v-else-if="!schedule.isOpen && conversions.length > 0"
+                v-else-if="isWaitingForHours"
                 class="mb-5 border-info/40 bg-info/10"
                 data-test="queue-outside-hours-notice"
             >
@@ -412,6 +467,9 @@ function executeCancel(
                         Converting continues on
                         {{ formatDateTime(schedule.opensAt) }}.
                     </template>
+                    Select
+                    <FontAwesomeIcon :icon="faBolt" class="mx-0.5" />
+                    Convert Now on a file if you don't want to wait.
                 </AlertDescription>
             </Alert>
 
@@ -607,6 +665,34 @@ function executeCancel(
                                 >
                                     <FontAwesomeIcon :icon="faCircleInfo" />
                                     Details
+                                </Button>
+                                <Button
+                                    v-if="canConvertNow(conversion)"
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    title="Continue without waiting for the conversion hours"
+                                    :disabled="
+                                        convertingNowIds.includes(conversion.id)
+                                    "
+                                    :data-test="`convert-now-${conversion.id}`"
+                                    @click="convertNow(conversion)"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="
+                                            convertingNowIds.includes(
+                                                conversion.id,
+                                            )
+                                                ? faSpinner
+                                                : faBolt
+                                        "
+                                        :spin="
+                                            convertingNowIds.includes(
+                                                conversion.id,
+                                            )
+                                        "
+                                    />
+                                    Convert Now
                                 </Button>
                                 <Button
                                     v-if="canCancel(conversion)"
@@ -839,7 +925,7 @@ function executeCancel(
                     <div
                         class="overflow-x-auto rounded-[4px] bg-card shadow-[0_0_10px_1px_rgba(0,0,0,0.1)]"
                     >
-                        <table class="w-full min-w-[600px] text-sm">
+                        <table class="w-full min-w-[680px] text-sm">
                             <thead>
                                 <tr
                                     class="border-b border-border/60 text-left text-xs text-muted-foreground"
@@ -860,12 +946,14 @@ function executeCancel(
                                     >
                                         Queued
                                     </th>
-                                    <th class="w-12 px-3 py-2.5" />
+                                    <th class="px-3 py-2.5" />
                                 </tr>
                             </thead>
                             <tbody>
                                 <tr
-                                    v-for="conversion in queuedConversions"
+                                    v-for="(
+                                        conversion, index
+                                    ) in queuedConversions"
                                     :key="conversion.id"
                                     class="border-b border-border/40 last:border-b-0 hover:bg-accent/50"
                                     :data-test="`queue-row-${conversion.id}`"
@@ -947,7 +1035,76 @@ function executeCancel(
                                             )
                                         }}
                                     </td>
-                                    <td class="px-3 py-2.5 text-right">
+                                    <td
+                                        class="px-3 py-2.5 text-right whitespace-nowrap"
+                                    >
+                                        <button
+                                            v-if="index > 0"
+                                            type="button"
+                                            class="inline-flex size-8 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+                                            :disabled="
+                                                movingIds.includes(
+                                                    conversion.id,
+                                                )
+                                            "
+                                            title="Move to Top"
+                                            :aria-label="`Move ${conversion.fileName} to the top of the queue`"
+                                            :data-test="`move-to-top-${conversion.id}`"
+                                            @click="moveToTop(conversion)"
+                                        >
+                                            <FontAwesomeIcon
+                                                :icon="
+                                                    movingIds.includes(
+                                                        conversion.id,
+                                                    )
+                                                        ? faSpinner
+                                                        : faAnglesUp
+                                                "
+                                                :spin="
+                                                    movingIds.includes(
+                                                        conversion.id,
+                                                    )
+                                                "
+                                            />
+                                        </button>
+                                        <Badge
+                                            v-if="conversion.convertNow"
+                                            variant="outline"
+                                            class="mr-1 border-info/60 text-info"
+                                            title="Converts without waiting for the conversion hours"
+                                        >
+                                            <FontAwesomeIcon :icon="faBolt" />
+                                            Convert Now
+                                        </Badge>
+                                        <button
+                                            v-if="canConvertNow(conversion)"
+                                            type="button"
+                                            class="inline-flex size-8 items-center justify-center rounded-[4px] text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:opacity-50"
+                                            :disabled="
+                                                convertingNowIds.includes(
+                                                    conversion.id,
+                                                )
+                                            "
+                                            title="Convert Now, without waiting for the conversion hours"
+                                            :aria-label="`Convert ${conversion.fileName} now, without waiting for the conversion hours`"
+                                            :data-test="`convert-now-${conversion.id}`"
+                                            @click="convertNow(conversion)"
+                                        >
+                                            <FontAwesomeIcon
+                                                :icon="
+                                                    convertingNowIds.includes(
+                                                        conversion.id,
+                                                    )
+                                                        ? faSpinner
+                                                        : faBolt
+                                                "
+                                                :spin="
+                                                    convertingNowIds.includes(
+                                                        conversion.id,
+                                                    )
+                                                "
+                                            />
+                                        </button>
                                         <button
                                             v-if="canCancel(conversion)"
                                             type="button"

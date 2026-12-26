@@ -2,9 +2,11 @@
 
 use App\Actions\RunFfmpeg;
 use App\Data\ConversionProgress;
+use App\Data\ConversionSchedule;
 use App\Data\FfmpegCommand;
 use App\Data\QueueSettings;
 use App\Data\Ratio;
+use App\Enums\ConversionStatus;
 use App\Exceptions\ConversionCancelled;
 use App\Exceptions\FfmpegFailed;
 use App\Models\Conversion;
@@ -13,6 +15,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 function ffmpegCommand(?Ratio $frameRate): FfmpegCommand
@@ -157,4 +160,67 @@ test('stops a frozen ffmpeg when its conversion is cancelled while the queue is 
 
     expect(processState($pidFile))->toBeNull()
         ->and($conversion->fresh()->paused_at)->toBeNull();
+});
+
+test('continues a frozen file when the hours start, but lets the file that goes first finish', function (array $other, bool $waits) {
+    ConversionSchedule::fromArray(['mode' => 'daily', 'daily' => ['start' => '22:00', 'end' => '06:00']])->save();
+    $this->travelTo('2027-01-11 21:59 UTC');
+    $conversion = Conversion::factory()->converting()->create();
+    $otherConversion = Conversion::factory()->converting()->create($other);
+    $wasPausedAfterOpening = null;
+    $polls = 0;
+
+    Process::fake(['*' => Process::describe()->iterations(100)]);
+    Sleep::fake();
+    Sleep::whenFakingSleep(function () use ($conversion, $otherConversion, &$wasPausedAfterOpening, &$polls): void {
+        $polls++;
+
+        if ($polls === 5) {
+            $this->travelTo('2027-01-11 22:00 UTC');
+        }
+
+        if ($polls === 25) {
+            $wasPausedAfterOpening = $conversion->fresh()->paused_at !== null;
+            $otherConversion->finish(ConversionStatus::Done);
+        }
+
+        if ($polls === 45) {
+            expect($conversion->fresh()->paused_at)->toBeNull();
+        }
+    });
+
+    app(RunFfmpeg::class)->handle(ffmpegCommand(null), control: new ConversionControl($conversion));
+
+    expect($wasPausedAfterOpening)->toBe($waits)
+        ->and($polls)->toBeGreaterThan(45);
+})->with([
+    'another file is converting' => [['paused_at' => null], true],
+    'another file is being verified' => [['status' => ConversionStatus::Verifying], true],
+    'a frozen file marked to convert now' => [['paused_at' => '2027-01-11 21:00:00', 'convert_now' => true], true],
+    'a frozen file that was added later' => [['paused_at' => '2027-01-11 21:00:00'], false],
+    'a file still in the queue' => [['status' => ConversionStatus::Queued], false],
+]);
+
+test('keeps converting a file marked to convert now outside the hours, until the queue is paused', function () {
+    ConversionSchedule::fromArray(['mode' => 'daily', 'daily' => ['start' => '22:00', 'end' => '06:00']])->save();
+    $this->travelTo('2027-01-11 12:00 UTC');
+    $conversion = Conversion::factory()->converting()->create(['convert_now' => true]);
+    $pausedAtPoll = [];
+    $polls = 0;
+
+    Process::fake(['*' => Process::describe()->iterations(60)]);
+    Sleep::fake();
+    Sleep::whenFakingSleep(function () use ($conversion, &$pausedAtPoll, &$polls): void {
+        $polls++;
+        $pausedAtPoll[$polls] = $conversion->fresh()->paused_at !== null;
+
+        if ($polls === 15) {
+            new QueueSettings(paused: true)->save();
+        }
+    });
+
+    app(RunFfmpeg::class)->handle(ffmpegCommand(null), control: new ConversionControl($conversion));
+
+    expect($pausedAtPoll[15])->toBeFalse()
+        ->and($pausedAtPoll[30])->toBeTrue();
 });
