@@ -160,7 +160,7 @@ class HistoryController extends Controller
             return back();
         }
 
-        $queued = $queueConversion->handle($path, $conversion->arrConnection, $conversion->arr_entity_id, $conversion->arr_path);
+        $queued = $queueConversion->handle($path, $conversion->arrConnection, $conversion->arr_entity_id, $conversion->arr_path, forceReencode: $conversion->force_reencode);
 
         Inertia::flash('toast', $queued->wasRecentlyCreated
             ? ['type' => 'success', 'message' => __('Queued :file for conversion.', ['file' => $conversion->fileName()])]

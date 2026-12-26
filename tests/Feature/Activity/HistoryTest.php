@@ -128,6 +128,7 @@ test('retries a failed conversion by queueing a fresh conversion with the same a
         'arr_entity_id' => 99,
         'path' => $path,
         'status' => ConversionStatus::Failed,
+        'force_reencode' => true,
         'finished_at' => now(),
     ]);
 
@@ -140,7 +141,8 @@ test('retries a failed conversion by queueing a fresh conversion with the same a
     expect($failed->fresh()?->status)->toBe(ConversionStatus::Failed)
         ->and($retried->path)->toBe($path)
         ->and($retried->arr_connection_id)->toBe($radarr->id)
-        ->and($retried->arr_entity_id)->toBe(99);
+        ->and($retried->arr_entity_id)->toBe(99)
+        ->and($retried->force_reencode)->toBeTrue();
 });
 
 test('does not retry a conversion whose source file is gone on disk', function () {
