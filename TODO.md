@@ -10,7 +10,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 
 - [ ] **Queue control and scheduling**
   - [x] Pause and resume the queue.
-  - [ ] Convert only during the hours you set.
+  - [x] Convert only during the hours you set.
   - [ ] Convert the newest imports first, and move any file to the top of the queue.
   - [ ] Bulk actions to clear all queued items at once and retry all failed conversions.
 - [ ] **Encoding speed and resource control**

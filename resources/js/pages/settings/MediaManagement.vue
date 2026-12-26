@@ -1,19 +1,46 @@
 <script setup lang="ts">
 import { faFloppyDisk } from '@fortawesome/free-solid-svg-icons';
-import { Head, useForm, usePage } from '@inertiajs/vue3';
-import { onMounted, watch } from 'vue';
+import { Head, useForm, usePage, usePoll } from '@inertiajs/vue3';
+import { computed, onMounted, toRaw, watch } from 'vue';
 import MediaManagementController from '@/actions/App/Http/Controllers/Settings/MediaManagementController';
 import AdvancedSettingsButton from '@/components/AdvancedSettingsButton.vue';
 import FieldSet from '@/components/FieldSet.vue';
 import FormGroup from '@/components/FormGroup.vue';
+import FormInputHelpText from '@/components/FormInputHelpText.vue';
+import HoursSelect from '@/components/HoursSelect.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
 import PendingChangesModal from '@/components/PendingChangesModal.vue';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { useAdvancedSettings } from '@/composables/useAdvancedSettings';
+import { useDateFormat } from '@/composables/useDateFormat';
 import { usePendingChanges } from '@/composables/usePendingChanges';
+
+type Hours = { start: string; end: string };
+
+type Weekday =
+    | 'monday'
+    | 'tuesday'
+    | 'wednesday'
+    | 'thursday'
+    | 'friday'
+    | 'saturday'
+    | 'sunday';
+
+type ConversionSchedule = {
+    mode: 'always' | 'daily' | 'weekly';
+    daily: Hours;
+    weekly: Record<Weekday, Hours & { enabled: boolean }>;
+};
 
 const props = defineProps<{
     requireApproval: boolean;
@@ -25,6 +52,9 @@ const props = defineProps<{
     setPermissions: boolean;
     chmodFile: string;
     chownGroup: string;
+    schedule: ConversionSchedule;
+    timezone: string;
+    serverTime: string;
 }>();
 
 const form = useForm({
@@ -37,10 +67,45 @@ const form = useForm({
     set_permissions: props.setPermissions,
     chmod_file: props.chmodFile,
     chown_group: props.chownGroup,
+    schedule: structuredClone(toRaw(props.schedule)),
 });
+
+const scheduleModes: { value: ConversionSchedule['mode']; label: string }[] = [
+    { value: 'always', label: 'Always' },
+    { value: 'daily', label: 'Same hours every day' },
+    { value: 'weekly', label: 'Different hours per weekday' },
+];
+
+const weekdays: { key: Weekday; label: string }[] = [
+    { key: 'monday', label: 'Monday' },
+    { key: 'tuesday', label: 'Tuesday' },
+    { key: 'wednesday', label: 'Wednesday' },
+    { key: 'thursday', label: 'Thursday' },
+    { key: 'friday', label: 'Friday' },
+    { key: 'saturday', label: 'Saturday' },
+    { key: 'sunday', label: 'Sunday' },
+];
+
+const selectedScheduleMode = computed(() =>
+    scheduleModes.find((mode) => mode.value === form.schedule.mode),
+);
+
+const scheduleErrors = computed(
+    () => form.errors as Record<string, string | undefined>,
+);
+
+function hoursError(key: string): string | undefined {
+    return (
+        scheduleErrors.value[`schedule.${key}.start`] ??
+        scheduleErrors.value[`schedule.${key}.end`]
+    );
+}
 
 const page = usePage();
 const { showAdvancedSettings } = useAdvancedSettings();
+const { formatTimeOfDay } = useDateFormat();
+
+usePoll(30_000, { only: ['serverTime'] });
 
 function revealAdvancedFromQuery(): void {
     const queryString = page.url.split('?')[1] ?? '';
@@ -110,7 +175,7 @@ function submit(): void {
                 <FormGroup
                     label="Approve Before Converting"
                     for="require_approval"
-                    help-text="Existing library files are only analysed until you convert them. When enabled, new files imported by Sonarr or Radarr also wait in Needs Work with their conversion plan instead of converting automatically."
+                    help-text="When on, new imports from Sonarr and Radarr wait in Needs Work, where you can see what Cidarr will change and start the conversion yourself. When off, they are converted automatically. Files that were already in your library are only converted when you choose to."
                     :error="form.errors.require_approval"
                 >
                     <div class="pt-1.5">
@@ -120,6 +185,107 @@ function submit(): void {
                             data-test="require-approval-checkbox"
                         />
                     </div>
+                </FormGroup>
+            </FieldSet>
+
+            <FieldSet legend="Conversion Hours">
+                <FormGroup
+                    label="Convert"
+                    for="schedule_mode"
+                    help-text="Converting uses a lot of processing power. Set hours to keep your server free at busy times. Outside these hours, new files wait in the queue and a running conversion pauses until the hours start again."
+                    :error="scheduleErrors['schedule.mode']"
+                >
+                    <Select v-model="form.schedule.mode">
+                        <SelectTrigger
+                            id="schedule_mode"
+                            data-test="schedule-mode-select"
+                        >
+                            <SelectValue>
+                                {{ selectedScheduleMode?.label }}
+                            </SelectValue>
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem
+                                v-for="mode in scheduleModes"
+                                :key="mode.value"
+                                :value="mode.value"
+                            >
+                                {{ mode.label }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
+                </FormGroup>
+
+                <FormGroup
+                    v-if="form.schedule.mode !== 'always'"
+                    label="Hours"
+                    size="medium"
+                    :error="
+                        form.schedule.mode === 'daily'
+                            ? hoursError('daily')
+                            : scheduleErrors['schedule.weekly']
+                    "
+                >
+                    <HoursSelect
+                        v-if="form.schedule.mode === 'daily'"
+                        v-model:start="form.schedule.daily.start"
+                        v-model:end="form.schedule.daily.end"
+                        label="Daily"
+                        :has-error="Boolean(hoursError('daily'))"
+                        data-test="schedule-daily"
+                    />
+
+                    <div v-else class="flex flex-col gap-2">
+                        <div v-for="day in weekdays" :key="day.key">
+                            <div
+                                class="flex min-h-[35px] flex-wrap items-center gap-2"
+                                :data-test="`schedule-${day.key}`"
+                            >
+                                <label
+                                    class="flex w-28 items-center gap-2 text-sm"
+                                >
+                                    <Checkbox
+                                        v-model="
+                                            form.schedule.weekly[day.key]
+                                                .enabled
+                                        "
+                                    />
+                                    {{ day.label }}
+                                </label>
+                                <HoursSelect
+                                    v-if="form.schedule.weekly[day.key].enabled"
+                                    v-model:start="
+                                        form.schedule.weekly[day.key].start
+                                    "
+                                    v-model:end="
+                                        form.schedule.weekly[day.key].end
+                                    "
+                                    :label="day.label"
+                                    :has-error="
+                                        Boolean(hoursError(`weekly.${day.key}`))
+                                    "
+                                />
+                                <span
+                                    v-else
+                                    class="text-sm text-muted-foreground"
+                                >
+                                    Off
+                                </span>
+                            </div>
+                            <FormInputHelpText
+                                v-if="hoursError(`weekly.${day.key}`)"
+                                variant="error"
+                            >
+                                {{ hoursError(`weekly.${day.key}`) }}
+                            </FormInputHelpText>
+                        </div>
+                    </div>
+
+                    <FormInputHelpText>
+                        Hours use the server's clock, now
+                        {{ formatTimeOfDay(serverTime) }} ({{ timezone }}). Is
+                        that wrong? Set TZ on the Cidarr container.
+                    </FormInputHelpText>
                 </FormGroup>
             </FieldSet>
 

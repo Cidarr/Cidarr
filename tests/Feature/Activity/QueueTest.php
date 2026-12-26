@@ -1,6 +1,7 @@
 <?php
 
 use App\Console\Commands\RunEncoder;
+use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Models\ArrConnection;
@@ -214,4 +215,41 @@ test('shows since when a conversion is paused, without its stale speed and time 
             ->where('conversions.0.speed', null)
             ->where('conversions.0.secondsLeft', null),
         );
+});
+
+test('shows whether it is inside the conversion hours, in the timezone of the server', function (array $schedule, string $now, bool $isOpen, ?string $opensAt) {
+    config()->set('app.schedule_timezone', 'Europe/Amsterdam');
+    ConversionSchedule::fromArray($schedule)->save();
+    $this->travelTo($now);
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('schedule.isOpen', $isOpen)
+            ->where('schedule.opensAt', $opensAt),
+        );
+})->with(function () {
+    $daily = fn (string $start, string $end): array => ['mode' => 'daily', 'daily' => ['start' => $start, 'end' => $end]];
+    $weekly = fn (array $days): array => ['mode' => 'weekly', 'weekly' => collect($days)
+        ->map(fn (array $hours): array => ['enabled' => true, 'start' => $hours[0], 'end' => $hours[1]])
+        ->all()];
+    $nights = $weekly(['monday' => ['22:00', '06:00'], 'saturday' => ['00:00', '00:00']]);
+
+    return [
+        'always' => [['mode' => 'always'], '2027-01-11 12:00 UTC', true, null],
+        'opens at the start, 01:00 in Amsterdam' => [$daily('01:00', '08:00'), '2027-01-11 00:00 UTC', true, null],
+        'closed one second before the start' => [$daily('01:00', '08:00'), '2027-01-10 23:59:59 UTC', false, '2027-01-11T01:00:00+01:00'],
+        'closes at the end, next opening is tomorrow' => [$daily('01:00', '08:00'), '2027-01-11 07:00 UTC', false, '2027-01-12T01:00:00+01:00'],
+        'same UTC time is inside the hours in summer' => [$daily('01:00', '08:00'), '2027-07-10 23:30 UTC', true, null],
+        'overnight, before midnight' => [$daily('22:00', '06:00'), '2027-01-11 21:30 UTC', true, null],
+        'overnight, after midnight' => [$daily('22:00', '06:00'), '2027-01-12 04:59 UTC', true, null],
+        'overnight, during the day' => [$daily('22:00', '06:00'), '2027-01-12 05:00 UTC', false, '2027-01-12T22:00:00+01:00'],
+        'monday night runs on into tuesday morning' => [$nights, '2027-01-12 04:00 UTC', true, null],
+        'monday morning is not part of monday night' => [$nights, '2027-01-11 04:00 UTC', false, '2027-01-11T22:00:00+01:00'],
+        'skips the days that are off' => [$nights, '2027-01-12 12:00 UTC', false, '2027-01-16T00:00:00+01:00'],
+        'equal start and end is a full day' => [$nights, '2027-01-16 22:59 UTC', true, null],
+        'only day of the week has just passed' => [$weekly(['monday' => ['01:00', '02:00']]), '2027-01-11 02:00 UTC', false, '2027-01-18T01:00:00+01:00'],
+        'clocks go forward: opens at 03:00 when 02:30 does not exist' => [$daily('02:30', '06:00'), '2027-03-28 01:30 UTC', true, null],
+        'clocks go forward: an hour that does not exist is not an overnight window' => [$daily('02:30', '03:00'), '2027-03-28 12:00 UTC', false, '2027-03-29T02:30:00+02:00'],
+        'clocks go back: does not open again when 02:15 comes round twice' => [$daily('01:00', '02:30'), '2027-10-31 01:15 UTC', false, '2027-11-01T01:00:00+01:00'],
+    ];
 });

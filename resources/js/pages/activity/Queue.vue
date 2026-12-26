@@ -5,6 +5,7 @@ import {
     faCircleCheck,
     faCircleInfo,
     faCircleXmark,
+    faClock,
     faClockRotateLeft,
     faCopy,
     faFilm,
@@ -90,6 +91,7 @@ const props = defineProps<{
     hasArrConnections: boolean;
     encoderRunning: boolean;
     queuePaused: boolean;
+    schedule: { isOpen: boolean; opensAt: string | null };
     conversions: QueuedConversion[];
 }>();
 
@@ -100,12 +102,12 @@ const needsWorkCount = computed(() => page.props.needsWorkCount ?? 0);
 const emptyDescription = computed(() => {
     if (!props.hasArrConnections) {
         return requireApproval.value
-            ? 'Connect Radarr or Sonarr to get started. Existing library files are only analysed — nothing is modified until you choose to convert. Approve Before Converting is enabled, so new imports will also wait in Needs Work for your review.'
-            : 'Connect Radarr or Sonarr to get started. Existing library files are only analysed — nothing is modified until you choose to convert, while new imports for managed titles queue automatically.';
+            ? 'Connect Radarr or Sonarr to get started. New imports wait in Needs Work until you convert them, because Approve Before Converting is on. Files that were already in your library are only converted when you choose to.'
+            : 'Connect Radarr or Sonarr to get started. New imports for managed titles are then converted automatically. Files that were already in your library are only converted when you choose to.';
     }
 
     return requireApproval.value
-        ? 'Approve Before Converting is enabled — new imports and upgrades from Radarr and Sonarr wait in Needs Work until you approve them.'
+        ? 'New imports and upgrades from Radarr and Sonarr wait in Needs Work until you convert them, because Approve Before Converting is on.'
         : 'New imports and upgrades from Radarr and Sonarr will appear here automatically.';
 });
 
@@ -115,6 +117,7 @@ usePoll(2000, {
         'queueCount',
         'encoderRunning',
         'queuePaused',
+        'schedule',
         'needsWorkCount',
         'systemHealth',
     ],
@@ -218,6 +221,7 @@ function refresh(): void {
             'queueCount',
             'encoderRunning',
             'queuePaused',
+            'schedule',
             'needsWorkCount',
             'systemHealth',
         ],
@@ -387,6 +391,27 @@ function executeCancel(
                 <AlertDescription class="inline">
                     The queue is paused. New imports are still added, but
                     nothing is converted until you select Resume.
+                </AlertDescription>
+            </Alert>
+
+            <Alert
+                v-else-if="!schedule.isOpen && conversions.length > 0"
+                class="mb-5 border-info/40 bg-info/10"
+                data-test="queue-outside-hours-notice"
+            >
+                <FontAwesomeIcon :icon="faClock" class="text-info" />
+                <AlertDescription class="inline">
+                    The queue is waiting for your
+                    <Link
+                        :href="editMediaManagement()"
+                        class="text-link hover:text-link-hover hover:underline"
+                    >
+                        conversion hours</Link
+                    >.
+                    <template v-if="schedule.opensAt">
+                        Converting continues on
+                        {{ formatDateTime(schedule.opensAt) }}.
+                    </template>
                 </AlertDescription>
             </Alert>
 

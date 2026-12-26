@@ -780,12 +780,12 @@ function confirmDestroy(): void {
                     existing files (nothing is converted until you choose to),
                     and trigger rescans after replacing files.
                     <template v-if="requireApproval">
-                        Approve Before Converting is enabled, so new imports and
-                        upgrades wait in Needs Work until you approve them.
+                        New imports and upgrades wait in Needs Work until you
+                        convert them, because Approve Before Converting is on.
                     </template>
                     <template v-else>
-                        New imports and upgrades for managed titles are queued
-                        for conversion automatically.
+                        New imports and upgrades for managed titles are
+                        converted automatically.
                     </template>
                 </p>
 
@@ -1233,27 +1233,28 @@ function confirmDestroy(): void {
                             Webhook &amp; New Imports
                         </h3>
                         <p class="text-xs text-muted-foreground">
-                            Existing library files are only analysed until you
-                            convert them.
                             <template v-if="requireApproval">
-                                Approve Before Converting is enabled in
-                                <Link
-                                    :href="editMediaManagement()"
-                                    class="text-link hover:underline"
-                                    >Media Management</Link
-                                >, so new {{ label }} imports wait in Needs Work
-                                for your click.
-                            </template>
-                            <template v-else>
-                                New {{ label }} imports for managed titles are
-                                queued for conversion automatically — you can
-                                enable Approve Before Converting in
+                                New {{ label }} imports wait in Needs Work until
+                                you convert them, because Approve Before
+                                Converting is on in
                                 <Link
                                     :href="editMediaManagement()"
                                     class="text-link hover:underline"
                                     >Media Management</Link
                                 >.
                             </template>
+                            <template v-else>
+                                New {{ label }} imports for managed titles are
+                                converted automatically. To check them first,
+                                turn on Approve Before Converting in
+                                <Link
+                                    :href="editMediaManagement()"
+                                    class="text-link hover:underline"
+                                    >Media Management</Link
+                                >.
+                            </template>
+                            Files that were already in your library are only
+                            converted when you choose to.
                         </p>
                     </div>
 

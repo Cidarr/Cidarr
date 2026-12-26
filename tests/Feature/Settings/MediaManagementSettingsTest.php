@@ -1,7 +1,9 @@
 <?php
 
+use App\Data\ConversionSchedule;
 use App\Data\MediaManagementSettings;
 use App\Models\User;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('validates octal chmod file mode and POSIX group name format', function () {
     $user = User::factory()->create();
@@ -91,3 +93,57 @@ test('saves require approval mode for new imports', function () {
 
     expect(MediaManagementSettings::current()->requireApproval)->toBeTrue();
 });
+
+/**
+ * @param  array<string, mixed>  $schedule
+ * @return array<string, mixed>
+ */
+function mediaManagementPayload(array $schedule): array
+{
+    return ['recycle_bin' => false, 'skip_free_space_check' => true, 'schedule' => $schedule];
+}
+
+/**
+ * @param  array<string, array<string, mixed>>  $days
+ * @return array<string, array<string, mixed>>
+ */
+function weekWith(array $days): array
+{
+    return [...collect(ConversionSchedule::DAYS)->mapWithKeys(fn (string $day): array => [$day => ['enabled' => false, 'start' => '', 'end' => '']])->all(), ...$days];
+}
+
+test('saves conversion hours per weekday and keeps the daily hours for later', function () {
+    $this->actingAs(User::factory()->create());
+
+    $this->put(route('settings.media-management.update'), mediaManagementPayload([
+        'mode' => 'daily',
+        'daily' => ['start' => '23:00', 'end' => '07:30'],
+    ]))->assertSessionHasNoErrors();
+
+    $this->put(route('settings.media-management.update'), mediaManagementPayload([
+        'mode' => 'weekly',
+        'weekly' => weekWith(['monday' => ['enabled' => true, 'start' => '22:00', 'end' => '06:00']]),
+    ]))->assertSessionHasNoErrors();
+
+    $this->get(route('settings.media-management.edit'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('schedule.mode', 'weekly')
+            ->where('schedule.daily', ['start' => '23:00', 'end' => '07:30'])
+            ->where('schedule.weekly.monday', ['enabled' => true, 'start' => '22:00', 'end' => '06:00'])
+            ->where('schedule.weekly.tuesday.enabled', false)
+            ->where('schedule.weekly.sunday.enabled', false),
+        );
+});
+
+test('rejects conversion hours that would never convert anything or are not a time', function (array $schedule, string $error) {
+    $this->actingAs(User::factory()->create())
+        ->put(route('settings.media-management.update'), mediaManagementPayload($schedule))
+        ->assertSessionHasErrors($error);
+
+    expect(ConversionSchedule::current()->isOpen())->toBeTrue();
+})->with([
+    'every day off' => [['mode' => 'weekly', 'weekly' => weekWith([])], 'schedule.weekly'],
+    'not a time' => [['mode' => 'daily', 'daily' => ['start' => '25:00', 'end' => '06:00']], 'schedule.daily.start'],
+    'missing end' => [['mode' => 'weekly', 'weekly' => weekWith(['friday' => ['enabled' => true, 'start' => '22:00', 'end' => '']])], 'schedule.weekly.friday.end'],
+    'unknown mode' => [['mode' => 'sometimes'], 'schedule.mode'],
+]);

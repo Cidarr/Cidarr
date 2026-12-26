@@ -144,9 +144,16 @@ export function useDateFormat() {
             return '';
         }
 
-        const hours = date.getHours();
-        const minutes = date.getMinutes();
+        return formatClock(date.getHours(), date.getMinutes());
+    }
 
+    function formatTimeOfDay(time: string): string {
+        const [hours, minutes] = time.split(':').map(Number);
+
+        return formatClock(hours, minutes);
+    }
+
+    function formatClock(hours: number, minutes: number): string {
         if (settings.value.timeFormat === 'HH:mm') {
             return `${pad(hours)}:${pad(minutes)}`;
         }
@@ -278,6 +285,7 @@ export function useDateFormat() {
         formatShortDate,
         formatLongDate,
         formatTime,
+        formatTimeOfDay,
         formatDateTime,
         formatDateCell,
         formatFutureDateCell,

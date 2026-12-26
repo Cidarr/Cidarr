@@ -16,7 +16,7 @@ final readonly class ConversionControl
             throw new ConversionCancelled;
         }
 
-        return QueueSettings::current()->paused;
+        return QueueSettings::current()->holdsConversions();
     }
 
     public function recordPause(): void

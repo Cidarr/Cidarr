@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Activity;
 
 use App\Console\Commands\RunEncoder;
+use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Enums\ConversionWorkType;
@@ -20,10 +21,16 @@ class QueueController extends Controller
 {
     public function index(): Response
     {
+        $schedule = ConversionSchedule::current();
+
         return Inertia::render('activity/Queue', [
             'hasArrConnections' => ArrConnection::query()->where('enabled', true)->exists(),
             'encoderRunning' => Cache::has(RunEncoder::HEARTBEAT_CACHE_KEY),
             'queuePaused' => QueueSettings::current()->paused,
+            'schedule' => [
+                'isOpen' => $schedule->isOpen(),
+                'opensAt' => $schedule->opensAt()?->toIso8601String(),
+            ],
             'conversions' => Conversion::query()
                 ->with(['arrConnection', 'mediaFile.movie', 'mediaFile.episodes'])
                 ->whereIn('status', ConversionStatus::active())

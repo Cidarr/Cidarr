@@ -1,5 +1,6 @@
 <?php
 
+use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
@@ -125,4 +126,19 @@ test('times out a conversion after 24 hours of converting, not counting the time
 })->with([
     'never paused' => [0, ConversionStatus::Failed],
     'paused most of the time' => [40, ConversionStatus::Converting],
+]);
+
+test('only starts queued conversions during the conversion hours', function (string $now, int $expectedProcesses) {
+    config()->set('app.schedule_timezone', 'Europe/Amsterdam');
+    ConversionSchedule::fromArray(['mode' => 'daily', 'daily' => ['start' => '22:00', 'end' => '06:00']])->save();
+    Conversion::factory()->create();
+    Process::fake();
+    $this->travelTo($now);
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    Process::assertRanTimes(fn (): bool => true, $expectedProcesses);
+})->with([
+    'before opening' => ['2027-01-11 20:59 UTC', 0],
+    'after opening' => ['2027-01-11 21:00 UTC', 1],
 ]);

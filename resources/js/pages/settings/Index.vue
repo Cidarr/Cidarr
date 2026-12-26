@@ -12,7 +12,7 @@ const sections = [
         title: 'Media Management',
         href: editMediaManagement(),
         summary:
-            'Approve before converting, recycle bin, file dates, free disk space checks and permissions',
+            'Approve before converting, conversion hours, recycle bin, file dates, free disk space checks and permissions',
     },
     {
         title: 'Profiles',

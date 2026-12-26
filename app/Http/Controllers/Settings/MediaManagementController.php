@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Data\ConversionSchedule;
 use App\Data\MediaManagementSettings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\MediaManagementSettingsUpdateRequest;
@@ -13,7 +14,12 @@ class MediaManagementController extends Controller
 {
     public function edit(): Response
     {
-        return Inertia::render('settings/MediaManagement', MediaManagementSettings::current()->toArray());
+        return Inertia::render('settings/MediaManagement', [
+            ...MediaManagementSettings::current()->toArray(),
+            'schedule' => ConversionSchedule::current()->toArray(),
+            'timezone' => ConversionSchedule::timezone(),
+            'serverTime' => now(ConversionSchedule::timezone())->format('H:i'),
+        ]);
     }
 
     public function update(MediaManagementSettingsUpdateRequest $request): RedirectResponse
@@ -49,6 +55,13 @@ class MediaManagementController extends Controller
                 ? $request->boolean('require_approval')
                 : $current->requireApproval,
         )->save();
+
+        if ($request->has('schedule')) {
+            ConversionSchedule::fromArray(array_replace_recursive(
+                ConversionSchedule::current()->toArray(),
+                $request->safe()->array('schedule'),
+            ))->save();
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
 

@@ -95,7 +95,7 @@ class RunEncoder extends Command
     {
         $slots = self::CONCURRENCY - count($running);
 
-        if ($slots <= 0 || QueueSettings::current()->paused) {
+        if ($slots <= 0 || QueueSettings::current()->holdsConversions()) {
             return;
         }
 
