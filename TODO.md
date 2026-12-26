@@ -8,7 +8,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 
 ## Planned
 
-- [ ] **Queue control and scheduling**
+- [x] **Queue control and scheduling**
   - [x] Pause and resume the queue.
   - [x] Convert only during the hours you set.
   - [x] Convert the newest imports first, and move any file to the top of the queue.
