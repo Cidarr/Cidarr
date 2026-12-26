@@ -109,16 +109,16 @@ final readonly class BuildLibraryDryRun
             ->whereNotNull('finished_at')
             ->latest('id')
             ->limit(self::SAMPLE_LIMIT)
-            ->get(['steps', 'checks', 'duration', 'started_at', 'finished_at']);
+            ->get(['steps', 'checks', 'duration', 'started_at', 'paused_seconds', 'finished_at']);
 
         foreach ($completed as $conversion) {
-            if ($conversion->started_at === null || $conversion->finished_at === null || $conversion->duration === null || $conversion->duration <= 0.0) {
+            if ($conversion->duration === null || $conversion->duration <= 0.0) {
                 continue;
             }
 
-            $elapsed = $conversion->started_at->diffInSeconds($conversion->finished_at);
+            $elapsed = $conversion->elapsedSeconds();
 
-            if ($elapsed <= 0) {
+            if ($elapsed === null || $elapsed <= 0) {
                 continue;
             }
 

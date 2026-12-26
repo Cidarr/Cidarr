@@ -4,13 +4,14 @@ namespace App\Console\Commands;
 
 use App\Actions\ConvertMediaFile;
 use App\Actions\ReplaceOriginal;
+use App\Data\QueueSettings;
 use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
+use Carbon\CarbonInterface;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
-use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Process\FakeInvokedProcess;
 use Illuminate\Process\InvokedProcess;
 use Illuminate\Support\Facades\Cache;
@@ -46,7 +47,7 @@ class RunEncoder extends Command
         $this->stopping = false;
         $this->lastHeartbeatAt = 0;
 
-        /** @var array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess}> $running */
+        /** @var array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess, launchedAt: CarbonInterface}> $running */
         $running = [];
 
         $this->trap([SIGTERM, SIGINT, SIGQUIT], function (): void {
@@ -88,13 +89,13 @@ class RunEncoder extends Command
     }
 
     /**
-     * @param  array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess}>  $running
+     * @param  array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess, launchedAt: CarbonInterface}>  $running
      */
     private function launchAvailable(array &$running): void
     {
         $slots = self::CONCURRENCY - count($running);
 
-        if ($slots <= 0) {
+        if ($slots <= 0 || QueueSettings::current()->paused) {
             return;
         }
 
@@ -107,25 +108,24 @@ class RunEncoder extends Command
             ->each(function (Conversion $conversion) use (&$running): void {
                 $running[$conversion->id] = [
                     'conversion' => $conversion,
-                    'process' => Process::timeout(self::TIMEOUT_SECONDS)->start([
+                    'process' => Process::forever()->start([
                         PHP_BINARY,
                         base_path('artisan'),
                         'cidarr:process-conversion',
                         (string) $conversion->id,
                     ]),
+                    'launchedAt' => now(),
                 ];
             });
     }
 
     /**
-     * @param  array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess}>  $running
+     * @param  array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess, launchedAt: CarbonInterface}>  $running
      */
     private function reapFinished(array &$running): void
     {
         foreach ($running as $id => $entry) {
-            try {
-                $entry['process']->ensureNotTimedOut();
-            } catch (ProcessTimedOutException) {
+            if ($this->hasTimedOut($entry['conversion'], $entry['launchedAt'])) {
                 $entry['process']->stop(2);
                 $this->handleUnexpectedExit($entry['conversion'], 'The conversion timed out after 24 hours.');
                 unset($running[$id]);
@@ -149,7 +149,7 @@ class RunEncoder extends Command
     }
 
     /**
-     * @param  array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess}>  $running
+     * @param  array<int, array{conversion: Conversion, process: InvokedProcess|FakeInvokedProcess, launchedAt: CarbonInterface}>  $running
      */
     private function stopAll(array &$running): void
     {
@@ -164,6 +164,17 @@ class RunEncoder extends Command
         }
 
         $running = [];
+    }
+
+    private function hasTimedOut(Conversion $conversion, CarbonInterface $launchedAt): bool
+    {
+        $elapsedSeconds = $launchedAt->diffInSeconds(now());
+
+        if ($elapsedSeconds <= self::TIMEOUT_SECONDS) {
+            return false;
+        }
+
+        return $elapsedSeconds - ($conversion->fresh()?->totalPausedSeconds() ?? 0.0) > self::TIMEOUT_SECONDS;
     }
 
     private function handleUnexpectedExit(Conversion $conversion, string $error): void

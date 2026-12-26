@@ -11,6 +11,8 @@ import {
     faGear,
     faGears,
     faListCheck,
+    faPause,
+    faPlay,
     faSpinner,
     faTriangleExclamation,
     faTv,
@@ -79,12 +81,15 @@ type QueuedConversion = {
     command: string | null;
     createdAt: string | null;
     startedAt: string | null;
+    pausedAt: string | null;
+    pausedSeconds: number;
     cancelRequested: boolean;
 };
 
 const props = defineProps<{
     hasArrConnections: boolean;
     encoderRunning: boolean;
+    queuePaused: boolean;
     conversions: QueuedConversion[];
 }>();
 
@@ -109,6 +114,7 @@ usePoll(2000, {
         'conversions',
         'queueCount',
         'encoderRunning',
+        'queuePaused',
         'needsWorkCount',
         'systemHealth',
     ],
@@ -116,6 +122,7 @@ usePoll(2000, {
 
 const cancellingIds = ref<number[]>([]);
 const isRefreshing = ref(false);
+const isTogglingPause = ref(false);
 const inspectingId = ref<number | null>(null);
 const confirmCancelTarget = ref<QueuedConversion | null>(null);
 const now = ref(Date.now());
@@ -210,6 +217,7 @@ function refresh(): void {
             'conversions',
             'queueCount',
             'encoderRunning',
+            'queuePaused',
             'needsWorkCount',
             'systemHealth',
         ],
@@ -219,12 +227,41 @@ function refresh(): void {
     });
 }
 
-function elapsedSeconds(startedAt: string | null): number | null {
-    if (!startedAt) {
+function togglePause(): void {
+    if (isTogglingPause.value) {
+        return;
+    }
+
+    isTogglingPause.value = true;
+
+    router.post(
+        props.queuePaused
+            ? QueueController.resume.url()
+            : QueueController.pause.url(),
+        {},
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                isTogglingPause.value = false;
+            },
+        },
+    );
+}
+
+function elapsedSeconds(conversion: QueuedConversion): number | null {
+    if (!conversion.startedAt) {
         return null;
     }
 
-    return Math.max(0, (now.value - new Date(startedAt).getTime()) / 1000);
+    const until = conversion.pausedAt
+        ? new Date(conversion.pausedAt).getTime()
+        : now.value;
+
+    return Math.max(
+        0,
+        (until - new Date(conversion.startedAt).getTime()) / 1000 -
+            conversion.pausedSeconds,
+    );
 }
 
 const { formatDateCell, formatDateTime } = useDateFormat();
@@ -322,6 +359,13 @@ function executeCancel(
                 :is-spinning="isRefreshing"
                 @click="refresh"
             />
+            <PageToolbarButton
+                :label="queuePaused ? 'Resume' : 'Pause'"
+                :icon="queuePaused ? faPlay : faPause"
+                :is-spinning="isTogglingPause"
+                data-test="queue-toggle-pause"
+                @click="togglePause"
+            />
 
             <template #right>
                 <span
@@ -334,6 +378,18 @@ function executeCancel(
         </PageToolbar>
 
         <PageContentBody>
+            <Alert
+                v-if="queuePaused"
+                class="mb-5 border-warning/40 bg-warning/10"
+                data-test="queue-paused-notice"
+            >
+                <FontAwesomeIcon :icon="faPause" class="text-warning" />
+                <AlertDescription class="inline">
+                    The queue is paused. New imports are still added, but
+                    nothing is converted until you select Resume.
+                </AlertDescription>
+            </Alert>
+
             <Alert
                 v-if="!encoderRunning && queuedConversions.length > 0"
                 class="mb-5 border-warning/40 bg-warning/10"
@@ -443,6 +499,14 @@ function executeCancel(
                                 >
                                     <FontAwesomeIcon :icon="faSpinner" spin />
                                     Cancelling
+                                </Badge>
+                                <Badge
+                                    v-else-if="conversion.pausedAt"
+                                    variant="outline"
+                                    class="border-warning/60 text-warning"
+                                >
+                                    <FontAwesomeIcon :icon="faPause" />
+                                    Paused
                                 </Badge>
                                 <Badge
                                     v-else-if="conversion.status === 'sampling'"
@@ -590,7 +654,10 @@ function executeCancel(
                                 data-test="sampling-progress"
                             >
                                 <div
-                                    class="h-full w-full animate-pulse bg-primary/80"
+                                    class="h-full w-full bg-primary/80"
+                                    :class="{
+                                        'animate-pulse': !conversion.pausedAt,
+                                    }"
                                 />
                                 <span
                                     class="absolute inset-0 truncate px-2 text-center text-xs leading-5 font-medium text-primary-foreground"
@@ -697,9 +764,7 @@ function executeCancel(
                                 >
                                     {{
                                         formatDurationClock(
-                                            elapsedSeconds(
-                                                conversion.startedAt,
-                                            ),
+                                            elapsedSeconds(conversion),
                                         )
                                     }}
                                 </strong>
@@ -968,9 +1033,7 @@ function executeCancel(
                                 <div class="font-medium tabular-nums">
                                     {{
                                         formatDurationClock(
-                                            elapsedSeconds(
-                                                inspecting.startedAt,
-                                            ),
+                                            elapsedSeconds(inspecting),
                                         )
                                     }}
                                 </div>

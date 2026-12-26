@@ -5,10 +5,11 @@ namespace App\Actions;
 use App\Data\ConversionProgress;
 use App\Data\FfmpegCommand;
 use App\Exceptions\FfmpegFailed;
+use App\Support\ConversionControl;
+use App\Support\PausableProcess;
 use Closure;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
-use Throwable;
 
 final class RunFfmpeg
 {
@@ -18,18 +19,19 @@ final class RunFfmpeg
      * @param  (Closure(ConversionProgress): void)|null  $onProgress
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    public function handle(FfmpegCommand $command, ?Closure $onProgress = null, ?Closure $onStart = null): ?string
+    public function handle(FfmpegCommand $command, ?Closure $onProgress = null, ?Closure $onStart = null, ?ConversionControl $control = null): ?string
     {
-        $startedAt = now();
+        /** @var PausableProcess|null $process */
+        $process = null;
         $furthest = 0.0;
 
-        $process = Process::forever()->start([
+        $process = new PausableProcess(Process::forever()->start([
             config()->string('cidarr.ffmpeg'),
             '-loglevel', 'warning',
             '-nostats', // the progress lines replace the status line ffmpeg normally redraws on stderr
             '-progress', 'pipe:1', // writes key=value progress blocks (frame, out_time_us, progress=continue|end) to stdout about twice a second
             ...$command->arguments,
-        ], function (string $type, string $output) use ($onProgress, $command, $startedAt, &$furthest): void {
+        ], function (string $type, string $output) use ($onProgress, $command, &$process, &$furthest): void {
             if ($type !== 'out' || $onProgress === null) {
                 return;
             }
@@ -41,24 +43,15 @@ final class RunFfmpeg
             }
 
             $furthest = max($furthest, $seconds);
-            $elapsed = $startedAt->diffInSeconds(now());
+            $elapsed = $process?->activeSeconds() ?? 0.0;
             $onProgress(new ConversionProgress(seconds: $furthest, speed: $elapsed > 0 ? $furthest / $elapsed : null));
-        });
+        }), $control);
 
         if ($onStart !== null) {
-            $onStart(function () use ($process): void {
-                $process->stop(2);
-            });
+            $onStart($process->stop(...));
         }
 
-        try {
-            $result = $process->wait();
-        } catch (Throwable $exception) {
-            $process->stop(2);
-
-            throw $exception;
-        }
-
+        $result = $process->wait();
         $capturedOutput = $this->tailOutput($result->errorOutput());
 
         if ($result->failed()) {

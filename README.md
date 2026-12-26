@@ -94,7 +94,7 @@ docker run -d \
 | `-p 5656` | Web UI and webhook port. |
 | `-e PUID=1000` | User ID for file ownership. See [User and group identifiers](#user-and-group-identifiers). |
 | `-e PGID=1000` | Group ID for file ownership. |
-| `-e TZ=Etc/UTC` | Timezone for logs, schedules, and UI dates. |
+| `-e TZ=Etc/UTC` | Timezone for scheduled tasks, such as the daily backup. The web UI shows dates in the timezone of your browser, and log files use UTC. |
 | `-e UMASK=002` | Optional file creation umask supported by the linuxserver.io base image. |
 | `-v /config` | Stores `database.sqlite`, `app.key`, `log/`, and `backups/`. |
 | `-v /tv`, `-v /movies` | Media volumes. Use the same container paths as Sonarr and Radarr, or mount `/data` if your stack uses a single root. |

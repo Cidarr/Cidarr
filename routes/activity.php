@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\Route;
 Route::middleware(RequireAuthentication::class)->group(function () {
     Route::redirect('activity', '/activity/queue')->name('activity');
     Route::get('activity/queue', [QueueController::class, 'index'])->name('activity.queue');
+    Route::post('activity/queue/pause', [QueueController::class, 'pause'])->name('activity.queue.pause');
+    Route::post('activity/queue/resume', [QueueController::class, 'resume'])->name('activity.queue.resume');
     Route::post('activity/queue/{conversion}/cancel', [QueueController::class, 'cancel'])->name('activity.queue.cancel');
     Route::get('activity/history', [HistoryController::class, 'index'])->name('activity.history');
     Route::post('activity/history/{conversion}/retry', [HistoryController::class, 'retry'])->name('activity.history.retry');

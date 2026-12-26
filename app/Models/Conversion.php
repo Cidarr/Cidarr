@@ -36,11 +36,13 @@ use Illuminate\Support\Facades\File;
  * @property string|null $recycled_path
  * @property string|null $error
  * @property Carbon|null $started_at
+ * @property Carbon|null $paused_at
+ * @property int $paused_seconds
  * @property Carbon|null $finished_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'phase_detail', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'size_before', 'size_after', 'cancel_requested', 'force_reencode', 'output_path', 'recycled_path', 'error', 'started_at', 'finished_at'])]
+#[Fillable(['arr_connection_id', 'arr_entity_id', 'media_file_id', 'path', 'arr_path', 'status', 'phase_detail', 'steps', 'checks', 'command', 'ffmpeg_output', 'duration', 'seconds_done', 'speed', 'size_before', 'size_after', 'cancel_requested', 'force_reencode', 'output_path', 'recycled_path', 'error', 'started_at', 'paused_at', 'paused_seconds', 'finished_at'])]
 class Conversion extends Model
 {
     /** @use HasFactory<ConversionFactory> */
@@ -71,6 +73,20 @@ class Conversion extends Model
         return max(0.0, $this->duration - $this->seconds_done) / $this->speed;
     }
 
+    public function totalPausedSeconds(): float
+    {
+        return $this->paused_seconds + ($this->paused_at?->diffInSeconds(now()) ?? 0.0);
+    }
+
+    public function elapsedSeconds(): ?int
+    {
+        if ($this->started_at === null || $this->finished_at === null) {
+            return null;
+        }
+
+        return (int) max(0, $this->started_at->diffInSeconds($this->finished_at) - $this->paused_seconds);
+    }
+
     /**
      * @param  array<string, mixed>  $attributes
      */
@@ -80,6 +96,7 @@ class Conversion extends Model
             ...$attributes,
             'status' => $status,
             'phase_detail' => null,
+            'paused_at' => null,
             'error' => $error,
             'finished_at' => now(),
         ]);
@@ -118,6 +135,8 @@ class Conversion extends Model
             'cancel_requested' => 'boolean',
             'force_reencode' => 'boolean',
             'started_at' => 'datetime',
+            'paused_at' => 'datetime',
+            'paused_seconds' => 'integer',
             'finished_at' => 'datetime',
         ];
     }

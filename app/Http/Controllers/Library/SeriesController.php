@@ -340,9 +340,7 @@ class SeriesController extends Controller
                     'error' => $conversion->error,
                     'startedAt' => $conversion->started_at?->toIso8601String(),
                     'finishedAt' => $conversion->finished_at?->toIso8601String(),
-                    'elapsedSeconds' => $conversion->started_at !== null && $conversion->finished_at !== null
-                        ? (int) max(0, $conversion->started_at->diffInSeconds($conversion->finished_at))
-                        : null,
+                    'elapsedSeconds' => $conversion->elapsedSeconds(),
                 ])
                 ->all()
             : [];

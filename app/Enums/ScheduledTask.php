@@ -76,7 +76,7 @@ enum ScheduledTask: string
         }
 
         $expression = new CronExpression($cron);
-        $next = $expression->getNextRunDate(($from ?? CarbonImmutable::now())->toDateTimeImmutable());
+        $next = $expression->getNextRunDate(($from ?? CarbonImmutable::now())->setTimezone(config()->string('app.schedule_timezone'))->toDateTimeImmutable());
 
         return CarbonImmutable::instance($next);
     }

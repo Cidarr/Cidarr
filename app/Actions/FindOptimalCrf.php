@@ -6,12 +6,13 @@ use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
 use App\Data\SmartQualityResult;
+use App\Support\ConversionControl;
+use App\Support\PausableProcess;
 use Closure;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
-use Throwable;
 
 final class FindOptimalCrf
 {
@@ -43,6 +44,7 @@ final class FindOptimalCrf
         int $minDuration = self::DEFAULT_MIN_DURATION_SECONDS,
         ?Closure $onProgress = null,
         ?Closure $onStart = null,
+        ?ConversionControl $control = null,
     ): SmartQualityResult {
         if (
             ! $profile->smartQuality
@@ -75,7 +77,7 @@ final class FindOptimalCrf
             $sampleTotal = count($offsets);
             $this->reportProgress($onProgress, "Extracting {$sampleTotal} reference ".Str::plural('sample', $sampleTotal).'…');
 
-            if (! $this->extractReferenceClip($command, $video->index, $offsets, $sampleDuration, $refPath, $onStart)) {
+            if (! $this->extractReferenceClip($command, $video->index, $offsets, $sampleDuration, $refPath, $onStart, $control)) {
                 return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
             }
 
@@ -93,13 +95,13 @@ final class FindOptimalCrf
 
                 $this->reportProgress($onProgress, "Testing CRF {$mid} (pass {$pass} of ".self::MAX_PASSES.')…');
 
-                if (! $this->encodeSample($refPath, $encPath, $command, $profile, $mid, $onStart)) {
+                if (! $this->encodeSample($refPath, $encPath, $command, $profile, $mid, $onStart, $control)) {
                     return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
                 }
 
                 $this->reportProgress($onProgress, "Measuring quality for CRF {$mid} (pass {$pass} of ".self::MAX_PASSES.')…');
 
-                $score = $this->measureXpsnr($encPath, $refPath, $onStart);
+                $score = $this->measureXpsnr($encPath, $refPath, $onStart, $control);
 
                 if ($score === null) {
                     return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
@@ -190,7 +192,7 @@ final class FindOptimalCrf
      * @param  array<int, float>  $offsets
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function extractReferenceClip(FfmpegCommand $command, int $videoIndex, array $offsets, int $sampleDuration, string $refPath, ?Closure $onStart): bool
+    private function extractReferenceClip(FfmpegCommand $command, int $videoIndex, array $offsets, int $sampleDuration, string $refPath, ?Closure $onStart, ?ConversionControl $control): bool
     {
         $videoFilter = $this->extractVideoFilter($command);
         $args = [
@@ -233,13 +235,13 @@ final class FindOptimalCrf
             $refPath,
         ];
 
-        return $this->runStep($args, $onStart)->successful();
+        return $this->runStep($args, $onStart, $control)->successful();
     }
 
     /**
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function encodeSample(string $refPath, string $encPath, FfmpegCommand $command, PlaybackProfile $profile, int $crf, ?Closure $onStart): bool
+    private function encodeSample(string $refPath, string $encPath, FfmpegCommand $command, PlaybackProfile $profile, int $crf, ?Closure $onStart, ?ConversionControl $control): bool
     {
         $encoder = $command->optionValue('-c:v:0') ?? $profile->videoCodec->encoder();
         $args = [
@@ -269,13 +271,13 @@ final class FindOptimalCrf
         $args[] = 'matroska';
         $args[] = $encPath;
 
-        return $this->runStep($args, $onStart)->successful();
+        return $this->runStep($args, $onStart, $control)->successful();
     }
 
     /**
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function measureXpsnr(string $encPath, string $refPath, ?Closure $onStart): ?float
+    private function measureXpsnr(string $encPath, string $refPath, ?Closure $onStart, ?ConversionControl $control): ?float
     {
         $result = $this->runStep([
             config()->string('cidarr.ffmpeg'),
@@ -286,7 +288,7 @@ final class FindOptimalCrf
             '-lavfi', 'xpsnr',
             '-f', 'null',
             '-',
-        ], $onStart);
+        ], $onStart, $control);
 
         if ($result->failed()) {
             return null;
@@ -299,23 +301,15 @@ final class FindOptimalCrf
      * @param  array<int, string>  $args
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function runStep(array $args, ?Closure $onStart): ProcessResult
+    private function runStep(array $args, ?Closure $onStart, ?ConversionControl $control): ProcessResult
     {
-        $process = Process::timeout(self::STEP_TIMEOUT_SECONDS)->start($args);
+        $process = new PausableProcess(Process::forever()->start($args), $control);
 
         if ($onStart !== null) {
-            $onStart(function () use ($process): void {
-                $process->stop(2);
-            });
+            $onStart($process->stop(...));
         }
 
-        try {
-            return $process->wait();
-        } catch (Throwable $exception) {
-            $process->stop(2);
-
-            throw $exception;
-        }
+        return $process->wait(self::STEP_TIMEOUT_SECONDS);
     }
 
     /**

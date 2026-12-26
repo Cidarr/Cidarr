@@ -2,6 +2,7 @@
 
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ProcessConversion;
+use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
 use App\Http\Integrations\Arr\Requests\TriggerCommand;
@@ -223,6 +224,43 @@ test('stops ffmpeg, deletes the partial file and requeues when interrupted', fun
         ->and($fresh?->started_at)->toBeNull();
     Storage::assertExists('movie.mkv');
     Storage::assertMissing('movie.mp4');
+    Storage::assertMissing('.movie.mp4.partial');
+})->group('ffmpeg');
+
+test('requeues a paused conversion and cleans up when the encoder shuts down', function () {
+    requireFfmpeg();
+    $conversion = Conversion::factory()->create(['path' => generateClip('movie.mkv', '-r', '60')]);
+    new QueueSettings(paused: true)->save();
+    $interrupted = false;
+
+    /** @var (Closure(): void)|null $stopFfmpeg */
+    $stopFfmpeg = null;
+
+    Conversion::updated(function (Conversion $updated) use (&$interrupted, &$stopFfmpeg): void {
+        if ($updated->paused_at !== null && ! $interrupted) {
+            $interrupted = true;
+            $stopFfmpeg?->__invoke();
+        }
+    });
+
+    app(ProcessConversion::class)->handle(
+        $conversion,
+        isInterrupted: static function () use (&$interrupted): bool {
+            return $interrupted;
+        },
+        onStart: static function (?Closure $stop) use (&$stopFfmpeg): void {
+            $stopFfmpeg = $stop;
+        },
+    );
+
+    $fresh = $conversion->fresh();
+
+    expect($interrupted)->toBeTrue()
+        ->and($fresh?->status)->toBe(ConversionStatus::Queued)
+        ->and($fresh?->paused_at)->toBeNull()
+        ->and($fresh?->paused_seconds)->toBe(0)
+        ->and(QueueSettings::current()->paused)->toBeTrue();
+    Storage::assertExists('movie.mkv');
     Storage::assertMissing('.movie.mp4.partial');
 })->group('ffmpeg');
 

@@ -1,6 +1,7 @@
 <?php
 
 use App\Console\Commands\RunEncoder;
+use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
@@ -168,5 +169,49 @@ test('exposes work type, library detail links, and encoder heartbeat state on qu
     $this->get(route('activity.queue'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('encoderRunning', true),
+        );
+});
+
+test('pauses and resumes the queue, and keeps it paused until resumed', function () {
+    $this->from(route('activity.queue'))
+        ->post(route('activity.queue.pause'))
+        ->assertRedirect(route('activity.queue'))
+        ->assertInertiaFlash('toast.type', 'success');
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page->where('queuePaused', true));
+
+    $this->from(route('activity.queue'))
+        ->post(route('activity.queue.resume'))
+        ->assertRedirect(route('activity.queue'))
+        ->assertInertiaFlash('toast.type', 'success');
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page->where('queuePaused', false));
+});
+
+test('requires a login to pause or resume the queue', function (string $route) {
+    auth()->logout();
+
+    $this->post(route($route))->assertRedirect(route('login'));
+
+    expect(QueueSettings::current()->paused)->toBeFalse();
+})->with(['activity.queue.pause', 'activity.queue.resume']);
+
+test('shows since when a conversion is paused, without its stale speed and time left', function () {
+    $this->freezeSecond();
+    Conversion::factory()->converting()->create([
+        'started_at' => now()->subHours(10),
+        'paused_at' => now()->subHours(8),
+        'paused_seconds' => 1800,
+    ]);
+
+    $this->get(route('activity.queue'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('conversions.0.pausedAt', now()->subHours(8)->toIso8601String())
+            ->where('conversions.0.pausedSeconds', 1800)
+            ->where('conversions.0.percent', 20)
+            ->where('conversions.0.speed', null)
+            ->where('conversions.0.secondsLeft', null),
         );
 });

@@ -55,6 +55,8 @@ class RecoverConversions extends Command
                         'speed' => null,
                         'cancel_requested' => false,
                         'started_at' => null,
+                        'paused_at' => null,
+                        'paused_seconds' => 0,
                     ]);
                     $messages[] = ['info', "Requeued {$conversion->fileName()}: the encoder stopped while it was being {$phase}."];
                 });

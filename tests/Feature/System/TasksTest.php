@@ -8,7 +8,9 @@ use App\Models\MediaFile;
 use App\Models\SystemEvent;
 use App\Models\TaskRun;
 use App\Models\User;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function () {
@@ -100,3 +102,26 @@ test('exposes lastStatus and lastMessage on scheduled tasks when the latest run 
             )),
         );
 });
+
+test('plans daily tasks in the configured timezone, on both sides of a daylight saving change', function (string $now, string $expected) {
+    config()->set('app.schedule_timezone', 'Europe/Amsterdam');
+    $this->travelTo($now);
+
+    expect(ScheduledTask::Backup->nextExecution()?->utc()->toIso8601String())->toBe($expected);
+})->with([
+    'winter, UTC+1' => ['2027-01-10 12:00:00 UTC', '2027-01-11T01:00:00+00:00'],
+    'summer, UTC+2' => ['2027-07-10 12:00:00 UTC', '2027-07-11T00:00:00+00:00'],
+    'local date is already tomorrow' => ['2027-07-10 23:30:00 UTC', '2027-07-11T00:00:00+00:00'],
+]);
+
+test('takes the schedule timezone from TZ and falls back to UTC when it is not a known timezone', function (string|false $timezone, string $expected) {
+    $process = Process::env(['TZ' => $timezone, 'APP_CONFIG_CACHE' => Storage::fake()->path('config.php')])
+        ->run([PHP_BINARY, base_path('artisan'), 'config:show', 'app.schedule_timezone']);
+
+    expect($process->output())->toContain($expected);
+})->with([
+    'named timezone' => ['America/New_York', 'America/New_York'],
+    'not set' => [false, 'UTC'],
+    'empty' => ['', 'UTC'],
+    'misspelled' => ['Europe/Amsterdm', 'UTC'],
+]);

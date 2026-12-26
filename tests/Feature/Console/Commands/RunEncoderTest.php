@@ -1,10 +1,12 @@
 <?php
 
+use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
 
 beforeEach(function () {
     Storage::fake();
@@ -86,3 +88,41 @@ test('does not overwrite a conversion that already finished if the child exits n
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Done);
     Storage::assertExists('.movie.mp4.partial');
 });
+
+test('does not start queued conversions while the queue is paused', function () {
+    $conversion = Conversion::factory()->create();
+    new QueueSettings(paused: true)->save();
+    Process::fake();
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    Process::assertNothingRan();
+    expect($conversion->fresh()?->status)->toBe(ConversionStatus::Queued);
+});
+
+test('times out a conversion after 24 hours of converting, not counting the time it was paused', function (int $pausedHours, ConversionStatus $expected) {
+    $this->freezeSecond();
+    $conversion = Conversion::factory()->create();
+    $exitsAfterPolls = 3;
+
+    Process::fake([
+        '*' => function () use ($conversion, $exitsAfterPolls) {
+            $conversion->update(['status' => ConversionStatus::Converting, 'started_at' => now()]);
+
+            return Process::describe()->iterations($exitsAfterPolls);
+        },
+    ]);
+
+    Sleep::fake();
+    Sleep::whenFakingSleep(function () use ($conversion, $pausedHours): void {
+        $this->travel(15)->hours();
+        $conversion->update(['paused_seconds' => $pausedHours * 3600]);
+    });
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    expect($conversion->fresh()?->status)->toBe($expected);
+})->with([
+    'never paused' => [0, ConversionStatus::Failed],
+    'paused most of the time' => [40, ConversionStatus::Converting],
+]);

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Activity;
 
 use App\Console\Commands\RunEncoder;
+use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Enums\ConversionWorkType;
 use App\Http\Controllers\Controller;
@@ -11,6 +12,7 @@ use App\Models\Conversion;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,6 +23,7 @@ class QueueController extends Controller
         return Inertia::render('activity/Queue', [
             'hasArrConnections' => ArrConnection::query()->where('enabled', true)->exists(),
             'encoderRunning' => Cache::has(RunEncoder::HEARTBEAT_CACHE_KEY),
+            'queuePaused' => QueueSettings::current()->paused,
             'conversions' => Conversion::query()
                 ->with(['arrConnection', 'mediaFile.movie', 'mediaFile.episodes'])
                 ->whereIn('status', ConversionStatus::active())
@@ -28,6 +31,7 @@ class QueueController extends Controller
                 ->get()
                 ->map(function (Conversion $conversion): array {
                     $workType = $this->workType($conversion);
+                    $isProgressing = $conversion->status === ConversionStatus::Converting && $conversion->paused_at === null;
 
                     return [
                         'id' => $conversion->id,
@@ -49,17 +53,37 @@ class QueueController extends Controller
                         'percent' => $this->percent($conversion),
                         'duration' => $conversion->duration,
                         'secondsDone' => $conversion->status === ConversionStatus::Converting ? $conversion->seconds_done : null,
-                        'speed' => $conversion->status === ConversionStatus::Converting ? $conversion->speed : null,
-                        'secondsLeft' => $conversion->status === ConversionStatus::Converting ? $conversion->secondsLeft() : null,
+                        'speed' => $isProgressing ? $conversion->speed : null,
+                        'secondsLeft' => $isProgressing ? $conversion->secondsLeft() : null,
                         'steps' => $conversion->steps ?? [],
                         'checks' => $conversion->checks ?? [],
                         'command' => $conversion->command,
                         'createdAt' => $conversion->created_at?->toIso8601String(),
                         'startedAt' => $conversion->started_at?->toIso8601String(),
+                        'pausedAt' => $conversion->paused_at?->toIso8601String(),
+                        'pausedSeconds' => $conversion->paused_seconds,
                         'cancelRequested' => $conversion->cancel_requested,
                     ];
                 }),
         ]);
+    }
+
+    public function pause(): RedirectResponse
+    {
+        (new QueueSettings(paused: true))->save();
+        Log::info('Paused the queue.');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Queue paused.')]);
+
+        return back();
+    }
+
+    public function resume(): RedirectResponse
+    {
+        (new QueueSettings(paused: false))->save();
+        Log::info('Resumed the queue.');
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Queue resumed.')]);
+
+        return back();
     }
 
     public function cancel(Conversion $conversion): RedirectResponse

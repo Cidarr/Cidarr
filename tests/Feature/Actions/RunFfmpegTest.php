@@ -3,10 +3,17 @@
 use App\Actions\RunFfmpeg;
 use App\Data\ConversionProgress;
 use App\Data\FfmpegCommand;
+use App\Data\QueueSettings;
 use App\Data\Ratio;
+use App\Exceptions\ConversionCancelled;
 use App\Exceptions\FfmpegFailed;
+use App\Models\Conversion;
+use App\Support\ConversionControl;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 function ffmpegCommand(?Ratio $frameRate): FfmpegCommand
 {
@@ -73,4 +80,81 @@ test('captures stderr output on success and truncates large logs to the tail on 
         ->toStartWith("... [truncated]\n".$line)
         ->toEndWith('final warning line')
         ->and(strlen((string) $captured))->toBeLessThanOrEqual(RunFfmpeg::MAX_OUTPUT_BYTES + 32);
+});
+
+function useSlowFfmpeg(): string
+{
+    Storage::fake()->put('ffmpeg', <<<'SH'
+        #!/bin/sh
+        echo $$ > "$(dirname "$0")/pid"
+        for second in $(seq 1 20); do
+            printf 'out_time_us=%s000000\nprogress=continue\n' "$second"
+            sleep 0.05
+        done
+        SH);
+    chmod(Storage::path('ffmpeg'), 0755);
+    config()->set('cidarr.ffmpeg', Storage::path('ffmpeg'));
+
+    return Storage::path('pid');
+}
+
+function processState(string $pidFile): ?string
+{
+    $status = '/proc/'.trim(File::get($pidFile)).'/status';
+
+    return File::exists($status) ? Str::match('/^State:\s+(\w)/m', File::get($status)) : null;
+}
+
+test('freezes ffmpeg while the queue is paused and continues where it stopped, without counting the pause in the speed', function () {
+    $pidFile = useSlowFfmpeg();
+    $conversion = Conversion::factory()->converting()->create();
+    $updates = collect();
+    $stateWhilePaused = null;
+
+    Conversion::updated(function (Conversion $updated) use ($pidFile, &$stateWhilePaused): void {
+        if ($updated->wasChanged('paused_at') && $updated->paused_at !== null) {
+            usleep(20_000);
+            $stateWhilePaused = processState($pidFile);
+            $this->travel(8)->hours();
+            new QueueSettings(paused: false)->save();
+        }
+    });
+
+    app(RunFfmpeg::class)->handle(
+        ffmpegCommand(null),
+        function (ConversionProgress $progress) use ($updates): void {
+            if ($updates->isEmpty()) {
+                new QueueSettings(paused: true)->save();
+            }
+
+            $updates->push($progress);
+        },
+        control: new ConversionControl($conversion),
+    );
+
+    expect($stateWhilePaused)->toBe('T')
+        ->and($updates->last()->seconds)->toBe(20.0)
+        ->and($updates->last()->speed)->toBeGreaterThan(1.0)
+        ->and($conversion->fresh()->paused_at)->toBeNull()
+        ->and($conversion->fresh()->paused_seconds)->toBeGreaterThanOrEqual(8 * 3600);
+});
+
+test('stops a frozen ffmpeg when its conversion is cancelled while the queue is paused', function () {
+    $pidFile = useSlowFfmpeg();
+    $conversion = Conversion::factory()->converting()->create();
+
+    Conversion::updated(function (Conversion $updated): void {
+        if ($updated->wasChanged('paused_at') && $updated->paused_at !== null) {
+            Conversion::query()->whereKey($updated->id)->update(['cancel_requested' => true]);
+        }
+    });
+
+    expect(fn () => app(RunFfmpeg::class)->handle(
+        ffmpegCommand(null),
+        fn () => new QueueSettings(paused: true)->save(),
+        control: new ConversionControl($conversion),
+    ))->toThrow(ConversionCancelled::class);
+
+    expect(processState($pidFile))->toBeNull()
+        ->and($conversion->fresh()->paused_at)->toBeNull();
 });

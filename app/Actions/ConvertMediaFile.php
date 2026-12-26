@@ -12,6 +12,7 @@ use App\Enums\ConversionStatus;
 use App\Exceptions\ConversionFailed;
 use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ProbeFailed;
+use App\Support\ConversionControl;
 use Closure;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -41,7 +42,7 @@ final readonly class ConvertMediaFile
      */
     public function handle(MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, string $output, ?Closure $onProgress = null): void
     {
-        $this->convertAndPlace($source, $profile, $command, $output, $onProgress, null, null, null, null, null, function (array $extractedSubtitles) use ($command, $output): void {
+        $this->convertAndPlace($source, $profile, $command, $output, $onProgress, null, null, null, null, null, null, function (array $extractedSubtitles) use ($command, $output): void {
             try {
                 $moved = File::move($command->output, $output);
             } catch (Throwable) {
@@ -77,11 +78,12 @@ final readonly class ConvertMediaFile
         ?Closure $onOutput = null,
         ?Closure $onPhaseDetail = null,
         ?Closure $onCommandUpdated = null,
+        ?ConversionControl $control = null,
     ): ?string {
         $recycled = null;
         $fingerprint = $this->fingerprint($original);
 
-        $this->convertAndPlace($source, $profile, $command, $original, $onProgress, $onPhase, $onStart, $onOutput, $onPhaseDetail, $onCommandUpdated, function (array $extractedSubtitles) use ($command, $original, $profile, $useRecycleBin, $settings, $fingerprint, &$recycled): void {
+        $this->convertAndPlace($source, $profile, $command, $original, $onProgress, $onPhase, $onStart, $onOutput, $onPhaseDetail, $onCommandUpdated, $control, function (array $extractedSubtitles) use ($command, $original, $profile, $useRecycleBin, $settings, $fingerprint, &$recycled): void {
             if ($this->fingerprint($original) !== $fingerprint) {
                 throw new ConversionFailed($original, 'The source file changed while Cidarr was converting it, so the original was left untouched.');
             }
@@ -119,6 +121,7 @@ final readonly class ConvertMediaFile
         ?Closure $onOutput,
         ?Closure $onPhaseDetail,
         ?Closure $onCommandUpdated,
+        ?ConversionControl $control,
         Closure $place,
     ): void {
         $extractedSubtitles = [];
@@ -136,6 +139,7 @@ final readonly class ConvertMediaFile
                     File::dirname($command->output),
                     onProgress: $onPhaseDetail,
                     onStart: $onStart,
+                    control: $control,
                 );
 
                 if (! $smart->usedFallback && $smart->xpsnr !== null) {
@@ -155,7 +159,7 @@ final readonly class ConvertMediaFile
                 }
             }
 
-            $output = $this->runFfmpeg->handle($command, $onProgress, $onStart);
+            $output = $this->runFfmpeg->handle($command, $onProgress, $onStart, $control);
 
             if ($onOutput !== null && $output !== null) {
                 $onOutput($output);

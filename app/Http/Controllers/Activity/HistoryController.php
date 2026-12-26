@@ -118,9 +118,7 @@ class HistoryController extends Controller
                             ]
                             : null,
                         'duration' => $conversion->duration,
-                        'elapsedSeconds' => $conversion->started_at !== null && $conversion->finished_at !== null
-                            ? (int) max(0, $conversion->started_at->diffInSeconds($conversion->finished_at))
-                            : null,
+                        'elapsedSeconds' => $conversion->elapsedSeconds(),
                         'sizeBefore' => $sizeBefore,
                         'sizeAfter' => $sizeAfter,
                         'steps' => $conversion->steps ?? [],

@@ -17,6 +17,7 @@ use App\Exceptions\ReplaceFailed;
 use App\Models\Conversion;
 use App\Models\MediaFile;
 use App\Models\Profile;
+use App\Support\ConversionControl;
 use Closure;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\File;
@@ -144,6 +145,7 @@ final readonly class ProcessConversion
                         'command' => $this->formatCommand($updated),
                     ]);
                 },
+                control: new ConversionControl($conversion),
             );
 
             clearstatcache(true, $replacement);
@@ -206,6 +208,8 @@ final readonly class ProcessConversion
             'speed' => null,
             'cancel_requested' => false,
             'started_at' => null,
+            'paused_at' => null,
+            'paused_seconds' => 0,
         ]);
     }
 
@@ -297,6 +301,7 @@ final readonly class ProcessConversion
             ->update([
                 'status' => $status->value,
                 'phase_detail' => null,
+                'paused_at' => null,
                 'error' => $error,
                 'ffmpeg_output' => $ffmpegOutput,
                 'finished_at' => now(),
@@ -329,10 +334,6 @@ final readonly class ProcessConversion
 
             $recordedAt = now();
             $conversion->update(['seconds_done' => $progress->seconds, 'speed' => $progress->speed]);
-
-            if ($this->cancelRequested($conversion)) {
-                throw new ConversionCancelled;
-            }
         };
     }
 }

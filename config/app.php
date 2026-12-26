@@ -67,6 +67,8 @@ return [
 
     'timezone' => 'UTC',
 
+    'schedule_timezone' => in_array(env('TZ'), timezone_identifiers_list(DateTimeZone::ALL_WITH_BC), true) ? env('TZ') : 'UTC',
+
     /*
     |--------------------------------------------------------------------------
     | Application Locale Configuration
