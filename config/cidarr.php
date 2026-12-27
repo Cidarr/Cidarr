@@ -14,4 +14,6 @@ return [
 
     'ffprobe' => '/usr/lib/jellyfin-ffmpeg/ffprobe',
 
+    'av_scenechange' => '/usr/bin/av-scenechange',
+
 ];

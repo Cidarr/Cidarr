@@ -509,6 +509,26 @@ test('persists smart quality settings and updates rules_hash', function () {
         ->and($universal->fresh()->rules_hash)->toBe($originalHash);
 });
 
+test('only keeps per-scene quality on together with smart quality, and leaves the rules of other profiles unchanged', function (bool $smartQuality, bool $expected) {
+    $payload = validProfilePayload(['name' => 'Per Scene', 'smart_quality' => $smartQuality, 'smart_quality_target' => 95]);
+
+    $this->actingAs(User::factory()->create())
+        ->post(route('settings.profiles.store'), $payload)
+        ->assertSessionHasNoErrors();
+
+    $profile = Profile::query()->where('name', 'Per Scene')->firstOrFail();
+    $hash = $profile->rules_hash;
+
+    $this->put(route('settings.profiles.update', $profile), [...$payload, 'per_scene_quality' => true])
+        ->assertSessionHasNoErrors();
+
+    expect($profile->refresh()->toPlaybackProfile()->perSceneQuality)->toBe($expected)
+        ->and($profile->rules_hash !== $hash)->toBe($expected);
+})->with([
+    'with smart quality' => [true, true],
+    'with a fixed CRF' => [false, false],
+]);
+
 test('turns smart quality off for a profile that keeps HDR', function () {
     $user = User::factory()->create();
 

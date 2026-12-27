@@ -74,6 +74,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [x] Encode at constant quality (CRF 22), with a maximum bitrate for each resolution.
 - [x] Quality settings for the CRF value, the encoding speed and the maximum bitrate for each resolution. You can turn the maximum bitrate off. A slower x264 preset such as `slow` makes files about 10% smaller.
 - [x] Optional smart quality. Cidarr encodes short samples, measures perceptual quality with VMAF and picks the CRF value that reaches your target quality.
+- [x] Experimental per-scene quality. Cidarr finds the CRF value for every scene separately. This is very slow and only shown with advanced settings on.
 - [x] Support for Dolby Vision sources.
 - [x] Add a default AAC stereo track for each language, made from the main track and never from the commentary. Keep other AAC, AC3 and EAC3 tracks. Convert DTS, TrueHD, FLAC and PCM.
 - [x] Optionally leave audio untouched (100% passthrough in MKV; converts only codecs MP4 cannot hold).

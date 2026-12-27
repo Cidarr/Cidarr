@@ -55,6 +55,7 @@ class ProfileController extends Controller
                 'videoCrf' => $profile->video_crf,
                 'smartQuality' => $profile->smart_quality,
                 'smartQualityTarget' => $profile->smart_quality_target,
+                'perSceneQuality' => $profile->per_scene_quality,
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
                 'enforceMaxBitrate' => $profile->enforce_max_bitrate,
                 'bitrateLimits' => $profile->bitrateLimits(),
@@ -259,6 +260,10 @@ class ProfileController extends Controller
             'smart_quality_target' => $request->has('smart_quality_target')
                 ? $request->integer('smart_quality_target')
                 : ($existing !== null ? $existing->smart_quality_target : $defaults->smartQualityTarget),
+            'per_scene_quality' => $smartQuality
+                && ($request->has('per_scene_quality')
+                    ? $request->boolean('per_scene_quality')
+                    : ($existing !== null ? $existing->per_scene_quality : $defaults->perSceneQuality)),
             'limit_max_bitrate' => $limitMaxBitrate,
             'enforce_max_bitrate' => $limitMaxBitrate
                 && ($request->has('enforce_max_bitrate')

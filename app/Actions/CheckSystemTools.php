@@ -21,6 +21,7 @@ final class CheckSystemTools
         return collect([
             ...(is_executable($ffmpeg) ? $this->checkFfmpeg($ffmpeg) : []),
             ...(is_executable($ffprobe) ? $this->checkFfprobe($ffprobe) : []),
+            ...$this->checkAvScenechange(),
             ...$this->checkFindmnt(),
         ]);
     }
@@ -75,6 +76,20 @@ final class CheckSystemTools
         return $this->error($isJellyfin
             ? "Cidarr needs jellyfin-ffmpeg {$required}.x, but {$tool} at {$path} is {$found}. The Cidarr Docker image includes the right version."
             : "{$tool} at {$path} is not jellyfin-ffmpeg ({$found}). Cidarr needs jellyfin-ffmpeg {$required}.x for HDR tonemapping and probing. The Cidarr Docker image includes it.");
+    }
+
+    /**
+     * @return array<int, HealthCheck>
+     */
+    private function checkAvScenechange(): array
+    {
+        $path = config()->string('cidarr.av_scenechange');
+
+        if (is_executable($path)) {
+            return [];
+        }
+
+        return [new HealthCheck(HealthCheckResult::Warning, "av-scenechange was not found at {$path}, so per-scene quality can't split videos into scenes. Conversions use Smart Quality instead. The Cidarr Docker image includes it.")];
     }
 
     /**

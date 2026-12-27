@@ -9,7 +9,7 @@ use Illuminate\Support\Number;
 
 class CheckFreeDiskSpace
 {
-    public function handle(string $path, ?MediaManagementSettings $settings = null): void
+    public function handle(string $path, ?MediaManagementSettings $settings = null, int $copies = 1): void
     {
         $settings ??= MediaManagementSettings::current();
 
@@ -24,7 +24,7 @@ class CheckFreeDiskSpace
             return;
         }
 
-        $required = File::size($path) + $settings->minimumFreeSpaceBytes();
+        $required = File::size($path) * $copies + $settings->minimumFreeSpaceBytes();
 
         if ($freeSpace < $required) {
             $availableFormatted = Number::fileSize($freeSpace, maxPrecision: 1);

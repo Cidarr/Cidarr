@@ -1,0 +1,213 @@
+<?php
+
+use App\Actions\AnalyseMediaFile;
+use App\Actions\ConvertMediaFile;
+use App\Actions\EncodeScenes;
+use App\Data\ConversionProgress;
+use App\Data\PlaybackProfile;
+use App\Data\QueueSettings;
+use App\Data\SceneEncodeResult;
+use App\Enums\ConversionStatus;
+use App\Exceptions\ConversionCancelled;
+use App\Exceptions\ConversionFailed;
+use App\Models\Conversion;
+use App\Support\ConversionControl;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+pest()->group('ffmpeg');
+
+beforeEach(function () {
+    Storage::fake();
+
+    if (collect(['ffmpeg', 'ffprobe', 'av_scenechange'])->contains(fn (string $tool): bool => ! is_executable(config()->string("cidarr.{$tool}")))) {
+        $this->markTestSkipped('ffmpeg or av-scenechange is not installed');
+    }
+});
+
+function videoWithThreeScenes(string $rate, string ...$options): string
+{
+    $path = Storage::path('Film (2005) [1080p]/Film [1080p].mkv');
+    File::ensureDirectoryExists(File::dirname($path));
+
+    Process::run([
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-loglevel', 'error', '-y',
+        '-f', 'lavfi', '-i', "testsrc2=size=320x240:rate={$rate}:duration=1.2",
+        '-f', 'lavfi', '-i', "testsrc2=size=320x240:rate={$rate}:duration=1.2,hflip,lutyuv=y=val/3",
+        '-f', 'lavfi', '-i', "testsrc=size=320x240:rate={$rate}:duration=1.2",
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=3.6',
+        '-filter_complex', '[0:v][1:v][2:v]concat=n=3,format=yuv420p[v]', '-map', '[v]', '-map', '3:a',
+        '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '10', '-c:a', 'aac',
+        ...$options,
+        $path,
+    ])->throw();
+
+    return $path;
+}
+
+function perSceneProfile(string $builtIn = 'universal'): PlaybackProfile
+{
+    return new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::{$builtIn}()), [
+        'videoPreset' => 'ultrafast',
+        'perSceneQuality' => true,
+    ]));
+}
+
+function encodeScenes(string $input, PlaybackProfile $profile, ?ConversionControl $control = null, ?Closure $onProgress = null): SceneEncodeResult
+{
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $command = app(ConvertMediaFile::class)->plan($source, $profile, $input, Storage::path('output.mp4'), forceReencode: true);
+
+    return app(EncodeScenes::class)->handle($source, $profile, $command, $onProgress, control: $control);
+}
+
+/**
+ * @return array{frames: int, lowest: float}
+ */
+function compareFrames(string $converted, string $original, string $originalFilter): array
+{
+    $output = Process::run([
+        config()->string('cidarr.ffmpeg'), '-hide_banner', '-i', $converted, '-i', $original,
+        '-lavfi', "[0:v]setpts=N/TB[converted];[1:v]{$originalFilter}setpts=N/TB[original];[converted][original]psnr",
+        '-f', 'null', '-',
+    ])->throw()->errorOutput();
+
+    return [
+        'frames' => (int) Str::matchAll('/frame=\s*(\d+)/', $output)->last(),
+        'lowest' => (float) Str::match('/min:([\d.]+)/', $output),
+    ];
+}
+
+test('joins separately encoded scenes into one video with every frame in place', function (string $builtIn, string $rate, array $options, string $originalFilter, int $frames, string $codec) {
+    $input = videoWithThreeScenes($rate, ...$options);
+    $result = encodeScenes($input, perSceneProfile($builtIn));
+
+    Process::run([config()->string('cidarr.ffmpeg'), '-y', ...$result->command->arguments])->throw();
+
+    $original = app(AnalyseMediaFile::class)->handle($input);
+    $converted = app(AnalyseMediaFile::class)->handle($result->command->output);
+
+    expect($result->sceneCount)->toBe(3)
+        ->and(compareFrames($result->command->output, $input, $originalFilter))->frames->toBe($frames)->lowest->toBeGreaterThan(28.0)
+        ->and($converted->primaryVideo()?->codec)->toBe($codec)
+        ->and($converted->audioStreams)->toHaveCount(1)
+        ->and($converted->duration)->toEqualWithDelta($original->duration, 0.1);
+})->with([
+    'H.264' => ['universal', '24000/1001', [], '', 87, 'h264'],
+    'H.265' => ['spaceSaver', '24000/1001', [], '', 87, 'hevc'],
+    'halved frame rate' => ['universal', '50', [], "select='not(mod(n,2))',", 90, 'h264'],
+    'video that starts after the audio' => ['universal', '25', ['-bsf:v', 'setts=ts=TS+500'], '', 90, 'h264'],
+]);
+
+test('only encodes the scenes that were not finished when it was interrupted', function () {
+    $input = videoWithThreeScenes('25');
+    $profile = perSceneProfile();
+    encodeScenes($input, $profile);
+
+    $scenes = collect(File::files(EncodeScenes::directoryFor($input)))
+        ->map(fn (SplFileInfo $file): string => $file->getPathname())
+        ->filter(fn (string $path): bool => Str::endsWith($path, '.scene'))
+        ->values();
+    $scenes->each(fn (string $path) => touch($path, now()->subDay()->getTimestamp()));
+    File::delete($scenes->pull(1));
+
+    $result = encodeScenes($input, $profile);
+    clearstatcache();
+
+    expect($result->sceneCount)->toBe(3)
+        ->and($scenes->every(fn (string $path): bool => File::lastModified($path) < now()->subHour()->getTimestamp()))->toBeTrue();
+});
+
+test('freezes the scenes while the queue is paused, and stops them when the conversion is cancelled', function () {
+    $input = videoWithThreeScenes('25');
+    $conversion = Conversion::factory()->converting()->create();
+    $wasPaused = false;
+
+    Conversion::updated(function (Conversion $updated) use (&$wasPaused): void {
+        if ($updated->wasChanged('paused_at') && $updated->paused_at !== null) {
+            $wasPaused = true;
+            Conversion::query()->whereKey($updated->id)->update(['cancel_requested' => true]);
+        }
+    });
+
+    expect(fn () => encodeScenes(
+        $input,
+        perSceneProfile(),
+        new ConversionControl($conversion),
+        fn (string $detail) => Str::endsWith($detail, 'of 3 scenes') ? new QueueSettings(paused: true)->save() : null,
+    ))->toThrow(ConversionCancelled::class);
+
+    expect($wasPaused)->toBeTrue()
+        ->and($conversion->fresh()->paused_at)->toBeNull()
+        ->and(Process::run(['pgrep', '-f', Str::after(EncodeScenes::directoryFor($input), '.')])->output())->toBe('');
+});
+
+test('goes straight to the scenes, and only takes Smart Quality samples when the video cannot be cut', function (array $options, string $fileName, bool $takesSamples) {
+    $path = Storage::path($fileName);
+    Process::run([config()->string('cidarr.ffmpeg'), '-i', videoWithThreeScenes('25'), ...$options, $path])->throw();
+    $profile = perSceneProfile();
+    $source = app(AnalyseMediaFile::class)->handle($path);
+    $command = app(ConvertMediaFile::class)->plan($source, $profile, $path, Storage::path('film.mp4'), forceReencode: true);
+    $phases = collect();
+
+    app(ConvertMediaFile::class)->replace($source, $profile, $command, $path, useRecycleBin: false, onPhase: fn (ConversionStatus $phase) => $phases->push($phase));
+
+    expect($phases->contains(ConversionStatus::Sampling))->toBe($takesSamples);
+    Storage::assertExists('film.mp4');
+})->with([
+    'MKV' => [['-c', 'copy'], 'film.mkv', false],
+    'AVI' => [['-c:v', 'mpeg4', '-c:a', 'mp3'], 'film.avi', true],
+]);
+
+test('tries a failing scene again, and keeps the finished scenes when it keeps failing', function (string $failingStep, int $failures, bool $succeeds) {
+    $input = videoWithThreeScenes('25');
+    $attempts = Storage::path('attempts');
+    $ffmpeg = config()->string('cidarr.ffmpeg');
+    Storage::put('ffmpeg', <<<SH
+        #!/bin/sh
+        step=encode
+        case "\$*" in *libvmaf*) step=score ;; esac
+        case "\$step \$*" in "{$failingStep} "*.cidarr-scenes-*/000000-*)
+            echo x >> "{$attempts}"
+            [ "\$(wc -l < "{$attempts}")" -le {$failures} ] && exit 1 ;;
+        esac
+        exec {$ffmpeg} "\$@"
+        SH);
+    chmod(Storage::path('ffmpeg'), 0755);
+    config()->set('cidarr.ffmpeg', Storage::path('ffmpeg'));
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $profile = perSceneProfile();
+    $command = app(ConvertMediaFile::class)->plan($source, $profile, $input, Storage::path('film.mp4'), forceReencode: true);
+    $convert = fn () => app(ConvertMediaFile::class)->handle($source, $profile, $command, Storage::path('film.mp4'));
+
+    if ($succeeds) {
+        $convert();
+
+        Storage::assertExists('film.mp4');
+        expect(EncodeScenes::directoryFor($input))->not->toBeDirectory();
+
+        return;
+    }
+
+    expect($convert)->toThrow(ConversionFailed::class, 'failed 3 times')
+        ->and(EncodeScenes::directoryFor($input).'/scenes.json')->toBeFile();
+    Storage::assertMissing('film.mp4');
+})->with([
+    'encoding fails twice' => ['encode', 2, true],
+    'encoding keeps failing' => ['encode', 1000, false],
+    'scoring fails twice' => ['score', 2, true],
+]);
+
+test('reports progress that only goes up and ends near the end of the video', function () {
+    $input = videoWithThreeScenes('25');
+    $seconds = collect();
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $command = app(ConvertMediaFile::class)->plan($source, perSceneProfile(), $input, Storage::path('output.mp4'), forceReencode: true);
+
+    app(EncodeScenes::class)->handle($source, perSceneProfile(), $command, onProgress: fn (ConversionProgress $progress) => $seconds->push($progress->seconds));
+
+    expect($seconds->sort()->values()->all())->toBe($seconds->all())
+        ->and($seconds->last())->toBeGreaterThan(0.5 * $source->duration)->toBeLessThanOrEqual($source->duration);
+});

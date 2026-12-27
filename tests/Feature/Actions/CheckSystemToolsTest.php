@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
 beforeEach(function () {
-    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.ffmpeg_version' => '8.1']);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.av_scenechange' => PHP_BINARY, 'cidarr.ffmpeg_version' => '8.1']);
 });
 
 /**
@@ -50,6 +50,13 @@ test('reports each missing feature Cidarr relies on', function (array $fakeOptio
     '-only_first_vframe' => [['hasOnlyFirstVframe' => false], "ffprobe at :path has no -only_first_vframe option, so Cidarr can't read HDR10+ and interlacing details."],
     'findmnt' => [['hasFindmnt' => false], 'findmnt (from util-linux) was not found. Cidarr needs it to tell which disk a file is on, for Disk Space and the recycle bin.'],
 ]);
+
+test('warns that per-scene quality falls back to Smart Quality when av-scenechange is missing', function () {
+    Process::fake(systemToolFakes());
+    config(['cidarr.av_scenechange' => '/missing/av-scenechange']);
+
+    expect(systemToolMessages())->toBe(["av-scenechange was not found at /missing/av-scenechange, so per-scene quality can't split videos into scenes. Conversions use Smart Quality instead. The Cidarr Docker image includes it."]);
+});
 
 test('requires the jellyfin-ffmpeg version the Docker image builds', function () {
     $built = Str::match('#jellyfin-ffmpeg/archive/refs/tags/v(\d+\.\d+)\.#', File::get(base_path('Dockerfile')));

@@ -88,6 +88,7 @@ final readonly class PlaybackProfile
         public bool $enforceMaxBitrate = false,
         public bool $smartQuality = false,
         public int $smartQualityTarget = 95,
+        public bool $perSceneQuality = false,
         public bool $keepMainSubtitleOnly = false,
     ) {}
 

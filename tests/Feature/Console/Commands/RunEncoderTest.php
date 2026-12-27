@@ -101,7 +101,7 @@ test('does not start queued conversions while the queue is paused', function () 
     expect($conversion->fresh()?->status)->toBe(ConversionStatus::Queued);
 });
 
-test('times out a conversion after 24 hours of converting, not counting the time it was paused', function (int $pausedHours, ConversionStatus $expected) {
+test('times out a conversion after 24 hours of converting, not counting the time it was paused, unless it still makes progress', function (int $pausedHours, bool $makesProgress, ConversionStatus $expected) {
     $this->freezeSecond();
     $conversion = Conversion::factory()->create();
     $exitsAfterPolls = 3;
@@ -115,17 +115,22 @@ test('times out a conversion after 24 hours of converting, not counting the time
     ]);
 
     Sleep::fake();
-    Sleep::whenFakingSleep(function () use ($conversion, $pausedHours): void {
+    Sleep::whenFakingSleep(function () use ($conversion, $pausedHours, $makesProgress): void {
         $this->travel(15)->hours();
         $conversion->update(['paused_seconds' => $pausedHours * 3600]);
+
+        if ($makesProgress) {
+            $conversion->update(['phase_detail' => 'Encoding at '.now()->toTimeString()]);
+        }
     });
 
     $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
 
     expect($conversion->fresh()?->status)->toBe($expected);
 })->with([
-    'never paused' => [0, ConversionStatus::Failed],
-    'paused most of the time' => [40, ConversionStatus::Converting],
+    'never paused' => [0, false, ConversionStatus::Failed],
+    'paused most of the time' => [40, false, ConversionStatus::Converting],
+    'still encoding scenes' => [0, true, ConversionStatus::Converting],
 ]);
 
 test('only starts queued conversions during the conversion hours', function (string $now, int $expectedProcesses) {

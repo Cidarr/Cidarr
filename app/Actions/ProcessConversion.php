@@ -83,14 +83,14 @@ final readonly class ProcessConversion
             }
 
             $this->replaceOriginal->recycleBinPathFor($path, $useRecycleBin, $profile->container);
-            $this->checkFreeDiskSpace->handle($path, $mediaManagement);
+            $this->checkFreeDiskSpace->handle($path, $mediaManagement, copies: $profile->perSceneQuality ? 2 : 1);
 
             if ($isInterrupted !== null && $isInterrupted()) {
                 return;
             }
 
             $command = $this->convertMediaFile->plan($info, $profile, $path, $replacement, $conversion->force_reencode);
-            $initialStatus = $profile->smartQuality && $command->reencodesVideo()
+            $initialStatus = $profile->smartQuality && ! $profile->perSceneQuality && $command->reencodesVideo()
                 ? ConversionStatus::Sampling
                 : ConversionStatus::Converting;
 
@@ -168,6 +168,7 @@ final readonly class ProcessConversion
 
             $this->rescanArrItem->handle($conversion);
         } catch (ConversionCancelled) {
+            EncodeScenes::forget($path);
             $conversion->finish(ConversionStatus::Cancelled);
             Log::info("Cancelled conversion of {$conversion->fileName()}.", ['path' => $path]);
         } catch (ConversionInterrupted) {
@@ -191,6 +192,7 @@ final readonly class ProcessConversion
     private function requeueAfterInterrupt(Conversion $conversion): void
     {
         if ($this->cancelRequested($conversion)) {
+            EncodeScenes::forget($conversion->path);
             $conversion->finish(ConversionStatus::Cancelled);
 
             return;

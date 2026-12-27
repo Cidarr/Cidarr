@@ -169,7 +169,7 @@ final class FindOptimalCrf
             ->all();
     }
 
-    private static function vmafFilter(VideoStream $reference): string
+    public static function vmafFilter(VideoStream $reference, string $referenceInput = '1:v', string $referenceFilter = '', int $threads = self::VMAF_THREADS): string
     {
         $longSide = max($reference->width, $reference->height);
         $shortSide = min($reference->width, $reference->height);
@@ -191,8 +191,8 @@ final class FindOptimalCrf
         $prepare = "format=yuv420p10le,{$scale}settb=AVTB,setpts=PTS-STARTPTS";
 
         // libvmaf takes the encoded video first and the reference second. It uses one thread unless n_threads is set.
-        return "[0:v]{$prepare}[encoded];[1:v]{$prepare}[reference];"
-            ."[encoded][reference]libvmaf=model=version={$model}:n_threads=".self::VMAF_THREADS.':ts_sync_mode=nearest';
+        return "[0:v]{$prepare}[encoded];[{$referenceInput}]{$referenceFilter}{$prepare}[reference];"
+            ."[encoded][reference]libvmaf=model=version={$model}:n_threads={$threads}:ts_sync_mode=nearest";
     }
 
     /**

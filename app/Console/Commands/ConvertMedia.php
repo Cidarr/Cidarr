@@ -6,6 +6,7 @@ use App\Actions\AnalyseMediaFile;
 use App\Actions\BuildFfmpegCommand;
 use App\Actions\CheckPlaybackCompatibility;
 use App\Actions\ConvertMediaFile;
+use App\Actions\EncodeScenes;
 use App\Actions\ReplaceOriginal;
 use App\Data\ConversionProgress;
 use App\Enums\ContainerFormat;
@@ -101,8 +102,9 @@ class ConvertMedia extends Command
         $progressBar->setMessage('');
         $progressBar->start();
 
-        $this->trap([SIGINT, SIGTERM], function () use ($command): never {
+        $this->trap([SIGINT, SIGTERM], function () use ($command, $path): never {
             File::delete($command->output);
+            EncodeScenes::forget($path);
 
             exit(self::FAILURE);
         });

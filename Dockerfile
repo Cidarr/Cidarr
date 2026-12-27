@@ -119,13 +119,35 @@ RUN \
   cp ffmpeg ffprobe /usr/lib/jellyfin-ffmpeg/ && \
   scanelf --needed --nobanner --format '%n#p' ffmpeg ffprobe | tr ',' '\n' | sort -u | sed 's/^/so:/' > /usr/lib/jellyfin-ffmpeg/libraries
 
+FROM ghcr.io/linuxserver/baseimage-alpine:3.25 AS av-scenechange
+
+RUN \
+  apk add --no-cache \
+    build-base \
+    cargo \
+    nasm
+
+WORKDIR /src
+
+ADD --checksum=sha256:5c3f43dfe38335514e5de4a2313f5684dbbf3433bd67db35b15f8fb344da16ea \
+  https://static.crates.io/crates/av-scenechange/av-scenechange-0.25.0.crate av-scenechange.tar.gz
+
+RUN \
+  mkdir av-scenechange && \
+  tar -xzf av-scenechange.tar.gz -C av-scenechange --strip-components=1 && \
+  cd av-scenechange && \
+  cargo build --release --locked --bin av-scenechange && \
+  cp target/release/av-scenechange /usr/bin/
+
 FROM ghcr.io/linuxserver/baseimage-alpine:3.25 AS base
 
 COPY --from=ffmpeg /usr/lib/jellyfin-ffmpeg/ /usr/lib/jellyfin-ffmpeg/
+COPY --from=av-scenechange /usr/bin/av-scenechange /usr/bin/av-scenechange
 
 RUN \
   apk add --no-cache \
     findmnt \
+    libgcc \
     nginx \
     php85 \
     php85-ctype \

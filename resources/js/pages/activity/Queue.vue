@@ -796,7 +796,11 @@ function postOnce(
                         </div>
 
                         <div
-                            v-if="conversion.status === 'sampling'"
+                            v-if="
+                                conversion.status === 'sampling' ||
+                                (conversion.phaseDetail &&
+                                    conversion.percent === null)
+                            "
                             class="mb-2.5"
                         >
                             <div
@@ -886,6 +890,16 @@ function postOnce(
                         >
                             <span
                                 v-if="
+                                    conversion.phaseDetail &&
+                                    conversion.percent !== null
+                                "
+                                class="font-medium text-foreground tabular-nums"
+                                data-test="phase-detail"
+                            >
+                                {{ conversion.phaseDetail }}
+                            </span>
+                            <span
+                                v-else-if="
                                     conversion.secondsDone !== null &&
                                     conversion.duration !== null
                                 "

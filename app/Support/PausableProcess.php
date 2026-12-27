@@ -56,10 +56,36 @@ final class PausableProcess
         }
     }
 
+    public function terminate(): void
+    {
+        $this->signal(SIGTERM);
+        $this->signal(SIGCONT); // a process stopped with SIGSTOP only handles SIGTERM after it continues
+    }
+
     public function stop(): void
     {
-        $this->signal(SIGCONT); // a process stopped with SIGSTOP only handles SIGTERM after it continues
+        $this->signal(SIGCONT);
         $this->process->stop(2);
+    }
+
+    public function isRunning(): bool
+    {
+        return $this->process->running();
+    }
+
+    public function latestOutput(): string
+    {
+        return $this->process->latestOutput();
+    }
+
+    public function suspend(): void
+    {
+        $this->signal(SIGSTOP);
+    }
+
+    public function resume(): void
+    {
+        $this->signal(SIGCONT);
     }
 
     public function activeSeconds(): float
@@ -76,13 +102,13 @@ final class PausableProcess
         $shouldPause = $this->control->shouldPause();
 
         if ($shouldPause && $this->pausedAt === null) {
-            $this->signal(SIGSTOP);
+            $this->suspend();
             $this->pausedAt = CarbonImmutable::now();
             $this->control->recordPause();
         }
 
         if (! $shouldPause && $this->pausedAt !== null) {
-            $this->signal(SIGCONT);
+            $this->resume();
             $this->markResumed();
         }
     }

@@ -7,11 +7,14 @@ use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\MediaManagementSettings;
 use App\Data\PlaybackProfile;
+use App\Data\SceneEncodeResult;
+use App\Data\SmartQualityResult;
 use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
 use App\Exceptions\ConversionFailed;
 use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ProbeFailed;
+use App\Exceptions\ScenesNotSupported;
 use App\Support\ConversionControl;
 use Closure;
 use Illuminate\Support\Facades\File;
@@ -30,6 +33,7 @@ final readonly class ConvertMediaFile
         private VerifyConversion $verifyConversion,
         private ReplaceOriginal $replaceOriginal,
         private FindOptimalCrf $findOptimalCrf,
+        private EncodeScenes $encodeScenes,
     ) {}
 
     public function plan(MediaInfo $source, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
@@ -128,33 +132,46 @@ final readonly class ConvertMediaFile
 
         try {
             if ($profile->smartQuality && $command->reencodesVideo()) {
-                if ($onPhase !== null) {
-                    $onPhase(ConversionStatus::Sampling);
-                }
+                $scenes = null;
 
-                $smart = $this->findOptimalCrf->handle(
-                    $source,
-                    $profile,
-                    $command,
-                    File::dirname($command->output),
-                    onProgress: $onPhaseDetail,
-                    onStart: $onStart,
-                    control: $control,
-                );
-
-                if (! $smart->usedFallback && $smart->vmaf !== null) {
-                    $vmaf = Number::format($smart->vmaf, maxPrecision: 1);
-                    $command = $command->withCrf($smart->crf, "CRF {$smart->crf}, VMAF {$vmaf} from {$smart->sampleCount} samples");
-
-                    if ($onCommandUpdated !== null) {
-                        $onCommandUpdated($command);
+                if ($profile->perSceneQuality) {
+                    if ($onPhase !== null) {
+                        $onPhase(ConversionStatus::Converting);
                     }
 
-                    Log::info("Smart quality selected CRF {$smart->crf} (VMAF {$vmaf}) for {$source->fileName}.");
+                    $scenes = $this->encodeScenes($source, $profile, $command, $onPhaseDetail, $onProgress, $onStart, $control);
+                }
+
+                if ($scenes instanceof SceneEncodeResult) {
+                    $command = $scenes->command;
+                } else {
+                    if ($onPhase !== null) {
+                        $onPhase(ConversionStatus::Sampling);
+                    }
+
+                    $smart = $this->findOptimalCrf->handle(
+                        $source,
+                        $profile,
+                        $command,
+                        File::dirname($command->output),
+                        onProgress: $onPhaseDetail,
+                        onStart: $onStart,
+                        control: $control,
+                    );
+
+                    $command = $this->withSmartQuality($command, $smart, $source, $scenes);
+                }
+
+                if ($onCommandUpdated !== null) {
+                    $onCommandUpdated($command);
                 }
 
                 if ($onPhase !== null) {
                     $onPhase(ConversionStatus::Converting);
+                }
+
+                if ($onPhaseDetail !== null && $scenes instanceof SceneEncodeResult) {
+                    $onPhaseDetail('Joining the scenes');
                 }
             }
 
@@ -183,6 +200,10 @@ final readonly class ConvertMediaFile
             $problems = $this->verifyConversion->handle($source, $this->analyseMediaFile->handle($command->output), $command, $profile);
 
             if ($problems->isNotEmpty()) {
+                if ($command->input !== null) {
+                    EncodeScenes::forget($command->input);
+                }
+
                 throw new ConversionFailed($target, $problems->join(' '));
             }
 
@@ -191,6 +212,10 @@ final readonly class ConvertMediaFile
             }
 
             $place($extractedSubtitles);
+
+            if ($command->input !== null) {
+                EncodeScenes::forget($command->input);
+            }
         } catch (FfmpegFailed $exception) {
             if ($onOutput !== null && $exception->output !== null) {
                 $onOutput($exception->output);
@@ -203,6 +228,43 @@ final readonly class ConvertMediaFile
             File::delete($command->output);
             $this->extractExternalSubtitles->cleanup($extractedSubtitles);
         }
+    }
+
+    /**
+     * @param  (Closure(string): void)|null  $onDetail
+     * @param  (Closure(ConversionProgress): void)|null  $onProgress
+     * @param  (Closure(Closure(): void): void)|null  $onStart
+     */
+    private function encodeScenes(MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, ?Closure $onDetail, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control): SceneEncodeResult|string
+    {
+        try {
+            $scenes = $this->encodeScenes->handle($source, $profile, $command, $onDetail, $onProgress, $onStart, $control);
+
+            Log::info("Encoded {$source->fileName} in {$scenes->sceneCount} scenes with CRF {$scenes->lowestCrf} to {$scenes->highestCrf}.");
+
+            return $scenes;
+        } catch (ScenesNotSupported $exception) {
+            Log::warning("{$source->fileName} can't be encoded scene by scene because {$exception->getMessage()}. Using one CRF for the whole video instead.");
+
+            return $exception->getMessage();
+        }
+    }
+
+    private function withSmartQuality(FfmpegCommand $command, SmartQualityResult $smart, MediaInfo $source, ?string $notPerSceneReason): FfmpegCommand
+    {
+        if ($smart->vmaf === null && $notPerSceneReason === null) {
+            return $command;
+        }
+
+        if ($smart->vmaf !== null) {
+            Log::info("Smart quality selected CRF {$smart->crf} (VMAF {$smart->vmaf}) for {$source->fileName}.");
+        }
+
+        return $command->withCrf($smart->crf, collect([
+            "CRF {$smart->crf}",
+            $smart->vmaf !== null ? 'VMAF '.Number::format($smart->vmaf, maxPrecision: 1)." from {$smart->sampleCount} samples" : null,
+            $notPerSceneReason !== null ? "not per scene because {$notPerSceneReason}" : null,
+        ])->filter()->join(', '));
     }
 
     /**

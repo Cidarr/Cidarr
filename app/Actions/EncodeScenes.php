@@ -1,0 +1,467 @@
+<?php
+
+namespace App\Actions;
+
+use App\Data\ConversionProgress;
+use App\Data\FfmpegCommand;
+use App\Data\MediaInfo;
+use App\Data\PlaybackProfile;
+use App\Data\Scene;
+use App\Data\SceneEncodeResult;
+use App\Data\SceneList;
+use App\Data\VideoStream;
+use App\Exceptions\FfmpegFailed;
+use App\Exceptions\ScenesNotSupported;
+use App\Support\ConversionControl;
+use App\Support\CrfSearch;
+use App\Support\ProcessPool;
+use App\Support\SceneProgress;
+use Closure;
+use Generator;
+use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Number;
+use Illuminate\Support\Str;
+use SplFileInfo;
+
+final readonly class EncodeScenes
+{
+    private const int MAX_ATTEMPTS = 3;
+
+    public function __construct(
+        private DetectScenes $detectScenes,
+        private AnalyseMediaFile $analyseMediaFile,
+        private BenchmarkSceneWorkers $benchmarkSceneWorkers,
+    ) {}
+
+    public static function directoryFor(string $path): string
+    {
+        return File::dirname($path).'/.cidarr-scenes-'.hash('xxh128', File::basename($path));
+    }
+
+    public static function forget(string $path): void
+    {
+        File::deleteDirectory(self::directoryFor($path));
+    }
+
+    /**
+     * @param  (Closure(string): void)|null  $onDetail
+     * @param  (Closure(ConversionProgress): void)|null  $onProgress
+     * @param  (Closure(Closure(): void): void)|null  $onStart
+     */
+    public function handle(
+        MediaInfo $source,
+        PlaybackProfile $profile,
+        FfmpegCommand $command,
+        ?Closure $onDetail = null,
+        ?Closure $onProgress = null,
+        ?Closure $onStart = null,
+        ?ConversionControl $control = null,
+    ): SceneEncodeResult {
+        $video = $source->primaryVideo();
+        $input = $command->input;
+
+        if ($video === null || $input === null) {
+            throw new ScenesNotSupported('it has no video to encode');
+        }
+
+        $this->ensureSupported($source, $video, $command);
+
+        $directory = self::directoryFor($input);
+        $list = $this->sceneList($directory, $source, $profile, $command, $video, $onDetail, $onStart, $control);
+        $finished = $this->finishedScenes($directory);
+        $waiting = $list->scenes->whereNotIn('number', $finished->keys());
+
+        if ($waiting->isNotEmpty()) {
+            $pool = new ProcessPool($this->workers($list, $command, $video, $directory, $onDetail, $onStart, $control), $control);
+            $progress = new SceneProgress($list->scenes, $finished->keys());
+            $sceneTotal = Number::format($list->scenes->count());
+
+            $report = function () use ($progress, $sceneTotal, $onDetail): void {
+                if ($onDetail !== null) {
+                    $onDetail(Number::format($progress->scenesDone())." of {$sceneTotal} scenes");
+                }
+            };
+
+            $report();
+
+            $encodedVideo = null;
+            $scoreThreads = $this->coreCount();
+            $tasks = $waiting
+                ->keyBy('number')
+                ->map(function (Scene $scene) use ($profile, $command, $video, $directory, $scoreThreads, $progress, $report, &$encodedVideo): Generator {
+                    return $this->encodeScene($scene, $profile, $command, $video, $directory, $scoreThreads, $encodedVideo, $progress, $report);
+                });
+
+            $pool->run($tasks, $onStart, function (int $number, string $output) use ($progress, $pool, $source, $onProgress): void {
+                $progress->record($number, $output);
+
+                if ($onProgress !== null && $source->duration !== null) {
+                    $onProgress($progress->progress($source->duration, $pool->activeSeconds()));
+                }
+            });
+        }
+
+        return $this->result($directory, $list, $command, $video);
+    }
+
+    /**
+     * @param  (Closure(string): void)|null  $onDetail
+     * @param  (Closure(Closure(): void): void)|null  $onStart
+     */
+    private function workers(SceneList $list, FfmpegCommand $command, VideoStream $video, string $directory, ?Closure $onDetail, ?Closure $onStart, ?ConversionControl $control): int
+    {
+        $path = "{$directory}/workers";
+
+        if (File::isFile($path)) {
+            return max(1, (int) File::get($path));
+        }
+
+        $first = $list->scenes->first() ?? throw new ScenesNotSupported('no scenes were found');
+        $frameCount = min(BenchmarkSceneWorkers::CLIP_FRAMES, $first->frameCount);
+        $clip = new Scene(
+            number: $first->number,
+            start: $first->start,
+            end: $list->videoStart + $first->duration * ($frameCount - 0.25) / $first->frameCount,
+            frameCount: $frameCount,
+            duration: $first->duration,
+        );
+        $report = function (int $workers) use ($onDetail): void {
+            if ($onDetail !== null) {
+                $onDetail("Measuring how many scenes to encode at once: {$workers}");
+            }
+        };
+
+        $workers = $this->benchmarkSceneWorkers->handle(
+            $directory,
+            fn (string $path): Generator => $this->withRetries($clip, fn (): Generator => $this->encode($clip, $this->encodeArguments($clip, $command, $video, CrfSearch::FIRST_GUESS, $path)), fn () => $report(1)),
+            $report,
+            $onStart,
+            $control,
+        );
+
+        File::put($path, (string) $workers);
+
+        return $workers;
+    }
+
+    private function ensureSupported(MediaInfo $source, VideoStream $video, FfmpegCommand $command): void
+    {
+        $reason = match (true) {
+            $source->isLegacyContainer() => 'only MKV and MP4 files can be cut precisely',
+            $command->optionValue('-filter_complex') !== null => 'a subtitle is burned into the picture',
+            $video->mayHaveVariableFrameRate() => 'its frame rate varies',
+            default => null,
+        };
+
+        if ($reason !== null) {
+            throw new ScenesNotSupported($reason);
+        }
+    }
+
+    /**
+     * @param  (Closure(string): void)|null  $onProgress
+     * @param  (Closure(Closure(): void): void)|null  $onStart
+     */
+    private function sceneList(string $directory, MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control): SceneList
+    {
+        $path = "{$directory}/scenes.json";
+        $key = $this->settingsKey($profile, $command);
+
+        if (File::isFile($path)) {
+            /** @var array{key: string, videoStart: float|int, scenes: array<int, array{number: int, start: float|int, end: float|int|null, frameCount: int, duration: float|int}>} $saved */
+            $saved = File::json($path);
+
+            if ($saved['key'] === $key) {
+                File::delete($this->files($directory, '.test')->all());
+
+                return new SceneList(collect($saved['scenes'])->map(fn (array $scene): Scene => Scene::fromArray($scene)), (float) $saved['videoStart']);
+            }
+        }
+
+        File::deleteDirectory($directory);
+
+        $reported = -1;
+        $list = $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onProgress, &$reported): void {
+            $percentage = $source->duration === null ? 0 : (int) min(100, $progress->seconds / $source->duration * 100);
+
+            if ($onProgress !== null && $percentage > $reported) {
+                $reported = $percentage;
+                $onProgress("Finding scenes: {$percentage}%");
+            }
+        }, $onStart, $control);
+
+        File::ensureDirectoryExists($directory);
+        File::replace($path, collect([
+            'key' => $key,
+            'videoStart' => $list->videoStart,
+            'scenes' => $list->scenes->map(fn (Scene $scene): array => $scene->toArray())->all(),
+        ])->toJson());
+
+        return $list;
+    }
+
+    private function settingsKey(PlaybackProfile $profile, FfmpegCommand $command): string
+    {
+        $input = (string) $command->input;
+
+        return hash('xxh128', collect([
+            $input,
+            File::isFile($input) ? File::size($input) : null,
+            File::isFile($input) ? File::lastModified($input) : null,
+            $command->optionValue('-filter:v:0'),
+            $command->videoEncoderOptions()->all(),
+            $profile->smartQualityTarget,
+        ])->toJson());
+    }
+
+    /**
+     * @param  Closure(): void  $report
+     * @return Generator<int, array<int, string>, ProcessResult, void>
+     */
+    private function encodeScene(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $directory, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress, Closure $report): Generator
+    {
+        $name = Str::padLeft((string) $scene->number, 6, '0');
+
+        $best = yield from $this->withRetries(
+            $scene,
+            function () use ($scene, $profile, $command, $video, $directory, $name, $scoreThreads, &$encodedVideo, $progress): Generator {
+                return yield from $this->findBestTest($scene, $profile, $command, $video, "{$directory}/{$name}", $scoreThreads, $encodedVideo, $progress);
+            },
+            function () use ($scene, $progress, $report): void {
+                $progress->restartScene($scene->number);
+                $report();
+            },
+        );
+
+        File::move($best['path'], "{$directory}/{$name}_{$best['crf']}_{$best['score']}.scene");
+        $progress->finishScene($scene);
+        $report();
+    }
+
+    /**
+     * @return Generator<int, array<int, string>, ProcessResult, array{path: string, crf: float, score: float}>
+     */
+    private function findBestTest(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $pathPrefix, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress): Generator
+    {
+        $search = new CrfSearch((float) $profile->smartQualityTarget);
+        $pathFor = fn (float $crf): string => "{$pathPrefix}-{$crf}.test";
+        $tested = collect();
+
+        while (($crf = $search->next()) !== null) {
+            $path = $pathFor($crf);
+
+            yield from $this->encode($scene, $this->encodeArguments($scene, $command, $video, $crf, $path));
+            $progress->finishStep($scene);
+
+            $encodedVideo ??= $this->analyseMediaFile->handle($path)->primaryVideo() ?? throw new FfmpegFailed('the test has no video.');
+            $search->record($crf, yield from $this->score($scene, $command, $video, $encodedVideo, $scoreThreads, $path));
+            $progress->finishStep($scene);
+
+            $tested->push($path);
+            File::delete($tested->reject($pathFor($search->best()['crf'] ?? $crf))->all());
+        }
+
+        $best = $search->best() ?? throw new FfmpegFailed('it was not tested.');
+
+        return ['path' => $pathFor($best['crf']), ...$best];
+    }
+
+    /**
+     * @return Generator<int, array<int, string>, ProcessResult, float>
+     */
+    private function score(Scene $scene, FfmpegCommand $command, VideoStream $video, VideoStream $encoded, int $scoreThreads, string $path): Generator
+    {
+        $logPath = sys_get_temp_dir().'/cidarr-vmaf-'.Str::uuid()->toString().'.json';
+
+        try {
+            $problem = $this->problem($scene, yield $this->scoreArguments($scene, $command, $video, $encoded, $scoreThreads, $path, $logPath));
+
+            if ($problem !== null) {
+                throw new FfmpegFailed("measuring its quality failed: {$problem}");
+            }
+
+            /** @var array{frames: array<int, array{metrics: array{vmaf: float|int}}>} $log */
+            $log = File::json($logPath);
+
+            return (float) collect($log['frames'])->avg('metrics.vmaf');
+        } finally {
+            File::delete($logPath);
+        }
+    }
+
+    /**
+     * @param  array<int, string>  $arguments
+     * @return Generator<int, array<int, string>, ProcessResult, mixed>
+     */
+    private function encode(Scene $scene, array $arguments): Generator
+    {
+        $problem = $this->problem($scene, yield $arguments);
+
+        if ($problem !== null) {
+            throw new FfmpegFailed($problem);
+        }
+    }
+
+    /**
+     * @template TResult
+     *
+     * @param  Closure(): Generator<int, array<int, string>, ProcessResult, TResult>  $attempt
+     * @param  Closure(): void  $onFailure
+     * @return Generator<int, array<int, string>, ProcessResult, TResult>
+     */
+    private function withRetries(Scene $scene, Closure $attempt, Closure $onFailure): Generator
+    {
+        for ($number = 1; ; $number++) {
+            try {
+                return yield from $attempt();
+            } catch (FfmpegFailed $exception) {
+                $onFailure();
+                Log::warning("Encoding scene {$scene->number} failed, attempt {$number} of ".self::MAX_ATTEMPTS.": {$exception->getMessage()}");
+
+                if ($number === self::MAX_ATTEMPTS) {
+                    throw new FfmpegFailed("Encoding scene {$scene->number} failed ".self::MAX_ATTEMPTS." times: {$exception->getMessage()} The finished scenes are kept, so a retry continues where this stopped.");
+                }
+            }
+        }
+    }
+
+    private function problem(Scene $scene, ProcessResult $result): ?string
+    {
+        if ($result->failed()) {
+            return Str::limit(trim($result->errorOutput()), 300);
+        }
+
+        $frameCount = (int) Str::matchAll('/^frame=\s*(\d+)/m', $result->output())->last();
+
+        return $frameCount === $scene->frameCount ? null : "it has {$frameCount} frames instead of {$scene->frameCount}.";
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function encodeArguments(Scene $scene, FfmpegCommand $command, VideoStream $video, float $crf, string $path): array
+    {
+        $options = $command->videoEncoderOptions();
+        $isHevc = $command->optionValue('-c:v:0') === 'libx265';
+
+        if ($isHevc) {
+            $x265Params = collect([$command->optionValue('-x265-params:v:0'), 'keyint=-1:scenecut=0:log-level=error'])->filter()->join(':'); // keyint=-1 and scenecut=0 leave one keyframe, at the start of the scene
+            $position = $options->search('-x265-params:v:0', true);
+            $options = ($position === false ? $options : $options->forget([$position, $position + 1])->values())->push('-x265-params:v:0', $x265Params);
+        } else {
+            $options->push('-x264-params:v:0', 'stitchable=1:keyint=infinite:scenecut=0'); // stitchable keeps the stream headers independent of the CRF, so scenes can be joined; the other two leave one keyframe, at the start of the scene
+        }
+
+        return [
+            config()->string('cidarr.ffmpeg'),
+            '-hide_banner',
+            '-loglevel', 'error',
+            '-nostdin',
+            '-nostats',
+            '-progress', 'pipe:1',
+            '-y',
+            '-ss', $this->seconds($scene->start),
+            '-i', (string) $command->input,
+            '-map', "0:{$video->index}",
+            '-filter:v:0', $this->sceneFilter($scene, $command),
+            ...$options->all(),
+            '-crf:v:0', (string) $crf,
+            '-f', 'mp4',
+            $path,
+        ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function scoreArguments(Scene $scene, FfmpegCommand $command, VideoStream $video, VideoStream $encoded, int $scoreThreads, string $path, string $logPath): array
+    {
+        return [
+            config()->string('cidarr.ffmpeg'),
+            '-hide_banner',
+            '-nostdin',
+            '-nostats',
+            '-progress', 'pipe:1',
+            '-i', $path,
+            '-ss', $this->seconds($scene->start),
+            '-i', (string) $command->input,
+            '-lavfi', FindOptimalCrf::vmafFilter($encoded, "1:{$video->index}", $this->sceneFilter($scene, $command).',', $scoreThreads).":log_fmt=json:log_path={$logPath}",
+            '-f', 'null',
+            '-',
+        ];
+    }
+
+    private function sceneFilter(Scene $scene, FfmpegCommand $command): string
+    {
+        return collect([
+            $scene->end === null ? null : 'trim=end='.$this->seconds($scene->end - $scene->start),
+            'setpts=PTS-STARTPTS',
+            $command->optionValue('-filter:v:0'),
+        ])->filter()->join(',');
+    }
+
+    private function result(string $directory, SceneList $list, FfmpegCommand $command, VideoStream $video): SceneEncodeResult
+    {
+        $finished = $this->finishedScenes($directory);
+
+        if ($finished->count() !== $list->scenes->count()) {
+            throw new FfmpegFailed("{$finished->count()} of {$list->scenes->count()} scenes were encoded.");
+        }
+
+        $listPath = "{$directory}/scenes.txt";
+        File::put($listPath, $list->scenes
+            ->map(fn (Scene $scene): string => "file '{$finished[$scene->number]['file']}'\nduration ".$this->seconds($scene->duration))
+            ->prepend('ffconcat version 1.0')
+            ->join("\n")."\n");
+
+        $lowestCrf = (float) $finished->min('crf');
+        $highestCrf = (float) $finished->max('crf');
+        $vmaf = $list->scenes->sum(fn (Scene $scene): float => $finished[$scene->number]['score'] * $scene->frameCount) / $list->scenes->sum('frameCount');
+        $sceneCount = Number::format($list->scenes->count());
+
+        return new SceneEncodeResult(
+            command: $command->withJoinedScenes($listPath, $list->videoStart, $video, "CRF {$lowestCrf} to {$highestCrf} in {$sceneCount} scenes, VMAF ".Number::format($vmaf, maxPrecision: 1)),
+            sceneCount: $list->scenes->count(),
+            lowestCrf: $lowestCrf,
+            highestCrf: $highestCrf,
+            vmaf: $vmaf,
+        );
+    }
+
+    /**
+     * @return Collection<int, array{file: string, crf: float, score: float}>
+     */
+    private function finishedScenes(string $directory): Collection
+    {
+        return $this->files($directory, '.scene')->mapWithKeys(function (string $path): array {
+            [$number, $crf, $score] = Str::of(File::name($path))->explode('_')->all();
+
+            return [(int) $number => ['file' => File::basename($path), 'crf' => (float) $crf, 'score' => (float) $score]];
+        });
+    }
+
+    /**
+     * @return Collection<int, string>
+     */
+    private function files(string $directory, string $extension): Collection
+    {
+        return collect(File::files($directory))
+            ->map(fn (SplFileInfo $file): string => $file->getPathname())
+            ->filter(fn (string $path): bool => Str::endsWith($path, $extension))
+            ->values();
+    }
+
+    private function coreCount(): int
+    {
+        return max(1, (int) trim(Process::run(['nproc'])->output()));
+    }
+
+    private function seconds(float $seconds): string
+    {
+        return sprintf('%.6F', $seconds);
+    }
+}

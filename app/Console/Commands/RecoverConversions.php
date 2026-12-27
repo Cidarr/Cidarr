@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Actions\ConvertMediaFile;
+use App\Actions\EncodeScenes;
 use App\Actions\ReplaceOriginal;
 use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
@@ -33,6 +34,7 @@ class RecoverConversions extends Command
                     File::delete(File::glob(addcslashes(File::dirname($conversion->path), '*?[]\\').'/.cidarr-sample-*'));
 
                     if ($conversion->cancel_requested) {
+                        EncodeScenes::forget($conversion->path);
                         $conversion->finish(ConversionStatus::Cancelled);
                         $messages[] = ['info', "Cancelled {$conversion->fileName()}: cancellation was requested before the encoder stopped."];
 

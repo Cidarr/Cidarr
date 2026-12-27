@@ -87,6 +87,7 @@ type ProfileItem = {
     videoCrf: number;
     smartQuality: boolean;
     smartQualityTarget: number;
+    perSceneQuality: boolean;
     limitMaxBitrate: boolean;
     enforceMaxBitrate: boolean;
     bitrateLimits: BitrateLimits;
@@ -230,6 +231,7 @@ const videoErrorFields = [
     'video_crf',
     'smart_quality',
     'smart_quality_target',
+    'per_scene_quality',
     'video_preset',
     'limit_max_bitrate',
     'enforce_max_bitrate',
@@ -295,6 +297,7 @@ const form = useForm({
     video_crf: 22,
     smart_quality: false,
     smart_quality_target: 95,
+    per_scene_quality: false,
     limit_max_bitrate: false,
     enforce_max_bitrate: false,
     max_bitrate_uhd: props.defaultBitrateLimits.uhd,
@@ -355,6 +358,19 @@ const allowsHevc = computed(() => form.video_codec !== 'h264');
 const keepsHdr = computed(() => allowsHevc.value && form.hdr_mode === 'keep');
 
 const usesSmartQuality = computed(() => form.smart_quality && !keepsHdr.value);
+
+const usesPerSceneQuality = computed(
+    () => usesSmartQuality.value && form.per_scene_quality,
+);
+
+const offersPerSceneQuality = computed(
+    () => showAdvancedSettings.value || usesPerSceneQuality.value,
+);
+
+function chooseQualityMode(mode: 'fixed' | 'smart' | 'scene'): void {
+    form.smart_quality = mode !== 'fixed';
+    form.per_scene_quality = mode === 'scene';
+}
 
 const presetLabels = computed<Record<string, string>>(() => ({
     ultrafast: 'Ultrafast — fastest encode, much larger files',
@@ -630,7 +646,7 @@ const liveSummary = computed(() => {
         allowsHevc.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
 
     const qualityLabel = usesSmartQuality.value
-        ? `Smart ${form.smart_quality_target}/100 (${form.video_preset})`
+        ? `${usesPerSceneQuality.value ? 'Per-scene' : 'Smart'} ${form.smart_quality_target}/100 (${form.video_preset})`
         : `CRF ${form.video_crf} (${form.video_preset})`;
 
     const summaryParts = [
@@ -834,6 +850,7 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.video_crf = profile.videoCrf;
     form.smart_quality = profile.smartQuality;
     form.smart_quality_target = profile.smartQualityTarget;
+    form.per_scene_quality = profile.perSceneQuality;
     form.limit_max_bitrate = profile.limitMaxBitrate;
     form.enforce_max_bitrate = profile.enforceMaxBitrate;
     form.max_bitrate_uhd = profile.bitrateLimits.uhd;
@@ -876,6 +893,7 @@ function openAdd(): void {
     form.video_crf = 22;
     form.smart_quality = true;
     form.smart_quality_target = 95;
+    form.per_scene_quality = false;
     form.limit_max_bitrate = false;
     form.enforce_max_bitrate = false;
     form.max_bitrate_uhd = props.defaultBitrateLimits.uhd;
@@ -1131,7 +1149,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     ·
                                     {{
                                         profile.smartQuality
-                                            ? `Smart ${profile.smartQualityTarget}/100`
+                                            ? `${profile.perSceneQuality ? 'Per-scene' : 'Smart'} ${profile.smartQualityTarget}/100`
                                             : `CRF ${profile.videoCrf}`
                                     }}
                                     ·
@@ -1357,7 +1375,11 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 v-if="profile.smartQuality"
                                 variant="secondary"
                             >
-                                Smart quality
+                                {{
+                                    profile.perSceneQuality
+                                        ? 'Per-scene quality'
+                                        : 'Smart quality'
+                                }}
                             </Badge>
                             <Badge
                                 v-if="profile.limitMaxBitrate"
@@ -1991,11 +2013,12 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 :error="
                                     form.errors.video_crf ||
                                     form.errors.smart_quality ||
-                                    form.errors.smart_quality_target
+                                    form.errors.smart_quality_target ||
+                                    form.errors.per_scene_quality
                                 "
                             >
                                 <div
-                                    class="inline-flex rounded-md border border-border p-0.5"
+                                    class="inline-flex flex-wrap rounded-md border border-border p-0.5"
                                     role="radiogroup"
                                     aria-label="Quality mode"
                                 >
@@ -2010,27 +2033,50 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                                 ? 'bg-primary text-primary-foreground'
                                                 : 'text-muted-foreground hover:text-foreground'
                                         "
-                                        @click="form.smart_quality = false"
+                                        @click="chooseQualityMode('fixed')"
                                     >
                                         Fixed CRF
                                     </button>
                                     <button
                                         type="button"
                                         role="radio"
-                                        :aria-checked="usesSmartQuality"
+                                        :aria-checked="
+                                            usesSmartQuality &&
+                                            !usesPerSceneQuality
+                                        "
                                         :disabled="keepsHdr"
                                         data-test="profile-quality-mode-smart"
                                         class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         :class="
                                             keepsHdr
                                                 ? 'cursor-not-allowed text-muted-foreground opacity-60'
-                                                : usesSmartQuality
+                                                : usesSmartQuality &&
+                                                    !usesPerSceneQuality
                                                   ? 'bg-primary text-primary-foreground'
                                                   : 'text-muted-foreground hover:text-foreground'
                                         "
-                                        @click="form.smart_quality = true"
+                                        @click="chooseQualityMode('smart')"
                                     >
                                         Smart Quality (auto-CRF)
+                                    </button>
+                                    <button
+                                        v-if="offersPerSceneQuality"
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="usesPerSceneQuality"
+                                        :disabled="keepsHdr"
+                                        data-test="profile-quality-mode-scene"
+                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            keepsHdr
+                                                ? 'cursor-not-allowed text-muted-foreground opacity-60'
+                                                : usesPerSceneQuality
+                                                  ? 'bg-primary text-primary-foreground'
+                                                  : 'text-warning hover:text-foreground'
+                                        "
+                                        @click="chooseQualityMode('scene')"
+                                    >
+                                        Per-Scene (experimental)
                                     </button>
                                 </div>
 
@@ -2104,7 +2150,48 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             </SelectItem>
                                         </SelectContent>
                                     </Select>
-                                    <p class="text-xs text-muted-foreground">
+                                    <Alert
+                                        v-if="usesPerSceneQuality"
+                                        class="border-warning/40 bg-warning/10 py-2 text-xs"
+                                        data-test="profile-per-scene-warning"
+                                    >
+                                        <FontAwesomeIcon
+                                            :icon="faTriangleExclamation"
+                                            class="text-warning"
+                                        />
+                                        <AlertDescription class="text-xs">
+                                            <p>
+                                                <strong>
+                                                    Experimental and very slow.
+                                                </strong>
+                                                A 1080p movie can take many
+                                                hours, even on a fast processor,
+                                                and much longer on a small
+                                                server or in 4K. Only use this
+                                                if you have the time and want
+                                                the best possible quality.
+                                            </p>
+                                        </AlertDescription>
+                                    </Alert>
+                                    <p
+                                        v-if="usesPerSceneQuality"
+                                        class="text-xs text-muted-foreground"
+                                    >
+                                        Splits the video into scenes, encodes
+                                        each whole scene up to 4 times until it
+                                        comes within 1 point of your target, and
+                                        joins the best versions. Difficult
+                                        scenes, such as dark ones, get more
+                                        data, so files can become larger than
+                                        the original. Needs free space for a
+                                        second copy of the video. A video that
+                                        can't be split safely uses Smart Quality
+                                        instead.
+                                    </p>
+                                    <p
+                                        v-else
+                                        class="text-xs text-muted-foreground"
+                                    >
                                         Samples 5 short clips across the movie,
                                         measures visual quality with VMAF
                                         (0–100), and picks the highest CRF that

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Activity;
 
+use App\Actions\EncodeScenes;
 use App\Console\Commands\RunEncoder;
 use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
@@ -100,6 +101,7 @@ class QueueController extends Controller
 
     public function clear(): RedirectResponse
     {
+        $paths = Conversion::query()->where('status', ConversionStatus::Queued)->pluck('path');
         $removed = Conversion::query()
             ->where('status', ConversionStatus::Queued)
             ->update([
@@ -112,6 +114,10 @@ class QueueController extends Controller
 
             return back();
         }
+
+        $paths
+            ->diff(Conversion::query()->whereIn('status', ConversionStatus::running())->pluck('path'))
+            ->each(fn (string $path) => EncodeScenes::forget($path));
 
         $files = "{$removed} ".Str::plural('file', $removed);
         Log::info("Cleared the queue: removed {$files}.");
@@ -177,6 +183,8 @@ class QueueController extends Controller
             ]);
 
         if ($cancelledQueued > 0) {
+            EncodeScenes::forget($conversion->path);
+
             Inertia::flash('toast', ['type' => 'success', 'message' => __(':file removed from the queue.', ['file' => $conversion->fileName()])]);
 
             return back();

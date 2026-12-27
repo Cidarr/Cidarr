@@ -314,6 +314,10 @@ final readonly class HandleArrWebhook
                 ->whereIn('status', [ConversionStatus::Sampling->value, ConversionStatus::Converting->value])
                 ->update(['cancel_requested' => true]);
 
+            if ($requestedCancel === 0) {
+                EncodeScenes::forget($path);
+            }
+
             return $cancelledQueued + $requestedCancel;
         });
     }

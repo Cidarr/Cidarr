@@ -109,6 +109,7 @@ class ProfileRequest extends FormRequest
             'video_crf' => ['required', 'integer', 'min:14', 'max:32'],
             'smart_quality' => ['sometimes', 'boolean'],
             'smart_quality_target' => ['sometimes', 'required', 'integer', 'min:80', 'max:99'],
+            'per_scene_quality' => ['sometimes', 'boolean'],
             'limit_max_bitrate' => ['required', 'boolean'],
             'enforce_max_bitrate' => ['sometimes', 'boolean'],
             'max_bitrate_uhd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],

@@ -32,6 +32,8 @@ class RunEncoder extends Command
 
     private const int TIMEOUT_SECONDS = 86400;
 
+    private const int STALLED_SECONDS = 7200;
+
     private const int ACTIVE_POLL_SECONDS = 1;
 
     private const int IDLE_POLL_SECONDS = 2;
@@ -146,7 +148,7 @@ class RunEncoder extends Command
         foreach ($running as $id => $entry) {
             if ($this->hasTimedOut($entry['conversion'], $entry['launchedAt'])) {
                 $entry['process']->stop(2);
-                $this->handleUnexpectedExit($entry['conversion'], 'The conversion timed out after 24 hours.');
+                $this->handleUnexpectedExit($entry['conversion'], 'The conversion ran for more than 24 hours and stopped making progress.');
                 unset($running[$id]);
 
                 continue;
@@ -193,7 +195,10 @@ class RunEncoder extends Command
             return false;
         }
 
-        return $elapsedSeconds - ($conversion->fresh()?->totalPausedSeconds() ?? 0.0) > self::TIMEOUT_SECONDS;
+        $fresh = $conversion->fresh();
+
+        return $elapsedSeconds - ($fresh?->totalPausedSeconds() ?? 0.0) > self::TIMEOUT_SECONDS
+            && ($fresh?->updated_at?->diffInSeconds(now()) ?? INF) > self::STALLED_SECONDS;
     }
 
     private function handleUnexpectedExit(Conversion $conversion, string $error): void
