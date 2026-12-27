@@ -1573,61 +1573,37 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                         {{ liveSummary }}
                     </div>
 
-                    <div class="mt-3 flex items-center justify-between gap-2">
-                        <div
-                            class="flex gap-1"
-                            role="tablist"
-                            aria-label="Profile sections"
-                        >
-                            <button
-                                v-for="tab in [
-                                    { key: 'general', label: 'General' },
-                                    { key: 'video', label: 'Video' },
-                                    { key: 'audio', label: 'Audio' },
-                                    { key: 'subtitles', label: 'Subtitles' },
-                                ] as const"
-                                :key="tab.key"
-                                type="button"
-                                role="tab"
-                                :aria-selected="activeTab === tab.key"
-                                :data-test="`profile-tab-${tab.key}`"
-                                class="relative flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                :class="
-                                    activeTab === tab.key
-                                        ? 'border-primary text-foreground'
-                                        : 'border-transparent text-muted-foreground hover:text-foreground'
-                                "
-                                @click="activeTab = tab.key"
-                            >
-                                <span>{{ tab.label }}</span>
-                                <span
-                                    v-if="tabHasErrors[tab.key]"
-                                    class="size-1.5 rounded-full bg-destructive"
-                                    aria-label="Has validation errors"
-                                />
-                            </button>
-                        </div>
-
+                    <div
+                        class="mt-3 flex gap-1"
+                        role="tablist"
+                        aria-label="Profile sections"
+                    >
                         <button
+                            v-for="tab in [
+                                { key: 'general', label: 'General' },
+                                { key: 'video', label: 'Video' },
+                                { key: 'audio', label: 'Audio' },
+                                { key: 'subtitles', label: 'Subtitles' },
+                            ] as const"
+                            :key="tab.key"
                             type="button"
-                            class="mb-1 flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                            role="tab"
+                            :aria-selected="activeTab === tab.key"
+                            :data-test="`profile-tab-${tab.key}`"
+                            class="relative flex items-center gap-1.5 border-b-2 px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                             :class="
-                                showAdvancedSettings
-                                    ? 'bg-warning/15 text-warning hover:bg-warning/20'
-                                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                                activeTab === tab.key
+                                    ? 'border-primary text-foreground'
+                                    : 'border-transparent text-muted-foreground hover:text-foreground'
                             "
-                            :aria-pressed="showAdvancedSettings"
-                            data-test="profile-modal-advanced-toggle"
-                            @click="toggleAdvancedSettings"
+                            @click="activeTab = tab.key"
                         >
-                            <FontAwesomeIcon :icon="faCog" class="size-3" />
-                            <span>
-                                {{
-                                    showAdvancedSettings
-                                        ? 'Hide Advanced'
-                                        : 'Show Advanced'
-                                }}
-                            </span>
+                            <span>{{ tab.label }}</span>
+                            <span
+                                v-if="tabHasErrors[tab.key]"
+                                class="size-1.5 rounded-full bg-destructive"
+                                aria-label="Has validation errors"
+                            />
                         </button>
                     </div>
                 </div>
@@ -3285,6 +3261,28 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                         </div>
 
                         <div class="flex items-center justify-end gap-2">
+                            <button
+                                type="button"
+                                class="flex h-9 items-center gap-1.5 rounded px-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                :class="
+                                    showAdvancedSettings
+                                        ? 'bg-warning/15 text-warning hover:bg-warning/20'
+                                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                                "
+                                :aria-pressed="showAdvancedSettings"
+                                data-test="profile-modal-advanced-toggle"
+                                @click="toggleAdvancedSettings"
+                            >
+                                <FontAwesomeIcon :icon="faCog" class="size-3" />
+                                <span>
+                                    {{
+                                        showAdvancedSettings
+                                            ? 'Hide Advanced'
+                                            : 'Show Advanced'
+                                    }}
+                                </span>
+                            </button>
+
                             <Button
                                 type="button"
                                 variant="outline"
