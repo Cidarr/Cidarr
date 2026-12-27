@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Data\CompatibilityReport;
+use App\Data\FrameSize;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
 use App\Data\Ratio;
@@ -60,12 +61,14 @@ final class PlanVideoTrack
             }
         }
 
-        [$uprightWidth, $uprightHeight] = $this->uprightSize($video);
-        [$width, $height] = $this->outputSize($uprightWidth, $uprightHeight, $profile);
+        $upright = FrameSize::upright($video);
+        $output = FrameSize::output($video, $profile);
+        $width = $output->width;
+        $height = $output->height;
         $frameRate = $this->outputFrameRate($video, $profile);
         $rung = $this->ladderRung($width, $height, $profile);
         $deinterlace = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
-        $resize = $width !== $uprightWidth || $height !== $uprightHeight || $video->isAnamorphic();
+        $resize = $width !== $upright->width || $height !== $upright->height || $video->isAnamorphic();
         $encodeHevc = $profile->videoCodec->allowsHevc();
         $preserveHdr = $encodeHevc
             && $profile->hdrMode === HdrMode::Keep
@@ -243,35 +246,6 @@ final class PlanVideoTrack
         );
     }
 
-    /**
-     * @return array{int, int}
-     */
-    private function uprightSize(VideoStream $video): array
-    {
-        $width = $video->isAnamorphic() ? self::even($video->width * ($video->sampleAspectRatio?->value() ?? 1)) : $video->width;
-
-        return in_array($video->rotation, [90, 270], true) ? [$video->height, $width] : [$width, $video->height];
-    }
-
-    /**
-     * @return array{int, int}
-     */
-    private function outputSize(int $width, int $height, PlaybackProfile $profile): array
-    {
-        if ($profile->maxLongSide === null || $profile->maxShortSide === null) {
-            return [self::even($width), self::even($height)];
-        }
-
-        $landscape = $width >= $height;
-        $scale = min(
-            1,
-            ($landscape ? $profile->maxLongSide : $profile->maxShortSide) / $width,
-            ($landscape ? $profile->maxShortSide : $profile->maxLongSide) / $height,
-        );
-
-        return [self::even($width * $scale), self::even($height * $scale)];
-    }
-
     public function outputFrameRate(VideoStream $video, PlaybackProfile $profile): ?Ratio
     {
         $frameRate = $video->frameRate;
@@ -402,11 +376,6 @@ final class PlanVideoTrack
         }
 
         return $video->bitRate === null || $video->bitRate <= $limits['maxBitRate'];
-    }
-
-    private static function even(float $value): int
-    {
-        return max(2, (int) round($value / 2) * 2);
     }
 
     private static function formatBitrate(int $kbps): string

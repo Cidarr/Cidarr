@@ -6,6 +6,7 @@ use App\Data\AudioStream;
 use App\Data\CompatibilityCheck;
 use App\Data\CompatibilityProblem;
 use App\Data\CompatibilityReport;
+use App\Data\FrameSize;
 use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
 use App\Data\SubtitleStream;
@@ -358,7 +359,8 @@ final readonly class CheckPlaybackCompatibility
         }
 
         if ($profile->limitMaxBitrate && $profile->enforceMaxBitrate) {
-            $maxBitrateKbps = $profile->maxBitrateFor($video->width, $video->height);
+            $outputSize = FrameSize::output($video, $profile);
+            $maxBitrateKbps = $profile->maxBitrateFor($outputSize->width, $outputSize->height);
 
             if ($maxBitrateKbps !== null) {
                 $videoBitRate = $this->effectiveVideoBitRate($info, $video);
@@ -366,11 +368,12 @@ final readonly class CheckPlaybackCompatibility
 
                 if ($videoBitRate !== null && $videoBitRate > $limitBps) {
                     $actualKbps = Number::format($videoBitRate / 1000, maxPrecision: 0);
+                    $limitKbps = Number::format($maxBitrateKbps);
                     $checks->push(new CompatibilityCheck(
                         ProblemArea::Video,
                         'Video bitrate',
                         false,
-                        "The video bitrate ({$actualKbps} kb/s) is above the {$maxBitrateKbps} kb/s limit.",
+                        "The video bitrate ({$actualKbps} kb/s) is above the {$limitKbps} kb/s limit for {$outputSize->tier()}.",
                     ));
                 } else {
                     $checks->push(new CompatibilityCheck(

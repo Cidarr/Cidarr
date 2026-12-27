@@ -845,8 +845,41 @@ test('enforces max bitrate on bloated H.264 files (including MKV format bitrate)
     ]);
 
     expect($compat->handle($bloatedMp4, $yify)->reasonsFor(ProblemArea::Video)->all())
-        ->toBe(['The video bitrate (15,000 kb/s) is above the 2250 kb/s limit.'])
+        ->toBe(['The video bitrate (15,000 kb/s) is above the 2,250 kb/s limit for 1080p.'])
         ->and($compat->handle($compactMp4, $yify)->playsEverywhere())->toBeTrue()
         ->and($compat->handle($bloatedMkv, $yify)->reasonsFor(ProblemArea::Video)->all())
-        ->toBe(['The video bitrate (11,872 kb/s) is above the 2250 kb/s limit.']);
+        ->toBe(['The video bitrate (11,872 kb/s) is above the 2,250 kb/s limit for 1080p.']);
+});
+
+test('reports the bitrate limit of the output resolution when the profile scales the video down', function () {
+    $yify = PlaybackProfile::yify();
+    $yify720p = new PlaybackProfile(
+        name: 'YIFY 720p',
+        maxLongSide: 1280,
+        maxShortSide: 720,
+        maxFrameRate: $yify->maxFrameRate,
+        maxLevel: $yify->maxLevel,
+        videoProfiles: $yify->videoProfiles,
+        keptAudioCodecs: $yify->keptAudioCodecs,
+        videoPreset: $yify->videoPreset,
+        videoCrf: $yify->videoCrf,
+        bitrateLadder: $yify->bitrateLadder,
+        stereoBitrate: $yify->stereoBitrate,
+        surroundBitrate: $yify->surroundBitrate,
+        limitMaxBitrate: true,
+        enforceMaxBitrate: true,
+    );
+
+    $report = new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(
+        mediaInfoWithStreams([
+            compliantVideo(['bit_rate' => '5979000']),
+            audioTrack('aac', 2, disposition: ['default' => 1]),
+        ]),
+        $yify720p,
+    );
+
+    expect($report->reasonsFor(ProblemArea::Video)->all())->toBe([
+        'The resolution 1920×1080 is above 1280×720.',
+        'The video bitrate (5,979 kb/s) is above the 1,150 kb/s limit for 720p.',
+    ]);
 });
