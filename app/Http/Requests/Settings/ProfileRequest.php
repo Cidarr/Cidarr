@@ -63,7 +63,7 @@ class ProfileRequest extends FormRequest
     {
         $profile = $this->route('profile');
         $profileId = $profile instanceof Profile ? $profile->id : null;
-        $excludeBitrates = Rule::excludeIf(! $this->boolean('limit_max_bitrate'));
+        $excludeBitrates = Rule::excludeIf(! $this->boolean('limit_max_bitrate') && ! $this->boolean('target_bitrate'));
         $languageMode = $this->string('audio_language_mode', AudioLanguageMode::All->value)->toString();
         $requiresLanguages = in_array($languageMode, [AudioLanguageMode::Keep->value, AudioLanguageMode::Skip->value], true);
         $subtitleMode = $this->string('subtitle_mode', SubtitleMode::Embedded->value)->toString();
@@ -110,6 +110,7 @@ class ProfileRequest extends FormRequest
             'smart_quality' => ['sometimes', 'boolean'],
             'smart_quality_target' => ['sometimes', 'required', 'integer', 'min:80', 'max:99'],
             'per_scene_quality' => ['sometimes', 'boolean'],
+            'target_bitrate' => ['sometimes', 'boolean'],
             'limit_max_bitrate' => ['required', 'boolean'],
             'enforce_max_bitrate' => ['sometimes', 'boolean'],
             'max_bitrate_uhd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],

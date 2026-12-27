@@ -90,6 +90,7 @@ final readonly class PlaybackProfile
         public int $smartQualityTarget = 95,
         public bool $perSceneQuality = false,
         public bool $keepMainSubtitleOnly = false,
+        public bool $targetBitrate = false,
     ) {}
 
     public static function universal(): self
@@ -180,9 +181,9 @@ final readonly class PlaybackProfile
                 ['aboveWidth' => 720, 'aboveHeight' => 576, 'maxBitrate' => 1150, 'level' => 31],
                 ['aboveWidth' => 0, 'aboveHeight' => 0, 'maxBitrate' => 750, 'level' => 30],
             ],
-            stereoBitrate: 96,
+            stereoBitrate: 128,
             surroundBitrate: 640,
-            limitMaxBitrate: true,
+            limitMaxBitrate: false,
             container: ContainerFormat::Mp4,
             audioMode: AudioMode::StereoOnly,
             keepMainAudioOnly: true,
@@ -190,6 +191,7 @@ final readonly class PlaybackProfile
             videoCodec: VideoCodec::H264,
             hdrMode: HdrMode::Tonemap,
             enforceMaxBitrate: true,
+            targetBitrate: true,
         );
     }
 

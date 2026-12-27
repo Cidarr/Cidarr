@@ -60,7 +60,32 @@ final readonly class FfmpegCommand
 
     public function reencodesVideo(): bool
     {
-        return $this->optionValue('-crf:v:0') !== null;
+        return $this->optionValue('-crf:v:0') !== null || $this->isTwoPass();
+    }
+
+    public function isTwoPass(): bool
+    {
+        return $this->optionValue('-pass:v:0') !== null;
+    }
+
+    public function firstPass(): self
+    {
+        return new self(
+            arguments: $this->arguments
+                ->takeUntil('-map')
+                ->concat(['-map', (string) $this->optionValue('-map')])
+                ->concat($this->videoOptions()
+                    ->reject(fn (array $option): bool => Str::startsWith($option[0], self::TRACK_OPTIONS))
+                    ->map(fn (array $option): array => $option[0] === '-pass:v:0' ? [$option[0], '1'] : $option)
+                    ->flatten())
+                ->concat(['-f', 'null', '-'])
+                ->values(),
+            steps: $this->steps,
+            tracks: $this->tracks,
+            output: $this->output,
+            frameRate: $this->frameRate,
+            input: $this->input,
+        );
     }
 
     /**

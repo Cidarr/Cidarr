@@ -770,3 +770,63 @@ test('encodes to libx265 in 10-bit HDR or 8-bit SDR when HEVC profile must re-en
         ->and(option($sdrCommand, '-x265-params:v:0'))->toContain('vbv-maxrate=6000')
         ->and(option($sdrCommand, '-tag:v:0'))->toBe('hvc1');
 });
+
+test('aims for the bitrate of the output size in two passes, without going above what the source needs', function (array $video, ?string $containerBitRate, string $bitrate, string $peak, string $level) {
+    $info = new ParseFfprobeOutput()->handle([
+        'format' => ['filename' => 'in.mkv', 'format_name' => 'matroska,webm', ...($containerBitRate !== null ? ['bit_rate' => $containerBitRate] : [])],
+        'streams' => [
+            ['index' => 0, ...compliantVideo($video)],
+            ['index' => 1, ...audioTrack('aac', 2, disposition: ['default' => 1]), 'bit_rate' => '200000'],
+        ],
+    ]);
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle($info, PlaybackProfile::yify(), 'in.mkv', 'out.mp4', forceReencode: true);
+
+    expect(option($command, '-b:v:0'))->toBe($bitrate)
+        ->and(option($command, '-maxrate:v:0'))->toBe($peak)
+        ->and(option($command, '-level:v:0'))->toBe($level)
+        ->and(option($command, '-crf:v:0'))->toBeNull()
+        ->and(option($command, '-pass:v:0'))->toBe('2')
+        ->and($command->reencodesVideo())->toBeTrue()
+        ->and(option($command->firstPass(), '-pass:v:0'))->toBe('1')
+        ->and(option($command->firstPass(), '-b:v:0'))->toBe($bitrate)
+        ->and($command->firstPass()->arguments->contains('out.mp4'))->toBeFalse();
+})->with([
+    '1080p' => [['bit_rate' => '20000000'], null, '2250k', '31250k', '4.1'],
+    '4K scaled to 1080p' => [['width' => 3840, 'height' => 2160, 'bit_rate' => '40000000'], null, '2250k', '31250k', '4.1'],
+    '720p' => [['width' => 1280, 'height' => 720, 'bit_rate' => '20000000'], null, '1150k', '17500k', '3.1'],
+    'SD' => [['width' => 640, 'height' => 480, 'bit_rate' => '20000000'], null, '750k', '12500k', '3'],
+    'low-bitrate H.264' => [['bit_rate' => '1500000'], null, '1500k', '31250k', '4.1'],
+    'low-bitrate H.264 in an MKV without a video bitrate' => [[], '1700000', '1500k', '31250k', '4.1'],
+    'low-bitrate H.265, which needs less data than H.264' => [['codec_name' => 'hevc', 'profile' => 'Main', 'bit_rate' => '1200000'], null, '2000k', '31250k', '4.1'],
+    'unknown source bitrate' => [[], null, '2250k', '31250k', '4.1'],
+]);
+
+test('lets peaks go to twice the target bitrate when the target is high, within what the level allows', function (array $video, string $bitrate, string $peak) {
+    $yify = PlaybackProfile::yify();
+    $profile = new PlaybackProfile(
+        name: 'High target bitrate',
+        maxLongSide: null,
+        maxShortSide: null,
+        maxFrameRate: $yify->maxFrameRate,
+        maxLevel: 51,
+        videoProfiles: $yify->videoProfiles,
+        keptAudioCodecs: $yify->keptAudioCodecs,
+        videoPreset: $yify->videoPreset,
+        videoCrf: $yify->videoCrf,
+        bitrateLadder: collect($yify->bitrateLadder)->map(fn (array $rung): array => [...$rung, 'maxBitrate' => 40_000])->all(),
+        stereoBitrate: $yify->stereoBitrate,
+        surroundBitrate: $yify->surroundBitrate,
+        targetBitrate: true,
+    );
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(mediaInfoWithStreams([compliantVideo([...$video, 'bit_rate' => '90000000'])]), $profile, 'in.mkv', 'out.mp4', forceReencode: true);
+
+    expect(option($command, '-b:v:0'))->toBe($bitrate)
+        ->and(option($command, '-maxrate:v:0'))->toBe($peak);
+})->with([
+    '4K' => [['width' => 3840, 'height' => 2160], '40000k', '80000k'],
+    '1080p, limited by Level 4.1' => [[], '40000k', '62500k'],
+]);

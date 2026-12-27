@@ -88,6 +88,7 @@ type ProfileItem = {
     smartQuality: boolean;
     smartQualityTarget: number;
     perSceneQuality: boolean;
+    targetBitrate: boolean;
     limitMaxBitrate: boolean;
     enforceMaxBitrate: boolean;
     bitrateLimits: BitrateLimits;
@@ -232,6 +233,7 @@ const videoErrorFields = [
     'smart_quality',
     'smart_quality_target',
     'per_scene_quality',
+    'target_bitrate',
     'video_preset',
     'limit_max_bitrate',
     'enforce_max_bitrate',
@@ -298,6 +300,7 @@ const form = useForm({
     smart_quality: false,
     smart_quality_target: 95,
     per_scene_quality: false,
+    target_bitrate: false,
     limit_max_bitrate: false,
     enforce_max_bitrate: false,
     max_bitrate_uhd: props.defaultBitrateLimits.uhd,
@@ -357,7 +360,21 @@ const allowsHevc = computed(() => form.video_codec !== 'h264');
 
 const keepsHdr = computed(() => allowsHevc.value && form.hdr_mode === 'keep');
 
-const usesSmartQuality = computed(() => form.smart_quality && !keepsHdr.value);
+const usesTargetBitrate = computed(
+    () => form.target_bitrate && !allowsHevc.value,
+);
+
+const offersTargetBitrate = computed(
+    () => showAdvancedSettings.value || form.target_bitrate,
+);
+
+const usesSmartQuality = computed(
+    () => form.smart_quality && !keepsHdr.value && !usesTargetBitrate.value,
+);
+
+const usesFixedCrf = computed(
+    () => !usesSmartQuality.value && !usesTargetBitrate.value,
+);
 
 const usesPerSceneQuality = computed(
     () => usesSmartQuality.value && form.per_scene_quality,
@@ -367,10 +384,111 @@ const offersPerSceneQuality = computed(
     () => showAdvancedSettings.value || usesPerSceneQuality.value,
 );
 
-function chooseQualityMode(mode: 'fixed' | 'smart' | 'scene'): void {
-    form.smart_quality = mode !== 'fixed';
+function chooseQualityMode(
+    mode: 'fixed' | 'smart' | 'bitrate' | 'scene',
+): void {
+    form.smart_quality = mode === 'smart' || mode === 'scene';
     form.per_scene_quality = mode === 'scene';
+    form.target_bitrate = mode === 'bitrate';
 }
+
+type BitrateField =
+    | 'max_bitrate_uhd'
+    | 'max_bitrate_fhd'
+    | 'max_bitrate_hd'
+    | 'max_bitrate_sd';
+
+type BitrateTier = {
+    label: string;
+    limit: keyof BitrateLimits;
+    field: BitrateField;
+    aboveLongSide: number;
+    aboveShortSide: number;
+};
+
+function bitrateTiersUpTo(
+    maxLongSide: number | null,
+    maxShortSide: number | null,
+): BitrateTier[] {
+    const longSide = maxLongSide ?? Infinity;
+    const shortSide = maxShortSide ?? Infinity;
+    const tiers: BitrateTier[] = [
+        {
+            label: '4K',
+            limit: 'uhd',
+            field: 'max_bitrate_uhd',
+            aboveLongSide: 1920,
+            aboveShortSide: 1080,
+        },
+        {
+            label: '1080p',
+            limit: 'fhd',
+            field: 'max_bitrate_fhd',
+            aboveLongSide: 1280,
+            aboveShortSide: 720,
+        },
+        {
+            label: '720p',
+            limit: 'hd',
+            field: 'max_bitrate_hd',
+            aboveLongSide: 720,
+            aboveShortSide: 576,
+        },
+        {
+            label: 'SD',
+            limit: 'sd',
+            field: 'max_bitrate_sd',
+            aboveLongSide: 0,
+            aboveShortSide: 0,
+        },
+    ];
+
+    return tiers.filter(
+        (tier) =>
+            longSide > tier.aboveLongSide || shortSide > tier.aboveShortSide,
+    );
+}
+
+const allBitrateTiers = bitrateTiersUpTo(null, null);
+
+const targetBitrateTiers = computed(() =>
+    bitrateTiersUpTo(form.max_long_side, form.max_short_side),
+);
+
+function qualitySummary(profile: ProfileItem): string {
+    if (profile.targetBitrate) {
+        const [highestTier] = bitrateTiersUpTo(
+            profile.maxLongSide,
+            profile.maxShortSide,
+        );
+
+        return `${profile.bitrateLimits[highestTier.limit]} kb/s`;
+    }
+
+    if (profile.smartQuality) {
+        return `${profile.perSceneQuality ? 'Per-scene' : 'Smart'} ${profile.smartQualityTarget}/100`;
+    }
+
+    return `CRF ${profile.videoCrf}`;
+}
+
+function sizeForTwoHours(kilobitsPerSecond: number): string | null {
+    if (!(kilobitsPerSecond > 0)) {
+        return null;
+    }
+
+    const gigabytes = (kilobitsPerSecond * 7200) / 8 / 1_000_000;
+
+    return `About ${Number(gigabytes.toFixed(1))} GB per 2 hours`;
+}
+
+const presetHelpText = computed(() => {
+    if (usesTargetBitrate.value) {
+        return 'Slower presets keep more detail at the same file size.';
+    }
+
+    return `Slower ${allowsHevc.value ? 'H.265 (x265)' : 'H.264 (x264)'} presets compress better at the same quality — slow makes files roughly 10% smaller than medium.`;
+});
 
 const presetLabels = computed<Record<string, string>>(() => ({
     ultrafast: 'Ultrafast — fastest encode, much larger files',
@@ -403,7 +521,7 @@ const crfHelpText = computed(() => {
 });
 
 const crfWarning = computed(() => {
-    if (usesSmartQuality.value) {
+    if (!usesFixedCrf.value) {
         return null;
     }
 
@@ -645,9 +763,11 @@ const liveSummary = computed(() => {
     const hdrLabel =
         allowsHevc.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
 
-    const qualityLabel = usesSmartQuality.value
-        ? `${usesPerSceneQuality.value ? 'Per-scene' : 'Smart'} ${form.smart_quality_target}/100 (${form.video_preset})`
-        : `CRF ${form.video_crf} (${form.video_preset})`;
+    const qualityLabel = usesTargetBitrate.value
+        ? `${form[targetBitrateTiers.value[0].field]} kb/s (${form.video_preset})`
+        : usesSmartQuality.value
+          ? `${usesPerSceneQuality.value ? 'Per-scene' : 'Smart'} ${form.smart_quality_target}/100 (${form.video_preset})`
+          : `CRF ${form.video_crf} (${form.video_preset})`;
 
     const summaryParts = [
         form.container.toUpperCase(),
@@ -851,6 +971,7 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.smart_quality = profile.smartQuality;
     form.smart_quality_target = profile.smartQualityTarget;
     form.per_scene_quality = profile.perSceneQuality;
+    form.target_bitrate = profile.targetBitrate;
     form.limit_max_bitrate = profile.limitMaxBitrate;
     form.enforce_max_bitrate = profile.enforceMaxBitrate;
     form.max_bitrate_uhd = profile.bitrateLimits.uhd;
@@ -894,6 +1015,7 @@ function openAdd(): void {
     form.smart_quality = true;
     form.smart_quality_target = 95;
     form.per_scene_quality = false;
+    form.target_bitrate = false;
     form.limit_max_bitrate = false;
     form.enforce_max_bitrate = false;
     form.max_bitrate_uhd = props.defaultBitrateLimits.uhd;
@@ -1073,7 +1195,7 @@ const builtInDescriptions: Record<string, string> = {
         'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV, and re-encodes at CRF 22 only when needed.',
     space_saver:
         'Shrinks library size with H.265 (converting H.264 too), Smart Quality (93/100 auto-CRF, slow preset) and a single stereo track per language.',
-    yify: 'Classic compact YIFY / YTS style — H.264 MP4 capped to 2.25 Mb/s (1080p) / 1.15 Mb/s (720p), 96 kb/s stereo audio and no subtitles. Shrinks bloated files too.',
+    yify: 'Classic compact YIFY / YTS style — H.264 MP4 at about 2.25 Mb/s (1080p) / 1.15 Mb/s (720p), 128 kb/s stereo audio and no subtitles. Shrinks bloated files too.',
 };
 
 function builtInDescription(profile: ProfileItem): string | null {
@@ -1147,11 +1269,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         (profile.maxLevel / 10).toFixed(1)
                                     }}
                                     ·
-                                    {{
-                                        profile.smartQuality
-                                            ? `${profile.perSceneQuality ? 'Per-scene' : 'Smart'} ${profile.smartQualityTarget}/100`
-                                            : `CRF ${profile.videoCrf}`
-                                    }}
+                                    {{ qualitySummary(profile) }}
                                     ·
                                     {{ profile.videoPreset }}
                                 </div>
@@ -1382,10 +1500,16 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 }}
                             </Badge>
                             <Badge
+                                v-if="profile.targetBitrate"
+                                variant="secondary"
+                            >
+                                Target bitrate
+                            </Badge>
+                            <Badge
                                 v-if="profile.limitMaxBitrate"
                                 variant="outline"
                             >
-                                Bitrate cap
+                                Peak limit
                             </Badge>
                             <Badge
                                 v-for="tag in profile.arrTags"
@@ -2006,30 +2130,40 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 label="Quality"
                                 :for="
-                                    usesSmartQuality
-                                        ? 'profile_smart_quality_target'
-                                        : 'profile_crf'
+                                    usesTargetBitrate
+                                        ? `profile_target_${targetBitrateTiers[0].field}`
+                                        : usesSmartQuality
+                                          ? 'profile_smart_quality_target'
+                                          : 'profile_crf'
                                 "
                                 :error="
                                     form.errors.video_crf ||
                                     form.errors.smart_quality ||
                                     form.errors.smart_quality_target ||
-                                    form.errors.per_scene_quality
+                                    form.errors.per_scene_quality ||
+                                    form.errors.target_bitrate ||
+                                    (usesTargetBitrate
+                                        ? form.errors.max_bitrate_uhd ||
+                                          form.errors.max_bitrate_fhd ||
+                                          form.errors.max_bitrate_hd ||
+                                          form.errors.max_bitrate_sd ||
+                                          form.errors.enforce_max_bitrate
+                                        : undefined)
                                 "
                             >
                                 <div
-                                    class="inline-flex flex-wrap rounded-md border border-border p-0.5"
+                                    class="flex flex-col rounded-md border border-border p-0.5 sm:inline-flex sm:flex-row"
                                     role="radiogroup"
                                     aria-label="Quality mode"
                                 >
                                     <button
                                         type="button"
                                         role="radio"
-                                        :aria-checked="!usesSmartQuality"
+                                        :aria-checked="usesFixedCrf"
                                         data-test="profile-quality-mode-fixed"
                                         class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         :class="
-                                            !usesSmartQuality
+                                            usesFixedCrf
                                                 ? 'bg-primary text-primary-foreground'
                                                 : 'text-muted-foreground hover:text-foreground'
                                         "
@@ -2058,6 +2192,25 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         @click="chooseQualityMode('smart')"
                                     >
                                         Smart Quality (auto-CRF)
+                                    </button>
+                                    <button
+                                        v-if="offersTargetBitrate"
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="usesTargetBitrate"
+                                        :disabled="allowsHevc"
+                                        data-test="profile-quality-mode-bitrate"
+                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            allowsHevc
+                                                ? 'cursor-not-allowed text-muted-foreground opacity-60'
+                                                : usesTargetBitrate
+                                                  ? 'bg-primary text-primary-foreground'
+                                                  : 'text-muted-foreground hover:text-foreground'
+                                        "
+                                        @click="chooseQualityMode('bitrate')"
+                                    >
+                                        Target Bitrate
                                     </button>
                                     <button
                                         v-if="offersPerSceneQuality"
@@ -2090,8 +2243,103 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     HDR video reliably.
                                 </p>
 
+                                <p
+                                    v-if="offersTargetBitrate && allowsHevc"
+                                    class="mt-2 text-xs text-muted-foreground"
+                                    data-test="target-bitrate-codec-note"
+                                >
+                                    Target Bitrate is only available for H.264.
+                                </p>
+
                                 <div
-                                    v-if="!usesSmartQuality"
+                                    v-if="usesTargetBitrate"
+                                    class="mt-3 space-y-2.5"
+                                >
+                                    <div
+                                        class="grid gap-3"
+                                        :class="
+                                            targetBitrateTiers.length === 3
+                                                ? 'sm:grid-cols-3'
+                                                : 'sm:grid-cols-2'
+                                        "
+                                    >
+                                        <div
+                                            v-for="tier in targetBitrateTiers"
+                                            :key="tier.field"
+                                        >
+                                            <label
+                                                :for="`profile_target_${tier.field}`"
+                                                class="mb-1 block text-xs font-medium text-muted-foreground"
+                                            >
+                                                {{ tier.label }}
+                                            </label>
+                                            <div class="relative">
+                                                <Input
+                                                    :id="`profile_target_${tier.field}`"
+                                                    v-model.number="
+                                                        form[tier.field]
+                                                    "
+                                                    type="number"
+                                                    min="250"
+                                                    max="100000"
+                                                    required
+                                                    class="pr-12"
+                                                    :data-test="`profile-target-${tier.field}`"
+                                                />
+                                                <span
+                                                    class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground"
+                                                >
+                                                    kb/s
+                                                </span>
+                                            </div>
+                                            <p
+                                                class="mt-1 text-xs text-muted-foreground"
+                                            >
+                                                {{
+                                                    sizeForTwoHours(
+                                                        form[tier.field],
+                                                    )
+                                                }}
+                                            </p>
+                                        </div>
+                                    </div>
+                                    <p class="text-xs text-muted-foreground">
+                                        Aims for this average bitrate in every
+                                        video, so you know how big files will
+                                        be. Difficult movies can look worse than
+                                        with Smart Quality. Videos that already
+                                        use less are not made bigger.
+                                    </p>
+                                    <label
+                                        for="profile_target_enforce"
+                                        class="flex cursor-pointer items-start gap-2.5 pt-1"
+                                    >
+                                        <Checkbox
+                                            id="profile_target_enforce"
+                                            v-model="form.enforce_max_bitrate"
+                                            class="mt-0.5"
+                                            data-test="profile-target-enforce-checkbox"
+                                        />
+                                        <span class="flex flex-col">
+                                            <span
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                Re-encode videos above this
+                                                bitrate
+                                            </span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Also shrinks files that already
+                                                play everywhere, if their
+                                                bitrate is higher than this.
+                                            </span>
+                                        </span>
+                                    </label>
+                                </div>
+
+                                <div
+                                    v-else-if="usesFixedCrf"
                                     class="mt-3 space-y-1.5"
                                 >
                                     <Input
@@ -2205,7 +2453,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 label="Encoding Speed"
                                 for="profile_preset"
-                                :help-text="`Slower ${allowsHevc ? 'H.265 (x265)' : 'H.264 (x264)'} presets compress better at the same quality — slow makes files roughly 10% smaller than medium.`"
+                                :help-text="presetHelpText"
                                 :error="form.errors.video_preset"
                             >
                                 <Select v-model="form.video_preset">
@@ -2242,10 +2490,12 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             </FormGroup>
 
                             <FormGroup
-                                v-if="showAdvancedSettings"
-                                label="Limit Maximum Bitrate"
+                                v-if="
+                                    showAdvancedSettings && !usesTargetBitrate
+                                "
+                                label="Limit Peak Bitrate"
                                 for="profile_limit_max_bitrate"
-                                help-text="Caps peak video bitrate per resolution so weak clients and remote streams do not buffer. Turn off to let CRF decide freely."
+                                help-text="Limits how high the bitrate can go in busy scenes, so remote streams and slow Wi-Fi don't buffer. Those scenes can lose some detail."
                                 :error="form.errors.limit_max_bitrate"
                             >
                                 <div class="pt-1.5">
@@ -2260,10 +2510,10 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 v-if="
                                     showAdvancedSettings &&
+                                    !usesTargetBitrate &&
                                     form.limit_max_bitrate
                                 "
-                                label="Max Bitrate (kb/s)"
-                                help-text="Peak bitrate limit for each resolution tier when re-encoding."
+                                label="Peak Bitrate"
                                 :error="
                                     form.errors.max_bitrate_uhd ||
                                     form.errors.max_bitrate_fhd ||
@@ -2273,77 +2523,35 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 "
                             >
                                 <div class="grid grid-cols-2 gap-3">
-                                    <div>
+                                    <div
+                                        v-for="tier in allBitrateTiers"
+                                        :key="tier.field"
+                                    >
                                         <label
-                                            for="profile_bitrate_uhd"
+                                            :for="`profile_bitrate_${tier.limit}`"
                                             class="mb-1 block text-xs font-medium text-muted-foreground"
                                         >
-                                            4K (&gt; 1080p)
+                                            {{ tier.label }}
                                         </label>
-                                        <Input
-                                            id="profile_bitrate_uhd"
-                                            v-model.number="
-                                                form.max_bitrate_uhd
-                                            "
-                                            type="number"
-                                            min="250"
-                                            max="100000"
-                                            required
-                                            data-test="profile-bitrate-uhd-input"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label
-                                            for="profile_bitrate_fhd"
-                                            class="mb-1 block text-xs font-medium text-muted-foreground"
-                                        >
-                                            1080p (&gt; 720p)
-                                        </label>
-                                        <Input
-                                            id="profile_bitrate_fhd"
-                                            v-model.number="
-                                                form.max_bitrate_fhd
-                                            "
-                                            type="number"
-                                            min="250"
-                                            max="100000"
-                                            required
-                                            data-test="profile-bitrate-fhd-input"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label
-                                            for="profile_bitrate_hd"
-                                            class="mb-1 block text-xs font-medium text-muted-foreground"
-                                        >
-                                            720p (&gt; 576p)
-                                        </label>
-                                        <Input
-                                            id="profile_bitrate_hd"
-                                            v-model.number="form.max_bitrate_hd"
-                                            type="number"
-                                            min="250"
-                                            max="100000"
-                                            required
-                                            data-test="profile-bitrate-hd-input"
-                                        />
-                                    </div>
-                                    <div>
-                                        <label
-                                            for="profile_bitrate_sd"
-                                            class="mb-1 block text-xs font-medium text-muted-foreground"
-                                        >
-                                            SD (≤ 576p)
-                                        </label>
-                                        <Input
-                                            id="profile_bitrate_sd"
-                                            v-model.number="form.max_bitrate_sd"
-                                            type="number"
-                                            min="250"
-                                            max="100000"
-                                            required
-                                            data-test="profile-bitrate-sd-input"
-                                        />
+                                        <div class="relative">
+                                            <Input
+                                                :id="`profile_bitrate_${tier.limit}`"
+                                                v-model.number="
+                                                    form[tier.field]
+                                                "
+                                                type="number"
+                                                min="250"
+                                                max="100000"
+                                                required
+                                                class="pr-12"
+                                                :data-test="`profile-bitrate-${tier.limit}-input`"
+                                            />
+                                            <span
+                                                class="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-muted-foreground"
+                                            >
+                                                kb/s
+                                            </span>
+                                        </div>
                                     </div>
                                 </div>
 
@@ -2364,17 +2572,16 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             <span
                                                 class="text-sm font-medium text-foreground"
                                             >
-                                                Re-encode videos above max
-                                                bitrate
+                                                Re-encode videos that average
+                                                more than this
                                             </span>
                                             <span
                                                 class="text-xs text-muted-foreground"
                                             >
-                                                Flags already-compatible files
-                                                whose bitrate exceeds these
-                                                limits so Cidarr shrinks them
-                                                instead of copying them
-                                                untouched.
+                                                Also shrinks files that already
+                                                play everywhere. Files with only
+                                                short peaks above the limit are
+                                                left alone.
                                             </span>
                                         </span>
                                     </label>

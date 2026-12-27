@@ -37,6 +37,7 @@ use Illuminate\Support\Str;
  * @property bool $smart_quality
  * @property int $smart_quality_target
  * @property bool $per_scene_quality
+ * @property bool $target_bitrate
  * @property bool $limit_max_bitrate
  * @property bool $enforce_max_bitrate
  * @property array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}> $bitrate_ladder
@@ -76,6 +77,7 @@ use Illuminate\Support\Str;
     'smart_quality',
     'smart_quality_target',
     'per_scene_quality',
+    'target_bitrate',
     'limit_max_bitrate',
     'enforce_max_bitrate',
     'bitrate_ladder',
@@ -181,6 +183,7 @@ class Profile extends Model
      *     smart_quality: bool,
      *     smart_quality_target: int,
      *     per_scene_quality: bool,
+     *     target_bitrate: bool,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -227,6 +230,7 @@ class Profile extends Model
      *     smart_quality: bool,
      *     smart_quality_target: int,
      *     per_scene_quality: bool,
+     *     target_bitrate: bool,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -264,6 +268,7 @@ class Profile extends Model
             'smart_quality' => $profile->smartQuality,
             'smart_quality_target' => $profile->smartQualityTarget,
             'per_scene_quality' => $profile->perSceneQuality,
+            'target_bitrate' => $profile->targetBitrate,
             'limit_max_bitrate' => $profile->limitMaxBitrate,
             'enforce_max_bitrate' => $profile->enforceMaxBitrate,
             'bitrate_ladder' => $profile->bitrateLadder,
@@ -320,6 +325,7 @@ class Profile extends Model
      *     smart_quality?: bool,
      *     smart_quality_target?: int,
      *     per_scene_quality?: bool,
+     *     target_bitrate?: bool,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate?: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -379,6 +385,9 @@ class Profile extends Model
             ? []
             : LanguageCode::normalizeList($rules['subtitle_languages'] ?? []);
 
+        $targetBitrate = $videoCodecValue === VideoCodec::H264->value && (bool) ($rules['target_bitrate'] ?? false);
+        $usesBitrateLimits = $rules['limit_max_bitrate'] || $targetBitrate;
+
         $payload = [
             'max_long_side' => $rules['max_long_side'],
             'max_short_side' => $rules['max_short_side'],
@@ -387,8 +396,8 @@ class Profile extends Model
             'video_preset' => $rules['video_preset'],
             'video_crf' => (int) $rules['video_crf'],
             'limit_max_bitrate' => (bool) $rules['limit_max_bitrate'],
-            'enforce_max_bitrate' => (bool) $rules['limit_max_bitrate'] && (bool) ($rules['enforce_max_bitrate'] ?? false),
-            'bitrate_ladder' => $rules['limit_max_bitrate'] ? $rules['bitrate_ladder'] : null,
+            'enforce_max_bitrate' => $usesBitrateLimits && (bool) ($rules['enforce_max_bitrate'] ?? false),
+            'bitrate_ladder' => $usesBitrateLimits ? $rules['bitrate_ladder'] : null,
             'stereo_bitrate' => (int) $rules['stereo_bitrate'],
             'surround_bitrate' => (int) $rules['surround_bitrate'],
             'container' => $containerValue,
@@ -418,6 +427,10 @@ class Profile extends Model
             if ((bool) ($rules['per_scene_quality'] ?? false)) {
                 $payload['per_scene_quality'] = true;
             }
+        }
+
+        if ($targetBitrate) {
+            $payload['target_bitrate'] = true;
         }
 
         if ($subtitleModeValue !== SubtitleMode::Remove->value && (bool) ($rules['keep_main_subtitle_only'] ?? false)) {
@@ -524,6 +537,7 @@ class Profile extends Model
                 'smart_quality' => $defaults['smart_quality'],
                 'smart_quality_target' => $defaults['smart_quality_target'],
                 'per_scene_quality' => $defaults['per_scene_quality'],
+                'target_bitrate' => $defaults['target_bitrate'],
                 'limit_max_bitrate' => $defaults['limit_max_bitrate'],
                 'enforce_max_bitrate' => $defaults['enforce_max_bitrate'],
                 'bitrate_ladder' => $defaults['bitrate_ladder'],
@@ -567,6 +581,7 @@ class Profile extends Model
             'smart_quality' => $defaults['smart_quality'],
             'smart_quality_target' => $defaults['smart_quality_target'],
             'per_scene_quality' => $defaults['per_scene_quality'],
+            'target_bitrate' => $defaults['target_bitrate'],
             'limit_max_bitrate' => $defaults['limit_max_bitrate'],
             'enforce_max_bitrate' => $defaults['enforce_max_bitrate'],
             'bitrate_ladder' => $defaults['bitrate_ladder'],
@@ -657,11 +672,17 @@ class Profile extends Model
             videoCodec: $videoCodec,
             hdrMode: $hdrMode,
             convertDvProfile5: $hdrMode === HdrMode::Keep && (bool) $this->convert_dv_profile_5,
-            enforceMaxBitrate: $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
+            enforceMaxBitrate: ($this->limit_max_bitrate || $this->aimsForTargetBitrate()) && (bool) $this->enforce_max_bitrate,
             smartQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality,
             smartQualityTarget: (int) ($this->smart_quality_target ?: 95),
             perSceneQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality && (bool) $this->per_scene_quality,
+            targetBitrate: $this->aimsForTargetBitrate(),
         );
+    }
+
+    private function aimsForTargetBitrate(): bool
+    {
+        return $this->target_bitrate && ($this->video_codec ?? VideoCodec::H264) === VideoCodec::H264;
     }
 
     /**
@@ -678,6 +699,7 @@ class Profile extends Model
      *     smart_quality: bool,
      *     smart_quality_target: int,
      *     per_scene_quality: bool,
+     *     target_bitrate: bool,
      *     limit_max_bitrate: bool,
      *     enforce_max_bitrate: bool,
      *     bitrate_ladder: array<int, array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}>,
@@ -713,8 +735,9 @@ class Profile extends Model
             'smart_quality' => (bool) $this->smart_quality,
             'smart_quality_target' => (int) ($this->smart_quality_target ?: 95),
             'per_scene_quality' => (bool) $this->smart_quality && (bool) $this->per_scene_quality,
+            'target_bitrate' => $this->aimsForTargetBitrate(),
             'limit_max_bitrate' => $this->limit_max_bitrate,
-            'enforce_max_bitrate' => $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
+            'enforce_max_bitrate' => ($this->limit_max_bitrate || $this->aimsForTargetBitrate()) && (bool) $this->enforce_max_bitrate,
             'bitrate_ladder' => $this->bitrate_ladder,
             'stereo_bitrate' => $this->stereo_bitrate,
             'surround_bitrate' => $this->surround_bitrate,
@@ -768,6 +791,7 @@ class Profile extends Model
             'smart_quality' => 'boolean',
             'smart_quality_target' => 'integer',
             'per_scene_quality' => 'boolean',
+            'target_bitrate' => 'boolean',
             'limit_max_bitrate' => 'boolean',
             'enforce_max_bitrate' => 'boolean',
             'bitrate_ladder' => 'array',

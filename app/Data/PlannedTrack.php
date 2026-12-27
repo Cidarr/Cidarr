@@ -25,6 +25,7 @@ final readonly class PlannedTrack
         public ?string $mapSource = null,
         public ?string $filterComplex = null,
         public bool $needsStrictUnofficial = false,
+        public bool $twoPass = false,
     ) {}
 
     /**

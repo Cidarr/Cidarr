@@ -39,6 +39,21 @@ final readonly class MediaInfo
         return $this->videoStreams->first(fn (VideoStream $stream): bool => ! $stream->isCoverArt());
     }
 
+    public function videoBitRate(): ?int
+    {
+        $video = $this->primaryVideo();
+
+        if ($video?->bitRate !== null) {
+            return $video->bitRate;
+        }
+
+        if ($this->bitRate === null) {
+            return null;
+        }
+
+        return max(0, $this->bitRate - (int) $this->audioStreams->sum(fn (AudioStream $stream): int => $stream->bitRate ?? 0));
+    }
+
     /**
      * @return Collection<int, VideoStream>
      */

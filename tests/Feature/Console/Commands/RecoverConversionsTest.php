@@ -11,6 +11,7 @@ beforeEach(function () {
 test('requeues a conversion that was interrupted while converting, and removes its partial file', function () {
     Storage::put('movie.mkv', 'original');
     Storage::put('.movie.mp4.partial', 'half');
+    Storage::put('.movie.mp4.partial.pass-0.log.mbtree', 'statistics');
     $conversion = Conversion::factory()->converting()->create([
         'path' => Storage::path('movie.mkv'),
         'steps' => ['Video: H.264'],
@@ -31,6 +32,7 @@ test('requeues a conversion that was interrupted while converting, and removes i
         ->and($fresh?->speed)->toBeNull()
         ->and($fresh?->started_at)->toBeNull();
     Storage::assertMissing('.movie.mp4.partial');
+    Storage::assertMissing('.movie.mp4.partial.pass-0.log.mbtree');
     Storage::assertExists('movie.mkv');
 });
 

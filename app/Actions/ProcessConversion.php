@@ -83,13 +83,18 @@ final readonly class ProcessConversion
             }
 
             $this->replaceOriginal->recycleBinPathFor($path, $useRecycleBin, $profile->container);
-            $this->checkFreeDiskSpace->handle($path, $mediaManagement, copies: $profile->perSceneQuality ? 2 : 1);
+            $command = $this->convertMediaFile->plan($info, $profile, $path, $replacement, $conversion->force_reencode);
+            $this->checkFreeDiskSpace->handle(
+                $path,
+                $mediaManagement,
+                copies: $profile->perSceneQuality ? 2 : 1,
+                extraBytes: $command->isTwoPass() ? EncodeInTwoPasses::statisticsBytesFor($info, $profile) : 0,
+            );
 
             if ($isInterrupted !== null && $isInterrupted()) {
                 return;
             }
 
-            $command = $this->convertMediaFile->plan($info, $profile, $path, $replacement, $conversion->force_reencode);
             $initialStatus = $profile->smartQuality && ! $profile->perSceneQuality && $command->reencodesVideo()
                 ? ConversionStatus::Sampling
                 : ConversionStatus::Converting;

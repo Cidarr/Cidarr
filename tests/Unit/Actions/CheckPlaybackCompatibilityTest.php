@@ -845,10 +845,10 @@ test('enforces max bitrate on bloated H.264 files (including MKV format bitrate)
     ]);
 
     expect($compat->handle($bloatedMp4, $yify)->reasonsFor(ProblemArea::Video)->all())
-        ->toBe(['The video bitrate (15,000 kb/s) is above the 2,250 kb/s limit for 1080p.'])
+        ->toBe(['The average video bitrate (15,000 kb/s) is above the 2,250 kb/s target for 1080p.'])
         ->and($compat->handle($compactMp4, $yify)->playsEverywhere())->toBeTrue()
         ->and($compat->handle($bloatedMkv, $yify)->reasonsFor(ProblemArea::Video)->all())
-        ->toBe(['The video bitrate (11,872 kb/s) is above the 2,250 kb/s limit for 1080p.']);
+        ->toBe(['The average video bitrate (11,872 kb/s) is above the 2,250 kb/s target for 1080p.']);
 });
 
 test('reports the bitrate limit of the output resolution when the profile scales the video down', function () {
@@ -880,6 +880,6 @@ test('reports the bitrate limit of the output resolution when the profile scales
 
     expect($report->reasonsFor(ProblemArea::Video)->all())->toBe([
         'The resolution 1920×1080 is above 1280×720.',
-        'The video bitrate (5,979 kb/s) is above the 1,150 kb/s limit for 720p.',
+        'The average video bitrate (5,979 kb/s) is above the 1,150 kb/s peak limit for 720p.',
     ]);
 });

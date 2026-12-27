@@ -453,7 +453,8 @@ test('seeds Universal, Modern TV, Space Saver and YIFY built-in profiles and per
         ->and($spaceSaver->isCustomized())->toBeFalse()
         ->and($yify->smart_quality)->toBeFalse()
         ->and($yify->enforce_max_bitrate)->toBeTrue()
-        ->and($yify->stereo_bitrate)->toBe(96)
+        ->and($yify->stereo_bitrate)->toBe(128)
+        ->and($yify->toPlaybackProfile()->targetBitrate)->toBeTrue()
         ->and($yify->subtitle_mode)->toBe(SubtitleMode::Remove)
         ->and($yify->isCustomized())->toBeFalse();
 
@@ -527,6 +528,56 @@ test('only keeps per-scene quality on together with smart quality, and leaves th
 })->with([
     'with smart quality' => [true, true],
     'with a fixed CRF' => [false, false],
+]);
+
+test('uses one quality mode at a time, and a target bitrate only for H.264', function (array $input, bool $targetBitrate, bool $smartQuality) {
+    $this->actingAs(User::factory()->create())
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'Predictable',
+            'smart_quality' => true,
+            'limit_max_bitrate' => true,
+            'enforce_max_bitrate' => true,
+            'max_bitrate_fhd' => 3000,
+            ...$input,
+        ]))
+        ->assertSessionHasNoErrors();
+
+    $profile = Profile::query()->where('name', 'Predictable')->firstOrFail()->toPlaybackProfile();
+
+    expect($profile->targetBitrate)->toBe($targetBitrate)
+        ->and($profile->smartQuality)->toBe($smartQuality)
+        ->and($profile->limitMaxBitrate)->toBe(! $targetBitrate)
+        ->and($profile->enforceMaxBitrate)->toBeTrue()
+        ->and($profile->maxBitrateFor(1920, 1080))->toBe(3000);
+})->with([
+    'target bitrate' => [['target_bitrate' => true], true, false],
+    'target bitrate without a separate maximum' => [['target_bitrate' => true, 'limit_max_bitrate' => true], true, false],
+    'target bitrate with H.265' => [['target_bitrate' => true, 'video_codec' => 'hevc'], false, true],
+    'no target bitrate' => [[], false, true],
+]);
+
+test('requires the bitrates when a profile aims for a target bitrate', function () {
+    $this->actingAs(User::factory()->create())
+        ->post(route('settings.profiles.store'), validProfilePayload(['target_bitrate' => true, 'max_bitrate_fhd' => null]))
+        ->assertSessionHasErrors('max_bitrate_fhd');
+});
+
+test('moves an unchanged YIFY profile to the target bitrate and leaves a changed one alone', function (array $changes, bool $expected) {
+    $migration = require database_path('migrations/2026_12_27_200000_add_target_bitrate_to_profiles_table.php');
+    $migration->down();
+
+    Profile::query()->where('builtin_key', Profile::BUILTIN_YIFY)->firstOrFail()->update(['stereo_bitrate' => 96, ...$changes]);
+
+    $migration->up();
+
+    $yify = Profile::query()->where('builtin_key', Profile::BUILTIN_YIFY)->firstOrFail();
+
+    expect($yify->target_bitrate)->toBe($expected)
+        ->and($yify->stereo_bitrate)->toBe($expected ? 128 : 96)
+        ->and($yify->isCustomized())->toBe(! $expected);
+})->with([
+    'unchanged' => [[], true],
+    'changed quality' => [['video_crf' => 23], false],
 ]);
 
 test('turns smart quality off for a profile that keeps HDR', function () {

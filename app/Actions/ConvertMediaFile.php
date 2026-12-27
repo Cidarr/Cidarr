@@ -34,6 +34,7 @@ final readonly class ConvertMediaFile
         private ReplaceOriginal $replaceOriginal,
         private FindOptimalCrf $findOptimalCrf,
         private EncodeScenes $encodeScenes,
+        private EncodeInTwoPasses $encodeInTwoPasses,
     ) {}
 
     public function plan(MediaInfo $source, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
@@ -175,7 +176,9 @@ final readonly class ConvertMediaFile
                 }
             }
 
-            $output = $this->runFfmpeg->handle($command, $onProgress, $onStart, $control);
+            $output = $command->isTwoPass()
+                ? $this->encodeInTwoPasses->handle($command, $source->duration, $onProgress, $onPhaseDetail, $onStart, $control)
+                : $this->runFfmpeg->handle($command, $onProgress, $onStart, $control);
 
             if ($onOutput !== null && $output !== null) {
                 $onOutput($output);

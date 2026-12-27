@@ -56,6 +56,7 @@ class ProfileController extends Controller
                 'smartQuality' => $profile->smart_quality,
                 'smartQualityTarget' => $profile->smart_quality_target,
                 'perSceneQuality' => $profile->per_scene_quality,
+                'targetBitrate' => $profile->target_bitrate,
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
                 'enforceMaxBitrate' => $profile->enforce_max_bitrate,
                 'bitrateLimits' => $profile->bitrateLimits(),
@@ -184,10 +185,20 @@ class ProfileController extends Controller
      */
     private function attributesFromRequest(ProfileRequest $request, ?Profile $existing = null): array
     {
-        $limitMaxBitrate = $request->boolean('limit_max_bitrate');
         $defaults = PlaybackProfile::universal();
 
-        $bitrateLadder = $limitMaxBitrate
+        $videoCodec = $request->has('video_codec')
+            ? VideoCodec::from($request->string('video_codec')->toString())
+            : ($existing !== null ? $existing->video_codec : $defaults->videoCodec);
+
+        $targetBitrate = $videoCodec === VideoCodec::H264
+            && ($request->has('target_bitrate')
+                ? $request->boolean('target_bitrate')
+                : ($existing !== null ? $existing->target_bitrate : $defaults->targetBitrate));
+
+        $limitMaxBitrate = ! $targetBitrate && $request->boolean('limit_max_bitrate');
+
+        $bitrateLadder = $limitMaxBitrate || $targetBitrate
             ? Profile::ladderFromLimits(
                 uhd: $request->integer('max_bitrate_uhd'),
                 fhd: $request->integer('max_bitrate_fhd'),
@@ -200,10 +211,6 @@ class ProfileController extends Controller
             ? ContainerFormat::from($request->string('container')->toString())
             : ($existing !== null ? $existing->container : $defaults->container);
 
-        $videoCodec = $request->has('video_codec')
-            ? VideoCodec::from($request->string('video_codec')->toString())
-            : ($existing !== null ? $existing->video_codec : $defaults->videoCodec);
-
         $hdrMode = $videoCodec->allowsHevc()
             ? ($request->has('hdr_mode')
                 ? HdrMode::from($request->string('hdr_mode')->toString())
@@ -215,7 +222,8 @@ class ProfileController extends Controller
                 ? $request->boolean('convert_dv_profile_5')
                 : ($existing !== null ? $existing->convert_dv_profile_5 : $defaults->convertDvProfile5));
 
-        $smartQuality = $hdrMode !== HdrMode::Keep
+        $smartQuality = ! $targetBitrate
+            && $hdrMode !== HdrMode::Keep
             && ($request->has('smart_quality')
                 ? $request->boolean('smart_quality')
                 : ($existing !== null ? $existing->smart_quality : $defaults->smartQuality));
@@ -264,8 +272,9 @@ class ProfileController extends Controller
                 && ($request->has('per_scene_quality')
                     ? $request->boolean('per_scene_quality')
                     : ($existing !== null ? $existing->per_scene_quality : $defaults->perSceneQuality)),
+            'target_bitrate' => $targetBitrate,
             'limit_max_bitrate' => $limitMaxBitrate,
-            'enforce_max_bitrate' => $limitMaxBitrate
+            'enforce_max_bitrate' => ($limitMaxBitrate || $targetBitrate)
                 && ($request->has('enforce_max_bitrate')
                     ? $request->boolean('enforce_max_bitrate')
                     : ($existing !== null ? $existing->enforce_max_bitrate : $defaults->enforceMaxBitrate)),

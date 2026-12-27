@@ -3,6 +3,7 @@
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ConvertMediaFile;
 use App\Actions\FindOptimalCrf;
+use App\Data\ConversionProgress;
 use App\Data\PlaybackProfile;
 use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
@@ -245,4 +246,24 @@ test('measures real VMAF samples with jellyfin-ffmpeg and picks an optimal CRF',
         ->and($result->crf)->toBeLessThanOrEqual(30)
         ->and($result->vmaf)->toBeGreaterThan(70.0)
         ->and($result->sampleCount)->toBe(1);
+});
+
+test('encodes to the target bitrate in two passes with one progress bar, and removes the statistics', function () {
+    $input = generateClip('Film [1080p].mkv', '-t', '8', '-crf', '5');
+    $output = Storage::path('Film [1080p].mp4');
+    $profile = new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::yify()), ['videoPreset' => 'ultrafast']));
+    $converter = app(ConvertMediaFile::class);
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $progress = collect();
+
+    $converter->handle($source, $profile, $converter->plan($source, $profile, $input, $output, forceReencode: true), $output, function (ConversionProgress $update) use ($progress): void {
+        $progress->push($update->seconds);
+    });
+
+    $video = app(AnalyseMediaFile::class)->handle($output)->primaryVideo();
+
+    expect($video?->bitRate)->toEqualWithDelta(750_000, 75_000)
+        ->and($progress->all())->toBe($progress->sort()->values()->all())
+        ->and($progress->last())->toEqualWithDelta($source->duration, 0.5)
+        ->and(Storage::files())->toEqualCanonicalizing(['Film [1080p].mkv', 'Film [1080p].mp4']);
 });

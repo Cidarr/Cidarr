@@ -36,6 +36,13 @@ final class PlanVideoTrack
         52 => ['maxFs' => 36_864, 'maxMbPerSec' => 2_073_600, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
     ];
 
+    private const int TARGET_BITRATE_PEAK = 31_250; // vbv_maxrate in the x264 settings of real YIFY files, which average 2,250 kb/s
+
+    /**
+     * @var array<string, float>
+     */
+    private const array BITRATE_COMPARED_TO_H264 = ['hevc' => 0.6, 'vp9' => 0.6, 'av1' => 0.5];
+
     public function willReencode(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, bool $forceReencode = false): bool
     {
         if ($forceReencode) {
@@ -49,7 +56,7 @@ final class PlanVideoTrack
         return $this->bitstreamFixTrack($video, $profile, $report) === null;
     }
 
-    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null, bool $forceReencode = false): PlannedTrack
+    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null, bool $forceReencode = false, ?int $sourceBitRate = null): PlannedTrack
     {
         if (! $forceReencode) {
             if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
@@ -98,8 +105,15 @@ final class PlanVideoTrack
             $burnSubtitle !== null ? "burn forced subtitle #{$burnSubtitle->index}" : null,
         ])->filter();
 
+        $rungLevel = $profile->targetBitrate && $rung['level'] === 40 ? 41 : $rung['level']; // Level 4.0 allows peaks up to 25 Mb/s and Level 4.1 up to 62.5 Mb/s
+        $level = $this->encodingLevel($width, $height, $frameRate ?? $video->frameRate, $rungLevel);
+        $levelPeakBitrate = intdiv(self::H264_LEVEL_LIMITS[$level]['maxBitRate'] * 5, 4 * 1000);
+        $peakBitrate = min(max(self::TARGET_BITRATE_PEAK, $rung['maxBitrate'] * 2), $levelPeakBitrate);
+        $averageBitrate = $this->averageBitrate($video, $sourceBitRate, min($rung['maxBitrate'], $peakBitrate));
+
         $smartQuality = "smart quality {$profile->smartQualityTarget}/100".($profile->perSceneQuality ? ' per scene' : '');
         $qualitySummary = match (true) {
+            $profile->targetBitrate => 'average bitrate '.Number::format($averageBitrate).' kb/s',
             $profile->smartQuality && $profile->limitMaxBitrate => "{$smartQuality}, up to ".self::formatBitrate($rung['maxBitrate']),
             $profile->smartQuality => $smartQuality,
             $profile->limitMaxBitrate && $profile->videoCrf === 22 => 'high quality, up to '.self::formatBitrate($rung['maxBitrate']),
@@ -127,13 +141,19 @@ final class PlanVideoTrack
             );
         }
 
-        $level = $this->encodingLevel($width, $height, $frameRate ?? $video->frameRate, $rung['level']);
-        $bitrateOptions = $profile->limitMaxBitrate
-            ? [
+        $rateControl = match (true) {
+            $profile->targetBitrate => [
+                '-b:{track}', "{$averageBitrate}k",
+                '-maxrate:{track}', "{$peakBitrate}k",
+                '-bufsize:{track}', "{$peakBitrate}k",
+            ],
+            $profile->limitMaxBitrate => [
+                '-crf:{track}', (string) $profile->videoCrf,
                 '-maxrate:{track}', "{$rung['maxBitrate']}k", // the VBV cap keeps peaks within what weak clients and remote streams can sustain
                 '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
-            ]
-            : [];
+            ],
+            default => ['-crf:{track}', (string) $profile->videoCrf], // constant quality: x264 spends what each scene needs, so simple or already-lean content comes out small
+        };
 
         return new PlannedTrack(
             type: 'v',
@@ -144,15 +164,24 @@ final class PlanVideoTrack
                 '-preset:{track}', $profile->videoPreset,
                 '-profile:{track}', 'high',
                 '-level:{track}', (string) ($level / 10),
-                '-crf:{track}', (string) $profile->videoCrf, // constant quality: x264 spends what each scene needs, so simple or already-lean content comes out small
-                ...$bitrateOptions,
+                ...$rateControl,
                 ...($video->hasClosedCaptions ? ['-a53cc:{track}', '0'] : []), // libx264 copies A/53 closed captions by default unless disabled
             ],
             step: "Encode video #{$video->index} to H.264 {$width}×{$height} ({$qualitySummary})"
                 .($changes->isEmpty() ? '' : ': '.$changes->join(', ', ' and ')).'.',
             mapSource: $filterComplex !== null ? '[vout]' : null,
             filterComplex: $filterComplex,
+            twoPass: $profile->targetBitrate,
         );
+    }
+
+    private function averageBitrate(VideoStream $video, ?int $sourceBitRate, int $target): int
+    {
+        if (! $sourceBitRate) {
+            return $target;
+        }
+
+        return max(1, min($target, (int) ($sourceBitRate / 1000 / (self::BITRATE_COMPARED_TO_H264[$video->codec] ?? 1.0))));
     }
 
     private function copyTrack(VideoStream $video, PlaybackProfile $profile, ?string $extraNote = null): PlannedTrack

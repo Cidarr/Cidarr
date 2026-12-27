@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Actions\ConvertMediaFile;
+use App\Actions\EncodeInTwoPasses;
 use App\Actions\EncodeScenes;
 use App\Actions\ReplaceOriginal;
 use App\Enums\ContainerFormat;
@@ -28,7 +29,9 @@ class RecoverConversions extends Command
                 ->get()
                 ->each(function (Conversion $conversion) use (&$messages): void {
                     foreach (ContainerFormat::cases() as $container) {
-                        File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($conversion->path, $container)));
+                        $partial = ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($conversion->path, $container));
+                        File::delete($partial);
+                        EncodeInTwoPasses::forget($partial);
                     }
 
                     File::delete(File::glob(addcslashes(File::dirname($conversion->path), '*?[]\\').'/.cidarr-sample-*'));

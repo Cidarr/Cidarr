@@ -358,22 +358,23 @@ final readonly class CheckPlaybackCompatibility
             ));
         }
 
-        if ($profile->limitMaxBitrate && $profile->enforceMaxBitrate) {
+        if (($profile->limitMaxBitrate || $profile->targetBitrate) && $profile->enforceMaxBitrate) {
             $outputSize = FrameSize::output($video, $profile);
             $maxBitrateKbps = $profile->maxBitrateFor($outputSize->width, $outputSize->height);
 
             if ($maxBitrateKbps !== null) {
-                $videoBitRate = $this->effectiveVideoBitRate($info, $video);
+                $videoBitRate = $info->videoBitRate();
                 $limitBps = (int) round($maxBitrateKbps * 1000 * 1.15);
 
                 if ($videoBitRate !== null && $videoBitRate > $limitBps) {
                     $actualKbps = Number::format($videoBitRate / 1000, maxPrecision: 0);
                     $limitKbps = Number::format($maxBitrateKbps);
+                    $limitName = $profile->targetBitrate ? 'target' : 'peak limit';
                     $checks->push(new CompatibilityCheck(
                         ProblemArea::Video,
                         'Video bitrate',
                         false,
-                        "The video bitrate ({$actualKbps} kb/s) is above the {$limitKbps} kb/s limit for {$outputSize->tier()}.",
+                        "The average video bitrate ({$actualKbps} kb/s) is above the {$limitKbps} kb/s {$limitName} for {$outputSize->tier()}.",
                     ));
                 } else {
                     $checks->push(new CompatibilityCheck(
@@ -387,21 +388,6 @@ final readonly class CheckPlaybackCompatibility
         }
 
         return $checks;
-    }
-
-    private function effectiveVideoBitRate(MediaInfo $info, VideoStream $video): ?int
-    {
-        if ($video->bitRate !== null) {
-            return $video->bitRate;
-        }
-
-        if ($info->bitRate === null) {
-            return null;
-        }
-
-        $audioBitRate = (int) $info->audioStreams->sum(fn (AudioStream $stream): int => $stream->bitRate ?? 0);
-
-        return max(0, $info->bitRate - $audioBitRate);
     }
 
     /**
