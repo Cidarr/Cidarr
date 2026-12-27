@@ -30,7 +30,7 @@ class RecoverConversions extends Command
                         File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($conversion->path, $container)));
                     }
 
-                    File::delete(File::glob(File::dirname($conversion->path).'/.cidarr-sample-*'));
+                    File::delete(File::glob(addcslashes(File::dirname($conversion->path), '*?[]\\').'/.cidarr-sample-*'));
 
                     if ($conversion->cancel_requested) {
                         $conversion->finish(ConversionStatus::Cancelled);

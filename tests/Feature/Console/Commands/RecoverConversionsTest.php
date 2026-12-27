@@ -34,11 +34,11 @@ test('requeues a conversion that was interrupted while converting, and removes i
     Storage::assertExists('movie.mkv');
 });
 
-test('requeues a conversion that was interrupted while sampling and removes leftover sample files', function () {
-    Storage::put('.cidarr-sample-abc-ref.mkv', 'ref');
-    Storage::put('.cidarr-sample-abc-enc.mkv', 'enc');
+test('requeues a conversion that was interrupted while sampling and removes leftover sample files', function (string $folder) {
+    Storage::put("{$folder}/.cidarr-sample-abc-ref.mkv", 'ref');
+    Storage::put("{$folder}/.cidarr-sample-abc-enc.mkv", 'enc');
     $conversion = Conversion::factory()->create([
-        'path' => Storage::path('movie.mkv'),
+        'path' => Storage::path("{$folder}/movie.mkv"),
         'status' => ConversionStatus::Sampling,
         'phase_detail' => 'Testing CRF 23 (pass 1 of 4)…',
     ]);
@@ -51,9 +51,9 @@ test('requeues a conversion that was interrupted while sampling and removes left
 
     expect($fresh?->status)->toBe(ConversionStatus::Queued)
         ->and($fresh?->phase_detail)->toBeNull();
-    Storage::assertMissing('.cidarr-sample-abc-ref.mkv');
-    Storage::assertMissing('.cidarr-sample-abc-enc.mkv');
-});
+    Storage::assertMissing("{$folder}/.cidarr-sample-abc-ref.mkv");
+    Storage::assertMissing("{$folder}/.cidarr-sample-abc-enc.mkv");
+})->with(['Film (2005)', 'Film (2005) [1080p]']);
 
 test('requeues a conversion that was interrupted while verifying', function () {
     Storage::put('.movie.mp4.partial', 'unverified');
