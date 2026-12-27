@@ -19,7 +19,14 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
 
     steps:
       - name: Checkout code
@@ -54,8 +61,8 @@ jobs:
           target: dev
           load: true
           tags: cidarr:ci-dev
-          cache-from: type=gha,scope=dev
-          cache-to: type=gha,mode=max,scope=dev
+          cache-from: type=gha,scope=dev-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=dev-${{ matrix.arch }}
 
       - name: Run CI checks and FFmpeg tests
         run: |
@@ -110,7 +117,9 @@ jobs:
           tags: cidarr:smoke
           build-args: |
             CIDARR_VERSION=3.0.0-smoke
-          cache-from: type=gha,scope=prod-${{ matrix.arch }}
+          cache-from: |
+            type=gha,scope=prod-${{ matrix.arch }}
+            type=gha,scope=dev-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=prod-${{ matrix.arch }}
 
       - name: Boot container and verify services
@@ -217,7 +226,9 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             CIDARR_VERSION=${{ github.event_name == 'release' && steps.meta.outputs.version || 'dev' }}
-          cache-from: type=gha,scope=prod-${{ matrix.arch }}
+          cache-from: |
+            type=gha,scope=prod-${{ matrix.arch }}
+            type=gha,scope=dev-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=prod-${{ matrix.arch }}
 
       - name: Export digest

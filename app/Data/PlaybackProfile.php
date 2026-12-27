@@ -39,13 +39,13 @@ final readonly class PlaybackProfile
     ];
 
     /**
-     * @var array<int, array{value: int, score: int, label: string, description: string}>
+     * @var array<int, array{value: int, label: string, description: string}>
      */
     public const array SMART_QUALITY_TARGETS = [
-        ['value' => 38, 'score' => 88, 'label' => 'Compact (88/100)', 'description' => 'Smaller files with good visual quality'],
-        ['value' => 40, 'score' => 92, 'label' => 'Balanced (92/100)', 'description' => 'Great balance of size and detail'],
-        ['value' => 42, 'score' => 95, 'label' => 'High (95/100)', 'description' => 'Visually transparent (recommended)'],
-        ['value' => 44, 'score' => 97, 'label' => 'Very High (97/100)', 'description' => 'Near-lossless detail, larger files'],
+        ['value' => 90, 'label' => 'Compact (90/100)', 'description' => 'Smaller files with good visual quality'],
+        ['value' => 93, 'label' => 'Balanced (93/100)', 'description' => 'Great balance of size and detail'],
+        ['value' => 95, 'label' => 'High (95/100)', 'description' => 'Visually transparent (recommended)'],
+        ['value' => 97, 'label' => 'Very High (97/100)', 'description' => 'Near-lossless detail, larger files'],
     ];
 
     /**
@@ -87,7 +87,7 @@ final readonly class PlaybackProfile
         public bool $convertDvProfile5 = false,
         public bool $enforceMaxBitrate = false,
         public bool $smartQuality = false,
-        public int $smartQualityTarget = 42,
+        public int $smartQualityTarget = 95,
         public bool $keepMainSubtitleOnly = false,
     ) {}
 
@@ -108,7 +108,7 @@ final readonly class PlaybackProfile
             surroundBitrate: 640,
             limitMaxBitrate: false,
             smartQuality: true,
-            smartQualityTarget: 42,
+            smartQualityTarget: 95,
         );
     }
 
@@ -157,7 +157,7 @@ final readonly class PlaybackProfile
             videoCodec: VideoCodec::Hevc,
             hdrMode: HdrMode::Tonemap,
             smartQuality: true,
-            smartQualityTarget: 40,
+            smartQualityTarget: 93,
         );
     }
 
@@ -214,22 +214,6 @@ final readonly class PlaybackProfile
             ?? $rungs->last();
 
         return $rung !== null ? (int) $rung['maxBitrate'] : null;
-    }
-
-    public static function qualityScore(float $xpsnr): int
-    {
-        return (int) round(match (true) {
-            $xpsnr <= 20.0 => max(0.0, $xpsnr),
-            $xpsnr <= 30.0 => 20.0 + (($xpsnr - 20.0) * 4.5),
-            $xpsnr <= 34.0 => 65.0 + (($xpsnr - 30.0) * 3.25),
-            $xpsnr <= 38.0 => 78.0 + (($xpsnr - 34.0) * 2.5),
-            $xpsnr <= 40.0 => 88.0 + (($xpsnr - 38.0) * 2.0),
-            $xpsnr <= 42.0 => 92.0 + (($xpsnr - 40.0) * 1.5),
-            $xpsnr <= 44.0 => 95.0 + (($xpsnr - 42.0) * 1.0),
-            $xpsnr <= 48.0 => 97.0 + (($xpsnr - 44.0) * 0.5),
-            $xpsnr <= 54.0 => 99.0 + (($xpsnr - 48.0) / 6.0),
-            default => 100.0,
-        });
     }
 
     public static function recommendedMaxLevel(?int $maxLongSide, ?int $maxShortSide, ?float $maxFrameRate): int

@@ -138,7 +138,7 @@ test('keeps rules_hash stable on rename and updates it when rules change', funct
             'video_preset' => 'medium',
             'video_crf' => 22,
             'smart_quality' => true,
-            'smart_quality_target' => 42,
+            'smart_quality_target' => 95,
             'limit_max_bitrate' => false,
             'max_bitrate_uhd' => 12000,
             'max_bitrate_fhd' => 6000,
@@ -444,12 +444,12 @@ test('seeds Universal, Modern TV, Space Saver and YIFY built-in profiles and per
     $yify = Profile::query()->where('builtin_key', Profile::BUILTIN_YIFY)->firstOrFail();
 
     expect($universal->smart_quality)->toBeTrue()
-        ->and($universal->smart_quality_target)->toBe(42)
+        ->and($universal->smart_quality_target)->toBe(95)
         ->and($universal->isCustomized())->toBeFalse()
         ->and($modernTv->smart_quality)->toBeFalse()
         ->and($modernTv->isCustomized())->toBeFalse()
         ->and($spaceSaver->smart_quality)->toBeTrue()
-        ->and($spaceSaver->smart_quality_target)->toBe(40)
+        ->and($spaceSaver->smart_quality_target)->toBe(93)
         ->and($spaceSaver->isCustomized())->toBeFalse()
         ->and($yify->smart_quality)->toBeFalse()
         ->and($yify->enforce_max_bitrate)->toBeTrue()
@@ -484,7 +484,7 @@ test('persists smart quality settings and updates rules_hash', function () {
         ->post(route('settings.profiles.store'), validProfilePayload([
             'name' => 'Auto Quality',
             'smart_quality' => true,
-            'smart_quality_target' => 40,
+            'smart_quality_target' => 93,
         ]))
         ->assertRedirect()
         ->assertSessionHasNoErrors();
@@ -492,11 +492,11 @@ test('persists smart quality settings and updates rules_hash', function () {
     $created = Profile::query()->where('name', 'Auto Quality')->firstOrFail();
 
     expect($created->smart_quality)->toBeTrue()
-        ->and($created->smart_quality_target)->toBe(40)
+        ->and($created->smart_quality_target)->toBe(93)
         ->and($created->toPlaybackProfile()->smartQuality)->toBeTrue()
-        ->and($created->toPlaybackProfile()->smartQualityTarget)->toBe(40);
+        ->and($created->toPlaybackProfile()->smartQualityTarget)->toBe(93);
 
-    $universal->update(['smart_quality' => false, 'smart_quality_target' => 44]);
+    $universal->update(['smart_quality' => false, 'smart_quality_target' => 97]);
 
     expect($universal->fresh()->rules_hash)->not->toBe($originalHash);
 
@@ -505,7 +505,7 @@ test('persists smart quality settings and updates rules_hash', function () {
         ->assertSessionHasNoErrors();
 
     expect($universal->fresh()->smart_quality)->toBeTrue()
-        ->and($universal->fresh()->smart_quality_target)->toBe(42)
+        ->and($universal->fresh()->smart_quality_target)->toBe(95)
         ->and($universal->fresh()->rules_hash)->toBe($originalHash);
 });
 
@@ -518,7 +518,7 @@ test('turns smart quality off for a profile that keeps HDR', function () {
             'video_codec' => 'h264_hevc',
             'hdr_mode' => 'keep',
             'smart_quality' => true,
-            'smart_quality_target' => 42,
+            'smart_quality_target' => 95,
         ]))
         ->assertRedirect()
         ->assertSessionHasNoErrors();

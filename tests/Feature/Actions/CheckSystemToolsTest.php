@@ -45,13 +45,14 @@ test('reports each missing feature Cidarr relies on', function (array $fakeOptio
     expect(systemToolMessages())->toBe([Str::replace(':path', PHP_BINARY, $message)]);
 })->with([
     'tonemapx' => [['hasTonemapx' => false], "ffmpeg at :path has no tonemapx filter, so Cidarr can't convert HDR or Dolby Vision files."],
+    'libvmaf' => [['hasLibvmaf' => false], "ffmpeg at :path has no libvmaf filter, so Smart Quality can't measure quality. Conversions use the profile's fixed CRF instead."],
     'libx264' => [['hasLibx264' => false], "ffmpeg at :path has no libx264 encoder, so Cidarr can't convert video."],
     '-only_first_vframe' => [['hasOnlyFirstVframe' => false], "ffprobe at :path has no -only_first_vframe option, so Cidarr can't read HDR10+ and interlacing details."],
     'findmnt' => [['hasFindmnt' => false], 'findmnt (from util-linux) was not found. Cidarr needs it to tell which disk a file is on, for Disk Space and the recycle bin.'],
 ]);
 
-test('requires the jellyfin-ffmpeg version the Docker image pins', function () {
-    $pinned = Str::match('/jellyfin-ffmpeg=(\d+\.\d+)\./', File::get(base_path('Dockerfile')));
+test('requires the jellyfin-ffmpeg version the Docker image builds', function () {
+    $built = Str::match('#jellyfin-ffmpeg/archive/refs/tags/v(\d+\.\d+)\.#', File::get(base_path('Dockerfile')));
 
-    expect((require base_path('config/cidarr.php'))['ffmpeg_version'])->toBe($pinned);
+    expect((require base_path('config/cidarr.php'))['ffmpeg_version'])->toBe($built);
 });

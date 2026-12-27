@@ -35,6 +35,9 @@ final class CheckSystemTools
             $this->outputContains([$path, '-hide_banner', '-filters'], '/^\s*\S+\s+tonemapx\s/m')
                 ? null
                 : $this->error("ffmpeg at {$path} has no tonemapx filter, so Cidarr can't convert HDR or Dolby Vision files."),
+            $this->outputContains([$path, '-hide_banner', '-filters'], '/^\s*\S+\s+libvmaf\s/m')
+                ? null
+                : new HealthCheck(HealthCheckResult::Warning, "ffmpeg at {$path} has no libvmaf filter, so Smart Quality can't measure quality. Conversions use the profile's fixed CRF instead."),
             $this->outputContains([$path, '-hide_banner', '-encoders'], '/^\s*\S+\s+libx264\s/m')
                 ? null
                 : $this->error("ffmpeg at {$path} has no libx264 encoder, so Cidarr can't convert video."),

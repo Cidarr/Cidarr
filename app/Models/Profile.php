@@ -407,7 +407,7 @@ class Profile extends Model
 
         if ((bool) ($rules['smart_quality'] ?? false)) {
             $payload['smart_quality'] = true;
-            $payload['smart_quality_target'] = (int) ($rules['smart_quality_target'] ?? 42);
+            $payload['smart_quality_target'] = (int) ($rules['smart_quality_target'] ?? 95);
         }
 
         if ($subtitleModeValue !== SubtitleMode::Remove->value && (bool) ($rules['keep_main_subtitle_only'] ?? false)) {
@@ -647,7 +647,7 @@ class Profile extends Model
             convertDvProfile5: $hdrMode === HdrMode::Keep && (bool) $this->convert_dv_profile_5,
             enforceMaxBitrate: $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
             smartQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality,
-            smartQualityTarget: (int) ($this->smart_quality_target ?: 42),
+            smartQualityTarget: (int) ($this->smart_quality_target ?: 95),
         );
     }
 
@@ -697,7 +697,7 @@ class Profile extends Model
             'video_preset' => $this->video_preset,
             'video_crf' => $this->video_crf,
             'smart_quality' => (bool) $this->smart_quality,
-            'smart_quality_target' => (int) ($this->smart_quality_target ?: 42),
+            'smart_quality_target' => (int) ($this->smart_quality_target ?: 95),
             'limit_max_bitrate' => $this->limit_max_bitrate,
             'enforce_max_bitrate' => $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
             'bitrate_ladder' => $this->bitrate_ladder,

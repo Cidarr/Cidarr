@@ -95,10 +95,9 @@ final class PlanVideoTrack
             $burnSubtitle !== null ? "burn forced subtitle #{$burnSubtitle->index}" : null,
         ])->filter();
 
-        $smartQualityScore = PlaybackProfile::qualityScore($profile->smartQualityTarget);
         $qualitySummary = match (true) {
-            $profile->smartQuality && $profile->limitMaxBitrate => "smart quality {$smartQualityScore}/100, up to ".self::formatBitrate($rung['maxBitrate']),
-            $profile->smartQuality => "smart quality {$smartQualityScore}/100",
+            $profile->smartQuality && $profile->limitMaxBitrate => "smart quality {$profile->smartQualityTarget}/100, up to ".self::formatBitrate($rung['maxBitrate']),
+            $profile->smartQuality => "smart quality {$profile->smartQualityTarget}/100",
             $profile->limitMaxBitrate && $profile->videoCrf === 22 => 'high quality, up to '.self::formatBitrate($rung['maxBitrate']),
             $profile->limitMaxBitrate => "CRF {$profile->videoCrf}, up to ".self::formatBitrate($rung['maxBitrate']),
             default => "CRF {$profile->videoCrf}",

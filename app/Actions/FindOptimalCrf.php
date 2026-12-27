@@ -6,6 +6,9 @@ use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
 use App\Data\SmartQualityResult;
+use App\Data\VideoStream;
+use App\Exceptions\InvalidFfprobeOutput;
+use App\Exceptions\ProbeFailed;
 use App\Support\ConversionControl;
 use App\Support\PausableProcess;
 use Closure;
@@ -29,6 +32,12 @@ final class FindOptimalCrf
     private const int MAX_PASSES = 4;
 
     private const int STEP_TIMEOUT_SECONDS = 300;
+
+    private const float HIGH_FRAME_RATE = 50.0;
+
+    private const int VMAF_THREADS = 4;
+
+    public function __construct(private readonly AnalyseMediaFile $analyseMediaFile) {}
 
     /**
      * @param  (Closure(string): void)|null  $onProgress
@@ -81,6 +90,13 @@ final class FindOptimalCrf
                 return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
             }
 
+            $reference = $this->probeReferenceClip($refPath);
+
+            if ($reference === null) {
+                return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
+            }
+
+            $vmafFilter = self::vmafFilter($reference);
             $low = self::MIN_CRF;
             $high = self::MAX_CRF;
             $bestCrf = null;
@@ -101,7 +117,7 @@ final class FindOptimalCrf
 
                 $this->reportProgress($onProgress, "Measuring quality for CRF {$mid} (pass {$pass} of ".self::MAX_PASSES.')…');
 
-                $score = $this->measureXpsnr($encPath, $refPath, $onStart, $control);
+                $score = $this->measureVmaf($encPath, $refPath, $vmafFilter, $onStart, $control);
 
                 if ($score === null) {
                     return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
@@ -153,39 +169,30 @@ final class FindOptimalCrf
             ->all();
     }
 
-    public static function parseXpsnr(string $stderr): ?float
+    private static function vmafFilter(VideoStream $reference): string
     {
-        $lastLine = Str::of($stderr)
-            ->explode("\n")
-            ->filter(fn (string $line): bool => Str::contains($line, 'XPSNR'))
-            ->last();
+        $longSide = max($reference->width, $reference->height);
+        $shortSide = min($reference->width, $reference->height);
+        $isUhd = $longSide > 2560 || $shortSide > 1440;
+        $isHighFrameRate = ($reference->frameRate?->value() ?? 0.0) >= self::HIGH_FRAME_RATE;
 
-        if (! is_string($lastLine)) {
-            return null;
-        }
+        $model = 'vmaf_v1.0.16_'.($isHighFrameRate ? 'hfr_' : '').($isUhd ? '1d5h_2160' : '3d0h');
 
-        $values = collect(['y', 'u', 'v'])->map(function (string $plane) use ($lastLine): ?float {
-            $raw = Str::match("/{$plane}:\s*([0-9.]+|inf)/i", $lastLine);
+        [$modelLongSide, $modelShortSide] = $isUhd ? [3840, 2160] : [1920, 1080];
+        $size = $reference->width >= $reference->height ? "{$modelLongSide}:{$modelShortSide}" : "{$modelShortSide}:{$modelLongSide}";
 
-            if ($raw === '') {
-                return null;
-            }
+        // The models score a picture that fills a 1080p or 4K screen, so smaller video is scaled up the way a player would show it
+        $scale = $longSide < $modelLongSide * 0.9 && $shortSide < $modelShortSide * 0.9
+            ? "scale={$size}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic,"
+            : '';
 
-            return Str::lower($raw) === 'inf' ? 60.0 : (float) $raw;
-        });
+        // Netflix advises measuring at 10-bit, also for 8-bit video, because VMAF v1 then detects banding better:
+        // https://github.com/Netflix/vmaf/blob/v3.2.1/resource/doc/models_v1.md
+        $prepare = "format=yuv420p10le,{$scale}settb=AVTB,setpts=PTS-STARTPTS";
 
-        if ($values->contains(null)) {
-            return null;
-        }
-
-        /** @var float $y */
-        $y = $values[0];
-        /** @var float $u */
-        $u = $values[1];
-        /** @var float $v */
-        $v = $values[2];
-
-        return round((4 * $y + $u + $v) / 6, 4);
+        // libvmaf takes the encoded video first and the reference second. It uses one thread unless n_threads is set.
+        return "[0:v]{$prepare}[encoded];[1:v]{$prepare}[reference];"
+            ."[encoded][reference]libvmaf=model=version={$model}:n_threads=".self::VMAF_THREADS.':ts_sync_mode=nearest';
     }
 
     /**
@@ -274,10 +281,19 @@ final class FindOptimalCrf
         return $this->runStep($args, $onStart, $control)->successful();
     }
 
+    private function probeReferenceClip(string $refPath): ?VideoStream
+    {
+        try {
+            return $this->analyseMediaFile->handle($refPath)->primaryVideo();
+        } catch (ProbeFailed|InvalidFfprobeOutput) {
+            return null;
+        }
+    }
+
     /**
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function measureXpsnr(string $encPath, string $refPath, ?Closure $onStart, ?ConversionControl $control): ?float
+    private function measureVmaf(string $encPath, string $refPath, string $vmafFilter, ?Closure $onStart, ?ConversionControl $control): ?float
     {
         $result = $this->runStep([
             config()->string('cidarr.ffmpeg'),
@@ -285,16 +301,14 @@ final class FindOptimalCrf
             '-nostdin',
             '-i', $encPath,
             '-i', $refPath,
-            '-lavfi', 'xpsnr',
+            '-lavfi', $vmafFilter,
             '-f', 'null',
             '-',
         ], $onStart, $control);
 
-        if ($result->failed()) {
-            return null;
-        }
+        $score = Str::match('/VMAF score: ([0-9.]+)/', $result->errorOutput());
 
-        return self::parseXpsnr($result->errorOutput());
+        return $result->successful() && $score !== '' ? (float) $score : null;
     }
 
     /**

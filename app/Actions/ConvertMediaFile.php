@@ -29,7 +29,7 @@ final readonly class ConvertMediaFile
         private AnalyseMediaFile $analyseMediaFile,
         private VerifyConversion $verifyConversion,
         private ReplaceOriginal $replaceOriginal,
-        private FindOptimalCrf $findOptimalCrf = new FindOptimalCrf,
+        private FindOptimalCrf $findOptimalCrf,
     ) {}
 
     public function plan(MediaInfo $source, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
@@ -142,16 +142,15 @@ final readonly class ConvertMediaFile
                     control: $control,
                 );
 
-                if (! $smart->usedFallback && $smart->xpsnr !== null) {
-                    $qualityScore = PlaybackProfile::qualityScore($smart->xpsnr);
-                    $xpsnr = Number::format($smart->xpsnr, maxPrecision: 1);
-                    $command = $command->withCrf($smart->crf, "CRF {$smart->crf}, quality {$qualityScore}/100 from {$smart->sampleCount} samples");
+                if (! $smart->usedFallback && $smart->vmaf !== null) {
+                    $vmaf = Number::format($smart->vmaf, maxPrecision: 1);
+                    $command = $command->withCrf($smart->crf, "CRF {$smart->crf}, VMAF {$vmaf} from {$smart->sampleCount} samples");
 
                     if ($onCommandUpdated !== null) {
                         $onCommandUpdated($command);
                     }
 
-                    Log::info("Smart quality selected CRF {$smart->crf} (quality {$qualityScore}/100, XPSNR {$xpsnr} dB) for {$source->fileName}.");
+                    Log::info("Smart quality selected CRF {$smart->crf} (VMAF {$vmaf}) for {$source->fileName}.");
                 }
 
                 if ($onPhase !== null) {

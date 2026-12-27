@@ -73,7 +73,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [x] Keep 4K and 50 or 60 fps.
 - [x] Encode at constant quality (CRF 22), with a maximum bitrate for each resolution.
 - [x] Quality settings for the CRF value, the encoding speed and the maximum bitrate for each resolution. You can turn the maximum bitrate off. A slower x264 preset such as `slow` makes files about 10% smaller.
-- [x] Optional smart quality. Cidarr encodes short samples, measures perceptual quality with XPSNR and picks the CRF value that reaches your target quality.
+- [x] Optional smart quality. Cidarr encodes short samples, measures perceptual quality with VMAF and picks the CRF value that reaches your target quality.
 - [x] Support for Dolby Vision sources.
 - [x] Add a default AAC stereo track for each language, made from the main track and never from the commentary. Keep other AAC, AC3 and EAC3 tracks. Convert DTS, TrueHD, FLAC and PCM.
 - [x] Optionally leave audio untouched (100% passthrough in MKV; converts only codecs MP4 cannot hold).
@@ -147,7 +147,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [x] A development container that is separate from any live setup.
 - [x] A log file at `/config/log/cidarr.log`.
 - [x] Test clips and samples from real libraries to test against.
-- [x] A fixed ffmpeg version in the image (`jellyfin-ffmpeg=8.1.3_p1-r1`).
+- [x] A fixed ffmpeg version in the image (`jellyfin-ffmpeg` 8.1.3-2, built from source with VMAF).
 - [x] Automated checks and tests for every change.
 - [x] Automatic update proposals for the packages Cidarr depends on.
 - [x] Images for amd64 and arm64 on Docker Hub and the GitHub Container Registry. Cdarr v1 supported only amd64.

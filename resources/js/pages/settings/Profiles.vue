@@ -64,7 +64,6 @@ type ModalTab = 'general' | 'video' | 'audio' | 'subtitles';
 
 type SmartQualityTargetOption = {
     value: number;
-    score: number;
     label: string;
     description: string;
 };
@@ -214,18 +213,6 @@ const frameRateOptions: {
     { value: 'unlimited', label: 'Original (no limit)', fps: null },
 ];
 
-function smartQualityScore(target: number): number {
-    const match = props.smartQualityTargets.find(
-        (option) => option.value === target,
-    );
-
-    if (match) {
-        return match.score;
-    }
-
-    return Math.min(100, Math.max(0, Math.round(88 + (target - 38) * 1.5)));
-}
-
 const generalErrorFields = [
     'name',
     'is_default',
@@ -307,7 +294,7 @@ const form = useForm({
     video_preset: 'medium',
     video_crf: 22,
     smart_quality: false,
-    smart_quality_target: 42,
+    smart_quality_target: 95,
     limit_max_bitrate: false,
     enforce_max_bitrate: false,
     max_bitrate_uhd: props.defaultBitrateLimits.uhd,
@@ -643,7 +630,7 @@ const liveSummary = computed(() => {
         allowsHevc.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
 
     const qualityLabel = usesSmartQuality.value
-        ? `Smart ${smartQualityScore(form.smart_quality_target)}/100 (${form.video_preset})`
+        ? `Smart ${form.smart_quality_target}/100 (${form.video_preset})`
         : `CRF ${form.video_crf} (${form.video_preset})`;
 
     const summaryParts = [
@@ -888,7 +875,7 @@ function openAdd(): void {
     form.video_preset = 'medium';
     form.video_crf = 22;
     form.smart_quality = true;
-    form.smart_quality_target = 42;
+    form.smart_quality_target = 95;
     form.limit_max_bitrate = false;
     form.enforce_max_bitrate = false;
     form.max_bitrate_uhd = props.defaultBitrateLimits.uhd;
@@ -1067,7 +1054,7 @@ const builtInDescriptions: Record<string, string> = {
     modern_tv:
         'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV, and re-encodes at CRF 22 only when needed.',
     space_saver:
-        'Shrinks library size with H.265 (converting H.264 too), Smart Quality (92/100 auto-CRF, slow preset) and a single stereo track per language.',
+        'Shrinks library size with H.265 (converting H.264 too), Smart Quality (93/100 auto-CRF, slow preset) and a single stereo track per language.',
     yify: 'Classic compact YIFY / YTS style — H.264 MP4 capped to 2.25 Mb/s (1080p) / 1.15 Mb/s (720p), 96 kb/s stereo audio and no subtitles. Shrinks bloated files too.',
 };
 
@@ -1144,7 +1131,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     ·
                                     {{
                                         profile.smartQuality
-                                            ? `Smart ${smartQualityScore(profile.smartQualityTarget)}/100`
+                                            ? `Smart ${profile.smartQualityTarget}/100`
                                             : `CRF ${profile.videoCrf}`
                                     }}
                                     ·
@@ -2119,8 +2106,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     </Select>
                                     <p class="text-xs text-muted-foreground">
                                         Samples 5 short clips across the movie,
-                                        measures visual quality on a 0–100
-                                        scale, and picks the highest CRF that
+                                        measures visual quality with VMAF
+                                        (0–100), and picks the highest CRF that
                                         still reaches your target. Falls back to
                                         CRF {{ form.video_crf }} on clips under
                                         1 minute.

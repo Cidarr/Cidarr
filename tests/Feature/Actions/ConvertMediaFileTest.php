@@ -204,7 +204,7 @@ test('remuxes HEVC MKV into MP4 with hvc1 tag and passes verification under an H
         ->and($converted->primaryVideo()?->bitDepth)->toBe(10);
 });
 
-test('measures real XPSNR samples with jellyfin-ffmpeg and picks an optimal CRF', function () {
+test('measures real VMAF samples with jellyfin-ffmpeg and picks an optimal CRF', function () {
     $input = Storage::path('smart-source.mkv');
     $output = Storage::path('smart-output.mp4');
 
@@ -233,7 +233,7 @@ test('measures real XPSNR samples with jellyfin-ffmpeg and picks an optimal CRF'
         stereoBitrate: $universal->stereoBitrate,
         surroundBitrate: $universal->surroundBitrate,
         smartQuality: true,
-        smartQualityTarget: 40,
+        smartQualityTarget: 93,
     );
 
     $source = app(AnalyseMediaFile::class)->handle($input);
@@ -243,6 +243,6 @@ test('measures real XPSNR samples with jellyfin-ffmpeg and picks an optimal CRF'
     expect($result->usedFallback)->toBeFalse()
         ->and($result->crf)->toBeGreaterThanOrEqual(16)
         ->and($result->crf)->toBeLessThanOrEqual(30)
-        ->and($result->xpsnr)->toBeGreaterThan(35.0)
+        ->and($result->vmaf)->toBeGreaterThan(70.0)
         ->and($result->sampleCount)->toBe(1);
 });

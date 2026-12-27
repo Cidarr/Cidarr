@@ -13,8 +13,9 @@ use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
-function smartQualityProfile(int $target = 42, int $fallbackCrf = 22): PlaybackProfile
+function smartQualityProfile(int $target = 95, int $fallbackCrf = 22): PlaybackProfile
 {
     $universal = PlaybackProfile::universal();
 
@@ -36,21 +37,17 @@ function smartQualityProfile(int $target = 42, int $fallbackCrf = 22): PlaybackP
     );
 }
 
-test('parses weighted XPSNR scores from ffmpeg stderr output and maps them to 0-100 quality scores', function () {
-    $stderr = "[Parsed_xpsnr_0 @ 0x7c209b331640] XPSNR  y: 43.0000  u: 40.0000  v: 40.0000  (minimum: 40.0000)\n";
+function referenceClipProbe(int $width, int $height, string $frameRate): string
+{
+    return collect([
+        'format' => ['filename' => 'ref.mkv', 'format_name' => 'matroska,webm', 'duration' => '30.0'],
+        'streams' => [['index' => 0, ...compliantVideo(['codec_name' => 'ffv1', 'width' => $width, 'height' => $height, 'avg_frame_rate' => $frameRate, 'r_frame_rate' => $frameRate])]],
+    ])->toJson();
+}
 
-    expect(FindOptimalCrf::parseXpsnr($stderr))->toBe(42.0)
-        ->and(FindOptimalCrf::parseXpsnr('no metric here'))->toBeNull()
-        ->and(PlaybackProfile::qualityScore(38.0))->toBe(88)
-        ->and(PlaybackProfile::qualityScore(40.0))->toBe(92)
-        ->and(PlaybackProfile::qualityScore(42.0))->toBe(95)
-        ->and(PlaybackProfile::qualityScore(42.2))->toBe(95)
-        ->and(PlaybackProfile::qualityScore(44.0))->toBe(97);
-});
-
-test('binary searches to the highest CRF that meets the target XPSNR and cleans up sample files', function () {
+test('binary searches to the highest CRF that meets the target VMAF score and cleans up sample files', function () {
     Storage::fake();
-    $profile = smartQualityProfile(target: 42);
+    $profile = smartQualityProfile(target: 95);
     $source = new ParseFfprobeOutput()->handle([
         'format' => ['filename' => 'movie.mkv', 'format_name' => 'matroska,webm', 'duration' => '3600.0'],
         'streams' => [
@@ -73,17 +70,13 @@ test('binary searches to the highest CRF that meets the target XPSNR and cleans 
         '*' => function (PendingProcess $process) use (&$triedCrfs, &$lastCrf) {
             $args = $process->command;
 
-            if (in_array('xpsnr', $args, true)) {
-                // Synthetic curve: CRF 25 -> 42.2 dB, CRF 26 -> 41.4 dB
-                $score = 42.2 - (($lastCrf - 25) * 0.8);
+            if ($args[0] === config()->string('cidarr.ffprobe')) {
+                return Process::result(output: referenceClipProbe(1920, 1080, '24/1'));
+            }
 
-                return Process::result(errorOutput: sprintf(
-                    '[Parsed_xpsnr_0 @ 0x1] XPSNR  y: %.4f  u: %.4f  v: %.4f  (minimum: %.4f)',
-                    $score,
-                    $score,
-                    $score,
-                    $score,
-                ));
+            if (in_array('-lavfi', $args, true)) {
+                // Synthetic curve: CRF 25 -> 95.2, CRF 26 -> 94.4
+                return Process::result(errorOutput: sprintf('[Parsed_libvmaf_6 @ 0x1] VMAF score: %.6f', 95.2 - (($lastCrf - 25) * 0.8)));
             }
 
             $crfIndex = array_search('-crf', $args, true);
@@ -116,7 +109,7 @@ test('binary searches to the highest CRF that meets the target XPSNR and cleans 
 
     expect($result->usedFallback)->toBeFalse()
         ->and($result->crf)->toBe(25)
-        ->and($result->xpsnr)->toBe(42.2)
+        ->and($result->vmaf)->toBe(95.2)
         ->and($result->sampleCount)->toBe(5)
         ->and(count($triedCrfs))->toBeLessThanOrEqual(4)
         ->and($progress[0])->toBe('Extracting 5 reference samples…')
@@ -124,9 +117,51 @@ test('binary searches to the highest CRF that meets the target XPSNR and cleans 
         ->and(Storage::allFiles())->toBe([]);
 });
 
+test('measures with the VMAF model made for the size and frame rate of the video', function (int $width, int $height, string $frameRate, string $model, ?string $scale) {
+    Storage::fake();
+    $source = new ParseFfprobeOutput()->handle([
+        'format' => ['filename' => 'movie.mkv', 'format_name' => 'matroska,webm', 'duration' => '3600.0'],
+        'streams' => [['index' => 0, ...compliantVideo(['codec_name' => 'hevc'])]],
+    ]);
+    $profile = smartQualityProfile();
+    $command = new BuildFfmpegCommand(
+        new CheckPlaybackCompatibility(new PickMainAudioTracks),
+        new PlanVideoTrack,
+        new PlanAudioTracks,
+        new PlanSubtitleTracks,
+    )->handle($source, $profile, Storage::path('movie.mkv'), Storage::path('.movie.mp4.partial'));
+
+    $filter = null;
+
+    Process::fake(['*' => function (PendingProcess $process) use (&$filter, $width, $height, $frameRate) {
+        $args = collect($process->command);
+
+        if ($args->first() === config()->string('cidarr.ffprobe')) {
+            return Process::result(output: referenceClipProbe($width, $height, $frameRate));
+        }
+
+        $filter = $args->after('-lavfi') ?? $filter;
+
+        return Process::result(errorOutput: 'VMAF score: 96.000000');
+    }]);
+
+    app(FindOptimalCrf::class)->handle($source, $profile, $command, Storage::path(''));
+
+    expect($filter)->toContain("model=version={$model}:")
+        ->and(Str::match('/scale=(\d+:\d+)/', $filter))->toBe($scale ?? '');
+})->with([
+    '1080p' => [1920, 1080, '24000/1001', 'vmaf_v1.0.16_3d0h', null],
+    '1080p at 60 fps' => [1920, 1080, '60000/1001', 'vmaf_v1.0.16_hfr_3d0h', null],
+    'widescreen 1080p' => [1920, 800, '24/1', 'vmaf_v1.0.16_3d0h', null],
+    '4K' => [3840, 1600, '24/1', 'vmaf_v1.0.16_1d5h_2160', null],
+    '4K at 50 fps' => [3840, 2160, '50/1', 'vmaf_v1.0.16_hfr_1d5h_2160', null],
+    'DVD is scaled up to 1080p' => [1024, 576, '25/1', 'vmaf_v1.0.16_3d0h', '1920:1080'],
+    'portrait phone video is scaled up to 1080p' => [720, 1280, '30/1', 'vmaf_v1.0.16_3d0h', '1080:1920'],
+]);
+
 test('falls back to profile CRF for short videos or when sampling fails', function () {
     Storage::fake();
-    $profile = smartQualityProfile(target: 42, fallbackCrf: 21);
+    $profile = smartQualityProfile(target: 95, fallbackCrf: 21);
 
     $shortSource = new ParseFfprobeOutput()->handle([
         'format' => ['filename' => 'clip.mkv', 'format_name' => 'matroska,webm', 'duration' => '30.0'],

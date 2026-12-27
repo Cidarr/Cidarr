@@ -122,6 +122,7 @@ function fakeMountPoints(string ...$mountPoints): void
 function systemToolFakes(
     string $version = '8.1.3-Jellyfin',
     bool $hasTonemapx = true,
+    bool $hasLibvmaf = true,
     bool $hasLibx264 = true,
     bool $hasOnlyFirstVframe = true,
     bool $hasFindmnt = true,
@@ -132,6 +133,7 @@ function systemToolFakes(
             : Process::result(exitCode: 127),
         "*'-version'" => fn () => Process::result(output: "ffmpeg version {$version} Copyright (c) 2000-2025 the FFmpeg developers\n"),
         "*'-filters'" => fn () => Process::result(output: ' ... zscale            V->V       Apply resizing, colorspace and bit depth conversion.'."\n"
+            .($hasLibvmaf ? " .. libvmaf           VV->V      Calculate the VMAF between two video streams.\n" : '')
             .($hasTonemapx ? " .S. tonemapx          V->V       SIMD optimized HDR to SDR tonemapping\n" : '')),
         "*'-encoders'" => fn () => Process::result(output: ' V....D libx265              libx265 H.265 / HEVC (codec hevc)'."\n"
             .($hasLibx264 ? " V....D libx264              libx264 H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10 (codec h264)\n" : '')),
