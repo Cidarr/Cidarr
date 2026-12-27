@@ -646,7 +646,7 @@ class Profile extends Model
             hdrMode: $hdrMode,
             convertDvProfile5: $hdrMode === HdrMode::Keep && (bool) $this->convert_dv_profile_5,
             enforceMaxBitrate: $this->limit_max_bitrate && (bool) $this->enforce_max_bitrate,
-            smartQuality: (bool) $this->smart_quality,
+            smartQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality,
             smartQualityTarget: (int) ($this->smart_quality_target ?: 42),
         );
     }

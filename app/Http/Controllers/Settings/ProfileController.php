@@ -214,6 +214,11 @@ class ProfileController extends Controller
                 ? $request->boolean('convert_dv_profile_5')
                 : ($existing !== null ? $existing->convert_dv_profile_5 : $defaults->convertDvProfile5));
 
+        $smartQuality = $hdrMode !== HdrMode::Keep
+            && ($request->has('smart_quality')
+                ? $request->boolean('smart_quality')
+                : ($existing !== null ? $existing->smart_quality : $defaults->smartQuality));
+
         $audioMode = $request->has('audio_mode')
             ? AudioMode::from($request->string('audio_mode')->toString())
             : ($existing !== null ? $existing->audio_mode : $defaults->audioMode);
@@ -250,9 +255,7 @@ class ProfileController extends Controller
             'max_frame_rate' => $request->filled('max_frame_rate') ? (float) $request->input('max_frame_rate') : null,
             'video_preset' => $request->string('video_preset')->toString(),
             'video_crf' => $request->integer('video_crf'),
-            'smart_quality' => $request->has('smart_quality')
-                ? $request->boolean('smart_quality')
-                : ($existing !== null ? $existing->smart_quality : $defaults->smartQuality),
+            'smart_quality' => $smartQuality,
             'smart_quality_target' => $request->has('smart_quality_target')
                 ? $request->integer('smart_quality_target')
                 : ($existing !== null ? $existing->smart_quality_target : $defaults->smartQualityTarget),

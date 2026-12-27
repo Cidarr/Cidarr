@@ -365,6 +365,10 @@ const subtitleModeOptions = computed<
 
 const allowsHevc = computed(() => form.video_codec !== 'h264');
 
+const keepsHdr = computed(() => allowsHevc.value && form.hdr_mode === 'keep');
+
+const usesSmartQuality = computed(() => form.smart_quality && !keepsHdr.value);
+
 const presetLabels = computed<Record<string, string>>(() => ({
     ultrafast: 'Ultrafast — fastest encode, much larger files',
     superfast: 'Superfast — very fast, larger files',
@@ -396,7 +400,7 @@ const crfHelpText = computed(() => {
 });
 
 const crfWarning = computed(() => {
-    if (form.smart_quality) {
+    if (usesSmartQuality.value) {
         return null;
     }
 
@@ -414,18 +418,18 @@ const crfWarning = computed(() => {
 const presetWarning = computed(() => {
     if (form.video_preset === 'veryslow') {
         if (allowsHevc.value) {
-            return form.smart_quality
+            return usesSmartQuality.value
                 ? 'Very slow on H.265 (x265) can take 5–10× longer than medium for only a few percent smaller files, and Smart Quality sampling will also take several minutes per file. Slow is usually a much better trade-off.'
                 : 'Very slow on H.265 (x265) can take 5–10× longer than medium for only a few percent smaller files. Slow is usually a much better trade-off.';
         }
 
-        return form.smart_quality
+        return usesSmartQuality.value
             ? 'Very slow takes significantly longer than slow for only a few percent smaller files, and also slows down Smart Quality sampling.'
             : 'Very slow takes significantly longer than slow for only a few percent smaller files. Slow or slower is usually a better trade-off.';
     }
 
     if (form.video_preset === 'slower' && allowsHevc.value) {
-        return form.smart_quality
+        return usesSmartQuality.value
             ? 'Slower on H.265 (x265) is very CPU-intensive and makes Smart Quality sampling noticeably slower. Slow usually gives almost the same size in half the time.'
             : 'Slower on H.265 (x265) is very CPU-intensive. Slow usually gives almost the same size in half the time.';
     }
@@ -638,7 +642,7 @@ const liveSummary = computed(() => {
     const hdrLabel =
         allowsHevc.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
 
-    const qualityLabel = form.smart_quality
+    const qualityLabel = usesSmartQuality.value
         ? `Smart ${smartQualityScore(form.smart_quality_target)}/100 (${form.video_preset})`
         : `CRF ${form.video_crf} (${form.video_preset})`;
 
@@ -1061,7 +1065,7 @@ const builtInDescriptions: Record<string, string> = {
     universal:
         'Plays on almost every device, browser, phone and older TV — H.264 MP4 up to 1080p SDR with Smart Quality (95/100 auto-CRF) and a default AAC stereo track.',
     modern_tv:
-        'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV, using Smart Quality (95/100) when re-encoding.',
+        'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV, and re-encodes at CRF 22 only when needed.',
     space_saver:
         'Shrinks library size with H.265 (converting H.264 too), Smart Quality (92/100 auto-CRF, slow preset) and a single stereo track per language.',
     yify: 'Classic compact YIFY / YTS style — H.264 MP4 capped to 2.25 Mb/s (1080p) / 1.15 Mb/s (720p), 96 kb/s stereo audio and no subtitles. Shrinks bloated files too.',
@@ -1993,7 +1997,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 label="Quality"
                                 :for="
-                                    form.smart_quality
+                                    usesSmartQuality
                                         ? 'profile_smart_quality_target'
                                         : 'profile_crf'
                                 "
@@ -2011,11 +2015,11 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     <button
                                         type="button"
                                         role="radio"
-                                        :aria-checked="!form.smart_quality"
+                                        :aria-checked="!usesSmartQuality"
                                         data-test="profile-quality-mode-fixed"
                                         class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         :class="
-                                            !form.smart_quality
+                                            !usesSmartQuality
                                                 ? 'bg-primary text-primary-foreground'
                                                 : 'text-muted-foreground hover:text-foreground'
                                         "
@@ -2026,13 +2030,16 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     <button
                                         type="button"
                                         role="radio"
-                                        :aria-checked="form.smart_quality"
+                                        :aria-checked="usesSmartQuality"
+                                        :disabled="keepsHdr"
                                         data-test="profile-quality-mode-smart"
                                         class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         :class="
-                                            form.smart_quality
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'text-muted-foreground hover:text-foreground'
+                                            keepsHdr
+                                                ? 'cursor-not-allowed text-muted-foreground opacity-60'
+                                                : usesSmartQuality
+                                                  ? 'bg-primary text-primary-foreground'
+                                                  : 'text-muted-foreground hover:text-foreground'
                                         "
                                         @click="form.smart_quality = true"
                                     >
@@ -2040,8 +2047,18 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     </button>
                                 </div>
 
+                                <p
+                                    v-if="keepsHdr"
+                                    class="mt-2 text-xs text-muted-foreground"
+                                    data-test="smart-quality-hdr-note"
+                                >
+                                    Smart Quality isn't available while this
+                                    profile keeps HDR, because it can't score
+                                    HDR video reliably.
+                                </p>
+
                                 <div
-                                    v-if="!form.smart_quality"
+                                    v-if="!usesSmartQuality"
                                     class="mt-3 space-y-1.5"
                                 >
                                     <Input

@@ -446,8 +446,7 @@ test('seeds Universal, Modern TV, Space Saver and YIFY built-in profiles and per
     expect($universal->smart_quality)->toBeTrue()
         ->and($universal->smart_quality_target)->toBe(42)
         ->and($universal->isCustomized())->toBeFalse()
-        ->and($modernTv->smart_quality)->toBeTrue()
-        ->and($modernTv->smart_quality_target)->toBe(42)
+        ->and($modernTv->smart_quality)->toBeFalse()
         ->and($modernTv->isCustomized())->toBeFalse()
         ->and($spaceSaver->smart_quality)->toBeTrue()
         ->and($spaceSaver->smart_quality_target)->toBe(40)
@@ -508,6 +507,33 @@ test('persists smart quality settings and updates rules_hash', function () {
     expect($universal->fresh()->smart_quality)->toBeTrue()
         ->and($universal->fresh()->smart_quality_target)->toBe(42)
         ->and($universal->fresh()->rules_hash)->toBe($originalHash);
+});
+
+test('turns smart quality off for a profile that keeps HDR', function () {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->post(route('settings.profiles.store'), validProfilePayload([
+            'name' => 'OLED',
+            'video_codec' => 'h264_hevc',
+            'hdr_mode' => 'keep',
+            'smart_quality' => true,
+            'smart_quality_target' => 42,
+        ]))
+        ->assertRedirect()
+        ->assertSessionHasNoErrors();
+
+    $profile = Profile::query()->where('name', 'OLED')->firstOrFail();
+
+    expect($profile->smart_quality)->toBeFalse();
+
+    $profile->update(['smart_quality' => true]);
+
+    expect($profile->toPlaybackProfile()->smartQuality)->toBeFalse();
+
+    $profile->update(['hdr_mode' => HdrMode::Tonemap]);
+
+    expect($profile->toPlaybackProfile()->smartQuality)->toBeTrue();
 });
 
 test('persists the main subtitle only option, updates rules_hash, and resets built-ins', function () {

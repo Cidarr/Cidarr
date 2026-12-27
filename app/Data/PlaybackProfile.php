@@ -132,8 +132,6 @@ final readonly class PlaybackProfile
             audioMode: AudioMode::Copy,
             videoCodec: VideoCodec::H264OrHevc,
             hdrMode: HdrMode::Keep,
-            smartQuality: true,
-            smartQualityTarget: 42,
         );
     }
 
