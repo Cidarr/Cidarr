@@ -56,6 +56,9 @@ class MediaManagementController extends Controller
             requireApproval: $request->has('require_approval')
                 ? $request->boolean('require_approval')
                 : $current->requireApproval,
+            allowForceReencode: $request->has('allow_force_reencode')
+                ? $request->boolean('allow_force_reencode')
+                : $current->allowForceReencode,
         )->save();
 
         $request->enum('queue_order', QueueOrder::class)?->save();

@@ -69,8 +69,10 @@ const props = defineProps<{
 }>();
 
 const { goBackOrVisit } = useNavigationHistory();
-const page = usePage<{ isProduction?: boolean }>();
-const isProduction = computed(() => Boolean(page.props.isProduction));
+const page = usePage<{ allowForceReencode?: boolean }>();
+const allowForceReencode = computed(() =>
+    Boolean(page.props.allowForceReencode),
+);
 
 const isTogglingManaged = ref(false);
 const isUpdatingProfile = ref(false);
@@ -128,6 +130,12 @@ const convertTooltip = computed(() => {
 
     return 'Queue this movie for conversion.';
 });
+
+const forceReencodeTooltip = computed(() =>
+    canForceReencode.value
+        ? 'Encode the video again, even when it already matches its profile. Every re-encode loses some quality.'
+        : convertTooltip.value,
+);
 
 function goBack(): void {
     goBackOrVisit(moviesIndex.url());
@@ -240,9 +248,9 @@ function reAnalyse(): void {
             </span>
 
             <span
-                v-if="!isProduction"
+                v-if="allowForceReencode"
                 class="inline-flex items-stretch"
-                title="Dev only: force a video re-encode even if the video already matches the profile."
+                :title="forceReencodeTooltip"
             >
                 <PageToolbarButton
                     label="Force Re-encode"

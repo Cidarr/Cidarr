@@ -53,6 +53,7 @@ class MediaManagementSettingsUpdateRequest extends FormRequest
                 'max:64',
                 'regex:/^[a-zA-Z0-9._-]+$/',
             ],
+            'allow_force_reencode' => ['sometimes', 'required', 'boolean'],
             ...$this->scheduleRules(),
         ];
     }

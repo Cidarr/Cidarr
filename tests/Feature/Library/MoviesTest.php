@@ -399,7 +399,7 @@ test('escapes wildcard characters in movie search', function () {
         );
 });
 
-test('allows force re-encoding only outside production and forces video re-encode in ffmpeg planning', function () {
+test('forces a video re-encode only when the setting allows it', function () {
     Storage::fake();
     Storage::put('movies/compliant.mp4', 'data');
 
@@ -413,26 +413,30 @@ test('allows force re-encoding only outside production and forces video re-encod
         'media_file_id' => $file->id,
     ]);
 
+    $this->get(route('movies.show', $movie))
+        ->assertInertia(fn (Assert $page) => $page->where('allowForceReencode', false));
+
     $this->post(route('movies.convert', $movie), ['force_reencode' => true])
         ->assertRedirect();
 
-    $devConversion = Conversion::query()->latest('id')->first();
-    expect($devConversion?->force_reencode)->toBeTrue();
+    $unforced = Conversion::query()->sole();
+    expect($unforced->force_reencode)->toBeFalse();
 
-    $devConversion?->delete();
+    $unforced->delete();
 
-    app()->detectEnvironment(fn (): string => 'production');
+    $this->put(route('settings.media-management.update'), [
+        'recycle_bin' => false,
+        'skip_free_space_check' => true,
+        'allow_force_reencode' => true,
+    ])->assertSessionHasNoErrors();
 
-    try {
-        $this->withSession(['_token' => 'test-token'])
-            ->post(route('movies.convert', $movie), ['_token' => 'test-token', 'force_reencode' => true])
-            ->assertRedirect();
+    $this->get(route('movies.show', $movie))
+        ->assertInertia(fn (Assert $page) => $page->where('allowForceReencode', true));
 
-        $prodConversion = Conversion::query()->latest('id')->first();
-        expect($prodConversion?->force_reencode)->toBeFalse();
-    } finally {
-        app()->detectEnvironment(fn (): string => 'testing');
-    }
+    $this->post(route('movies.convert', $movie), ['force_reencode' => true])
+        ->assertRedirect();
+
+    expect(Conversion::query()->sole()->force_reencode)->toBeTrue();
 
     $info = mediaInfoWithStreams([
         compliantVideo(),

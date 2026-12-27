@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Library;
 use App\Actions\QueueConversion;
 use App\Actions\QueueProfileReanalysis;
 use App\Actions\ResolveMediaProfile;
+use App\Data\MediaManagementSettings;
 use App\Data\ResolvedProfile;
 use App\Enums\ArrType;
 use App\Enums\ConversionStatus;
@@ -594,7 +595,7 @@ class SeriesController extends Controller
             return back();
         }
 
-        $forceReencode = ! app()->isProduction() && $request->boolean('force_reencode');
+        $forceReencode = $request->boolean('force_reencode') && MediaManagementSettings::current()->allowForceReencode;
         $queued = $queueConversion->handle($file->path, $series->arrConnection, $series->arr_id, $file->arr_path, $file, forceReencode: $forceReencode);
 
         Inertia::flash('toast', $queued->wasRecentlyCreated

@@ -26,6 +26,8 @@ final readonly class MediaManagementSettings
 
     public const string CHOWN_GROUP = 'chown_group';
 
+    public const string ALLOW_FORCE_REENCODE = 'allow_force_reencode';
+
     public const int DEFAULT_RECYCLE_BIN_CLEANUP_DAYS = 7;
 
     public const int DEFAULT_MINIMUM_FREE_SPACE_MB = 100;
@@ -42,6 +44,7 @@ final readonly class MediaManagementSettings
         public string $chmodFile = self::DEFAULT_CHMOD_FILE,
         public ?string $chownGroup = null,
         public bool $requireApproval = false,
+        public bool $allowForceReencode = false,
     ) {}
 
     public static function current(): self
@@ -57,6 +60,7 @@ final readonly class MediaManagementSettings
                 self::SET_PERMISSIONS,
                 self::CHMOD_FILE,
                 self::CHOWN_GROUP,
+                self::ALLOW_FORCE_REENCODE,
             ])
             ->pluck('value', 'key');
 
@@ -79,6 +83,7 @@ final readonly class MediaManagementSettings
             chmodFile: $chmodFile !== '' ? $chmodFile : self::DEFAULT_CHMOD_FILE,
             chownGroup: $chownGroup !== '' ? $chownGroup : null,
             requireApproval: $values->get(self::REQUIRE_APPROVAL) === '1',
+            allowForceReencode: $values->get(self::ALLOW_FORCE_REENCODE) === '1',
         );
     }
 
@@ -96,6 +101,7 @@ final readonly class MediaManagementSettings
             Setting::write(self::PRESERVE_FILE_DATE, $this->preserveFileDate ? '1' : '0');
             Setting::write(self::SET_PERMISSIONS, $this->setPermissions ? '1' : '0');
             Setting::write(self::CHMOD_FILE, $chmodFile);
+            Setting::write(self::ALLOW_FORCE_REENCODE, $this->allowForceReencode ? '1' : '0');
 
             if ($chownGroup !== '') {
                 Setting::write(self::CHOWN_GROUP, $chownGroup);
@@ -121,6 +127,7 @@ final readonly class MediaManagementSettings
      *     setPermissions: bool,
      *     chmodFile: string,
      *     chownGroup: string,
+     *     allowForceReencode: bool,
      * }
      */
     public function toArray(): array
@@ -135,6 +142,7 @@ final readonly class MediaManagementSettings
             'setPermissions' => $this->setPermissions,
             'chmodFile' => $this->chmodFile,
             'chownGroup' => $this->chownGroup ?? '',
+            'allowForceReencode' => $this->allowForceReencode,
         ];
     }
 }

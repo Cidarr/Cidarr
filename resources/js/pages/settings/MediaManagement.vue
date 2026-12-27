@@ -54,6 +54,7 @@ const props = defineProps<{
     setPermissions: boolean;
     chmodFile: string;
     chownGroup: string;
+    allowForceReencode: boolean;
     queueOrder: QueueOrder;
     schedule: ConversionSchedule;
     timezone: string;
@@ -70,6 +71,7 @@ const form = useForm({
     set_permissions: props.setPermissions,
     chmod_file: props.chmodFile,
     chown_group: props.chownGroup,
+    allow_force_reencode: props.allowForceReencode,
     queue_order: props.queueOrder,
     schedule: structuredClone(toRaw(props.schedule)),
 });
@@ -150,6 +152,7 @@ const advancedFields = [
     'set_permissions',
     'chmod_file',
     'chown_group',
+    'allow_force_reencode',
 ] as const;
 
 function submit(): void {
@@ -382,6 +385,24 @@ function submit(): void {
                             id="preserve_file_date"
                             v-model="form.preserve_file_date"
                             data-test="preserve-file-date-checkbox"
+                        />
+                    </div>
+                </FormGroup>
+            </FieldSet>
+
+            <FieldSet v-if="showAdvancedSettings" legend="Converting">
+                <FormGroup
+                    label="Force Re-encode"
+                    for="allow_force_reencode"
+                    help-text="Show a Force Re-encode button on movie and episode pages. It encodes the video again even when the file already matches its profile. Every re-encode loses some quality."
+                    :error="form.errors.allow_force_reencode"
+                    is-advanced
+                >
+                    <div class="pt-1.5">
+                        <Checkbox
+                            id="allow_force_reencode"
+                            v-model="form.allow_force_reencode"
+                            data-test="allow-force-reencode-checkbox"
                         />
                     </div>
                 </FormGroup>

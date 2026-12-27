@@ -16,6 +16,7 @@ declare module '@inertiajs/core' {
     export interface InertiaConfig {
         sharedPageProps: {
             requireApproval: boolean;
+            allowForceReencode: boolean;
             recycleBinEnabled: boolean;
             [key: string]: unknown;
         };
