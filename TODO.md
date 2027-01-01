@@ -105,7 +105,7 @@ These help few people, so they are only built when users ask for them. Want one?
 - [x] Verify the new file before it replaces the original. If a check fails, the original stays as it was.
 - [x] Replace the original in one step. An optional recycle bin keeps the original.
 - [x] Recover after a crash or a container restart (`cidarr:recover-conversions`).
-- [x] A queue that converts one file at a time. You can cancel a conversion.
+- [x] A queue that encodes one video at a time. A file that keeps its video can run next to it, so it doesn't have to wait. You can cancel a conversion.
 - [x] Background jobs and scheduled tasks inside the same container.
 - [x] A log for each conversion with the plan, the command and the last 64 KB of ffmpeg output. You can read it in History.
 

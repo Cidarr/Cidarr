@@ -14,7 +14,7 @@ final readonly class ConversionControl
 
     public function shouldPause(): bool
     {
-        $current = Conversion::query()->findOrFail($this->conversion->id, ['id', 'cancel_requested', 'convert_now', 'paused_at']);
+        $current = Conversion::query()->findOrFail($this->conversion->id, ['id', 'cancel_requested', 'convert_now', 'paused_at', 'steps', 'checks']);
 
         if ($current->cancel_requested) {
             throw new ConversionCancelled;
@@ -22,7 +22,7 @@ final readonly class ConversionControl
 
         return QueueSettings::current()->paused
             || (! $current->convert_now && ! ConversionSchedule::current()->isOpen())
-            || ($current->paused_at !== null && $this->anotherGoesFirst($current));
+            || ($current->paused_at !== null && $current->reencodesVideo() && $this->anotherGoesFirst($current));
     }
 
     private function anotherGoesFirst(Conversion $current): bool
@@ -30,7 +30,8 @@ final readonly class ConversionControl
         return Conversion::query()
             ->whereKeyNot($current->id)
             ->whereIn('status', ConversionStatus::running())
-            ->get(['id', 'convert_now', 'paused_at'])
+            ->get(['id', 'convert_now', 'paused_at', 'steps', 'checks'])
+            ->filter(fn (Conversion $other): bool => $other->reencodesVideo())
             ->contains(fn (Conversion $other): bool => $other->paused_at === null
                 || [$other->convert_now, -$other->id] > [$current->convert_now, -$current->id]);
     }

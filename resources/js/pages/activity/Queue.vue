@@ -214,9 +214,11 @@ const clearDescription = computed(() => {
     const files =
         count === 1 ? 'the 1 waiting file' : `all ${count} waiting files`;
     const running =
-        activeConversions.value.length > 0
-            ? ' The file that is converting now continues.'
-            : '';
+        activeConversions.value.length === 0
+            ? ''
+            : activeConversions.value.length === 1
+              ? ' The file that is converting now continues.'
+              : ' The files that are converting now continue.';
 
     return `This removes ${files} from the queue. Nothing is deleted from disk.${running}`;
 });

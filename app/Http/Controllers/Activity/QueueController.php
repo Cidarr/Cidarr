@@ -157,11 +157,13 @@ class QueueController extends Controller
         $this->putOnTop($conversion);
         Log::info("Converting {$conversion->fileName()} without waiting for the conversion hours.");
 
+        $keepsVideo = Conversion::query()->whereKey($conversion->id)->withoutVideoEncode()->exists();
         $isAnotherConverting = Conversion::query()
             ->whereKeyNot($conversion->id)
             ->whereIn('status', ConversionStatus::running())
             ->whereNull('paused_at')
-            ->exists();
+            ->get(['id', 'steps', 'checks'])
+            ->contains(fn (Conversion $other): bool => ! $keepsVideo || ! $other->reencodesVideo());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => match (true) {
             QueueSettings::current()->paused => __(':file will be converted as soon as you resume the queue.', ['file' => $conversion->fileName()]),

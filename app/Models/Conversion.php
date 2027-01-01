@@ -4,6 +4,8 @@ namespace App\Models;
 
 use App\Actions\MapArrPath;
 use App\Enums\ConversionStatus;
+use App\Enums\ConversionWorkType;
+use App\Enums\MediaFileStatus;
 use App\Enums\QueueOrder;
 use Database\Factories\ConversionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -81,6 +83,23 @@ class Conversion extends Model
                 ->orderByDesc('is_import')
                 ->orderByRaw('case when is_import then created_at end desc'))
             ->orderBy('id');
+    }
+
+    /**
+     * @param  Builder<$this>  $query
+     */
+    #[Scope]
+    protected function withoutVideoEncode(Builder $query): void
+    {
+        $query->where('force_reencode', false)
+            ->whereHas('mediaFile', fn (Builder $query): Builder => $query
+                ->where('status', MediaFileStatus::NeedsWork)
+                ->whereNotLike('planned_steps', '%"Encode video %'));
+    }
+
+    public function reencodesVideo(): bool
+    {
+        return ConversionWorkType::fromConversion($this) === ConversionWorkType::Video;
     }
 
     public function secondsLeft(): ?float

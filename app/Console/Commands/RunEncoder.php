@@ -23,7 +23,7 @@ use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 
 #[Signature('cidarr:encoder {--once : Process the current slot and exit}')]
-#[Description('Supervise queued media conversions, running child processes one at a time')]
+#[Description('Supervise queued media conversions, one video encode at a time with room for one file that keeps its video next to it')]
 class RunEncoder extends Command
 {
     public const string HEARTBEAT_CACHE_KEY = 'encoder.heartbeat';
@@ -129,15 +129,28 @@ class RunEncoder extends Command
             ->where(fn (Builder $query): Builder => $query->whereNull('paused_at')->orWhere('convert_now', true))
             ->doesntExist();
 
-        if ($runningIds !== [] && ! $areAllFrozenByHours) {
+        $isSlotTaken = $runningIds !== [] && ! $areAllFrozenByHours;
+
+        if ($isSlotTaken && ! $this->areAllEncodingVideo($runningIds)) {
             return null;
         }
 
         return Conversion::query()
             ->where('status', ConversionStatus::Queued)
             ->when($isOutsideHours, fn (Builder $query): Builder => $query->where('convert_now', true))
+            ->when($isSlotTaken, fn (Builder $query): Builder => $query->withoutVideoEncode())
             ->inQueueOrder()
             ->first();
+    }
+
+    /**
+     * @param  array<int, int>  $runningIds
+     */
+    private function areAllEncodingVideo(array $runningIds): bool
+    {
+        return Conversion::query()
+            ->findMany($runningIds, ['id', 'steps', 'checks'])
+            ->every(fn (Conversion $conversion): bool => $conversion->reencodesVideo());
     }
 
     /**

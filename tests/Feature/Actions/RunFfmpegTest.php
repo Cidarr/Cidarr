@@ -172,8 +172,8 @@ test('stops a frozen ffmpeg when its conversion is cancelled while the queue is 
 test('continues a frozen file when the hours start, but lets the file that goes first finish', function (array $other, bool $waits) {
     ConversionSchedule::fromArray(['mode' => 'daily', 'daily' => ['start' => '22:00', 'end' => '06:00']])->save();
     $this->travelTo('2027-01-11 21:59 UTC');
-    $conversion = Conversion::factory()->converting()->create();
-    $otherConversion = Conversion::factory()->converting()->create($other);
+    $conversion = Conversion::factory()->converting()->create(['steps' => ['Encode video #0 to H.264 1920×1080.']]);
+    $otherConversion = Conversion::factory()->converting()->create(['steps' => ['Encode video #0 to H.264 1920×1080.'], ...$other]);
     $wasPausedAfterOpening = null;
     $polls = 0;
 
@@ -205,6 +205,7 @@ test('continues a frozen file when the hours start, but lets the file that goes 
     'another file is being verified' => [['status' => ConversionStatus::Verifying], true],
     'a frozen file marked to convert now' => [['paused_at' => '2027-01-11 21:00:00', 'convert_now' => true], true],
     'a frozen file that was added later' => [['paused_at' => '2027-01-11 21:00:00'], false],
+    'a file that keeps its video' => [['paused_at' => null, 'steps' => ['Copy video #0.']], false],
     'a file still in the queue' => [['status' => ConversionStatus::Queued], false],
 ]);
 

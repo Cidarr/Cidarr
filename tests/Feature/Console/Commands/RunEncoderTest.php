@@ -4,6 +4,7 @@ use App\Data\ConversionSchedule;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
+use App\Models\MediaFile;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -210,4 +211,40 @@ test('starts a file marked to convert now beside a file that is frozen by the ho
     'frozen' => [['paused_at' => '2027-01-12 06:00:00'], 2],
     'still converting' => [['paused_at' => null], 1],
     'frozen, but about to continue itself' => [['paused_at' => '2027-01-12 06:00:00', 'convert_now' => true], 1],
+]);
+
+test('runs one file that keeps its video next to an encode, and never next to another such file', function (string $firstStep, int $expectedQuickFiles) {
+    $encode = ['Encode video #0 to H.264 1920×1080.'];
+    $quick = ['Copy video #0.', 'Convert audio #1 to AAC.'];
+    $queue = fn (array $steps, array $attributes = []): Conversion => Conversion::factory()
+        ->for(MediaFile::factory()->needsWork()->state(['planned_steps' => $steps]))
+        ->create($attributes);
+
+    $first = $queue([$firstStep]);
+    $queue($encode);
+    $queue($quick, ['force_reencode' => true]);
+    Conversion::factory()->create();
+    $quickFiles = collect([$queue($quick), $queue($quick)])->map->id;
+    $started = collect();
+
+    Process::fake([
+        '*' => function (PendingProcess $process) use ($first, $firstStep, $quick, $started) {
+            $id = (int) collect($process->command)->last();
+            $started->push($id);
+            Conversion::query()->findOrFail($id)->update([
+                'status' => ConversionStatus::Converting,
+                'steps' => $id === $first->id ? [$firstStep] : $quick,
+            ]);
+
+            return Process::describe()->iterations(6);
+        },
+    ]);
+    Sleep::fake();
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    expect($started->all())->toBe([$first->id, ...$quickFiles->take($expectedQuickFiles)]);
+})->with([
+    'next to an encode' => ['Encode video #0 to H.264 1920×1080.', 1],
+    'next to a file that keeps its video' => ['Copy video #0.', 0],
 ]);
