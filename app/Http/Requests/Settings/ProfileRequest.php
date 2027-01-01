@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Settings;
 
+use App\Actions\ListHardwareEncoders;
+use App\Data\EncodingSettings;
 use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
@@ -59,7 +61,7 @@ class ProfileRequest extends FormRequest
     /**
      * @return array<string, ValidationRule|array<mixed>|string>
      */
-    public function rules(): array
+    public function rules(ListHardwareEncoders $listHardwareEncoders): array
     {
         $profile = $this->route('profile');
         $profileId = $profile instanceof Profile ? $profile->id : null;
@@ -117,6 +119,7 @@ class ProfileRequest extends FormRequest
             'max_bitrate_fhd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],
             'max_bitrate_hd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],
             'max_bitrate_sd' => [$excludeBitrates, 'required', 'integer', 'min:250', 'max:100000'],
+            'hardware_encoder' => ['nullable', 'string', Rule::in([EncodingSettings::PROCESSOR, ...$listHardwareEncoders->handle()->pluck('value')])],
             'stereo_bitrate' => ['sometimes', 'required', 'integer', 'min:64', 'max:320'],
             'audio_mode' => ['sometimes', 'required', Rule::enum(AudioMode::class)],
             'keep_main_audio_only' => ['sometimes', 'boolean'],
@@ -155,6 +158,7 @@ class ProfileRequest extends FormRequest
     {
         return [
             'name.unique' => 'A profile with that name already exists.',
+            'hardware_encoder.in' => "Cidarr can't find this graphics card. Reload the page and choose another one.",
             'max_short_side.lte' => 'The short side must not exceed the long side.',
             'audio_languages.required' => 'Select at least one language when filtering audio languages.',
             'audio_languages.min' => 'Select at least one language when filtering audio languages.',

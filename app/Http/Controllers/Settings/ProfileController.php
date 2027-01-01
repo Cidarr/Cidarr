@@ -2,7 +2,9 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\ListHardwareEncoders;
 use App\Actions\QueueProfileReanalysis;
+use App\Data\EncodingSettings;
 use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
@@ -27,7 +29,7 @@ use Inertia\Response;
 
 class ProfileController extends Controller
 {
-    public function index(): Response
+    public function index(ListHardwareEncoders $listHardwareEncoders): Response
     {
         $profiles = Profile::query()
             ->withCount(['movies', 'series'])
@@ -60,6 +62,7 @@ class ProfileController extends Controller
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
                 'enforceMaxBitrate' => $profile->enforce_max_bitrate,
                 'bitrateLimits' => $profile->bitrateLimits(),
+                'hardwareEncoder' => $profile->hardware_encoder,
                 'stereoBitrate' => $profile->stereo_bitrate,
                 'audioMode' => $profile->audio_mode->value,
                 'keepMainAudioOnly' => $profile->keep_main_audio_only,
@@ -89,6 +92,8 @@ class ProfileController extends Controller
                 'hd' => 3000,
                 'sd' => 1500,
             ],
+            'hardwareEncoders' => $listHardwareEncoders->handle(),
+            'globalHardwareEncoder' => EncodingSettings::current()->hardwareEncoder,
             'hasBuiltInDrift' => Profile::hasBuiltInDrift(),
         ]);
     }
@@ -279,6 +284,9 @@ class ProfileController extends Controller
                     ? $request->boolean('enforce_max_bitrate')
                     : ($existing !== null ? $existing->enforce_max_bitrate : $defaults->enforceMaxBitrate)),
             'bitrate_ladder' => $bitrateLadder,
+            'hardware_encoder' => $request->has('hardware_encoder')
+                ? $request->input('hardware_encoder')
+                : $existing?->hardware_encoder,
             'stereo_bitrate' => $request->has('stereo_bitrate')
                 ? $request->integer('stereo_bitrate')
                 : ($existing !== null ? $existing->stereo_bitrate : $defaults->stereoBitrate),

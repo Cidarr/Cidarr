@@ -14,6 +14,10 @@ return [
 
     'ffprobe' => '/usr/lib/jellyfin-ffmpeg/ffprobe',
 
+    'devices' => '/dev',
+
+    'graphics_cards' => '/sys/class/drm',
+
     'vmaf' => '/usr/bin/vmaf',
 
     'av_scenechange' => '/usr/bin/av-scenechange',

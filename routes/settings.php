@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Settings\ArrConnectionController;
 use App\Http\Controllers\Settings\ArrPathMappingController;
+use App\Http\Controllers\Settings\EncodingController;
 use App\Http\Controllers\Settings\GeneralController;
 use App\Http\Controllers\Settings\MediaManagementController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -13,6 +14,7 @@ use App\Http\Controllers\Settings\SettingsIndexController;
 use App\Http\Controllers\Settings\SetupArrWebhookController;
 use App\Http\Controllers\Settings\SyncStorageController;
 use App\Http\Controllers\Settings\TestArrConnectionController;
+use App\Http\Controllers\Settings\TestHardwareEncoderController;
 use App\Http\Controllers\Settings\TestServiceConnectionController;
 use App\Http\Controllers\Settings\UiSettingsController;
 use App\Http\Middleware\RequireAuthentication;
@@ -42,6 +44,12 @@ Route::middleware(RequireAuthentication::class)->group(function () {
     Route::post('settings/profiles/{profile}/reset', ResetProfileController::class)
         ->middleware('throttle:30,1')
         ->name('settings.profiles.reset');
+
+    Route::get('settings/encoding', [EncodingController::class, 'edit'])->name('settings.encoding.edit');
+    Route::put('settings/encoding', [EncodingController::class, 'update'])
+        ->middleware('throttle:30,1')
+        ->name('settings.encoding.update');
+    Route::post('settings/encoding/test', TestHardwareEncoderController::class)->middleware('throttle:30,1')->name('settings.encoding.test');
 
     Route::get('settings/connect', [ServiceConnectionController::class, 'index'])->name('settings.connect.index');
     Route::post('settings/connect', [ServiceConnectionController::class, 'store'])->middleware('throttle:30,1')->name('settings.connect.store');

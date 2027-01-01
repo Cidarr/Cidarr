@@ -27,6 +27,7 @@ use Illuminate\Support\Str;
  * @property bool $is_default
  * @property ContainerFormat $container
  * @property VideoCodec $video_codec
+ * @property string|null $hardware_encoder
  * @property HdrMode $hdr_mode
  * @property bool $convert_dv_profile_5
  * @property int|null $max_long_side
@@ -67,6 +68,7 @@ use Illuminate\Support\Str;
     'is_default',
     'container',
     'video_codec',
+    'hardware_encoder',
     'hdr_mode',
     'convert_dv_profile_5',
     'max_long_side',
@@ -524,6 +526,7 @@ class Profile extends Model
 
         return $this->name !== $defaults['name']
             || self::normalizeTags($this->arr_tags) !== []
+            || $this->hardware_encoder !== null
             || $this->rules_hash !== self::computeRulesHash([
                 'container' => $defaults['container'],
                 'video_codec' => $defaults['video_codec'],
@@ -600,6 +603,7 @@ class Profile extends Model
             'burn_forced_image_subtitles' => $defaults['burn_forced_image_subtitles'],
             'drop_ass_subtitles' => $defaults['drop_ass_subtitles'],
             'fix_language_tags' => $defaults['fix_language_tags'],
+            'hardware_encoder' => null,
             'arr_tags' => [],
         ]);
 
@@ -677,6 +681,7 @@ class Profile extends Model
             smartQualityTarget: (int) ($this->smart_quality_target ?: 95),
             perSceneQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality && (bool) $this->per_scene_quality,
             targetBitrate: $this->aimsForTargetBitrate(),
+            hardwareEncoder: $this->hardware_encoder,
         );
     }
 

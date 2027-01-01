@@ -4,6 +4,7 @@ namespace App\Actions;
 
 use App\Data\CompatibilityReport;
 use App\Data\FrameSize;
+use App\Data\HardwareEncoder;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
 use App\Data\Ratio;
@@ -56,7 +57,7 @@ final class PlanVideoTrack
         return $this->bitstreamFixTrack($video, $profile, $report) === null;
     }
 
-    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null, bool $forceReencode = false, ?int $sourceBitRate = null): PlannedTrack
+    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null, bool $forceReencode = false, ?int $sourceBitRate = null, ?HardwareEncoder $hardware = null): PlannedTrack
     {
         if (! $forceReencode) {
             if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
@@ -77,10 +78,7 @@ final class PlanVideoTrack
         $deinterlace = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
         $resize = $width !== $upright->width || $height !== $upright->height || $video->isAnamorphic();
         $encodeHevc = $profile->videoCodec->allowsHevc();
-        $preserveHdr = $encodeHevc
-            && $profile->hdrMode === HdrMode::Keep
-            && $video->dynamicRange->isHdr()
-            && ! ($video->dynamicRange === DynamicRange::DolbyVision && $video->dolbyVisionProfile === 5);
+        $preserveHdr = $this->keepsHdr($video, $profile);
 
         $colorFilter = match (true) {
             $preserveHdr => 'format=yuv420p10le',
@@ -88,11 +86,22 @@ final class PlanVideoTrack
             default => 'format=yuv420p',
         };
 
-        $filters = collect([
+        $hardwareFilters = fn (bool $forOverlay): string => (string) $hardware?->pictureFilters(
+            size: $resize ? "w={$width}:h={$height}" : null,
+            deinterlace: $deinterlace,
+            squarePixels: $video->isAnamorphic(),
+            frameRate: $frameRate?->toString('/'),
+            tonemap: ! $preserveHdr && $video->dynamicRange->isHdr(),
+            tenBit: $preserveHdr,
+            forOverlay: $forOverlay,
+        );
+
+        $filters = $hardware?->filters !== null ? collect([$hardwareFilters(false)]) : collect([
             $deinterlace ? 'bwdif=mode=send_frame' : null,
             $resize ? "scale={$width}:{$height}".($video->isAnamorphic() ? ',setsar=1' : '') : null,
             $frameRate !== null ? "fps={$frameRate->toString('/')}" : null,
             $colorFilter,
+            $burnSubtitle === null ? $hardware?->uploadFilter($preserveHdr) : null,
         ])->filter();
 
         $changes = collect([
@@ -121,9 +130,18 @@ final class PlanVideoTrack
             default => "CRF {$profile->videoCrf}",
         };
 
-        $filterComplex = $burnSubtitle !== null
+        $burnFilters = match (true) {
+            $burnSubtitle === null => null,
+            $hardware?->filters !== null => ['picture' => $hardwareFilters(true), ...$hardware->burnFilters($this->subtitleFilter($burnSubtitle, $width, $height), $width, $height)],
+            default => [
+                'picture' => $filters->join(','),
+                'subtitle' => $this->subtitleFilter($burnSubtitle, $width, $height),
+                'overlay' => collect(['overlay=eof_action=pass:repeatlast=0', $hardware?->uploadFilter($preserveHdr)])->filter()->join(','),
+            ],
+        };
+        $filterComplex = $burnFilters !== null
             // overlay runs after scale and tonemap so SDR bitmap subtitles are sized to the output frame and never HDR-tonemapped
-            ? "[0:{$video->index}]{$filters->join(',')}[vbase];[0:{$burnSubtitle->index}]{$this->subtitleFilter($burnSubtitle, $width, $height)}[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]"
+            ? "[0:{$video->index}]{$burnFilters['picture']}[vbase];[0:{$burnSubtitle->index}]{$burnFilters['subtitle']}[sub];[vbase][sub]{$burnFilters['overlay']}[vout]"
             : null;
 
         if ($encodeHevc) {
@@ -138,10 +156,13 @@ final class PlanVideoTrack
                 $preserveHdr,
                 $qualitySummary,
                 $changes->all(),
+                $hardware,
             );
         }
 
         $rateControl = match (true) {
+            $hardware !== null && $profile->targetBitrate => $hardware->bitrateOptions($averageBitrate, $peakBitrate),
+            $hardware !== null => $hardware->qualityOptions($profile->videoCrf, $profile->limitMaxBitrate ? $rung['maxBitrate'] : null),
             $profile->targetBitrate => [
                 '-b:{track}', "{$averageBitrate}k",
                 '-maxrate:{track}', "{$peakBitrate}k",
@@ -160,18 +181,19 @@ final class PlanVideoTrack
             source: $video->index,
             options: [
                 ...($filterComplex === null ? ['-filter:{track}', $filters->join(',')] : []),
-                '-c:{track}', 'libx264',
-                '-preset:{track}', $profile->videoPreset,
+                '-c:{track}', $hardware?->codec(hevc: false) ?? 'libx264',
+                ...($hardware?->presetOptions($profile->videoPreset) ?? ['-preset:{track}', $profile->videoPreset]),
                 '-profile:{track}', 'high',
-                '-level:{track}', (string) ($level / 10),
+                ...($hardware?->h264LevelOptions($level) ?? ['-level:{track}', (string) ($level / 10)]),
                 ...$rateControl,
-                ...($video->hasClosedCaptions ? ['-a53cc:{track}', '0'] : []), // libx264 copies A/53 closed captions by default unless disabled
+                ...($video->hasClosedCaptions ? ($hardware?->withoutClosedCaptionsOptions() ?? ['-a53cc:{track}', '0']) : []), // libx264 copies A/53 closed captions by default unless disabled
             ],
-            step: "Encode video #{$video->index} to H.264 {$width}×{$height} ({$qualitySummary})"
+            step: "Encode video #{$video->index} to H.264 {$width}×{$height}{$this->encoderLabel($hardware)} ({$qualitySummary})"
                 .($changes->isEmpty() ? '' : ': '.$changes->join(', ', ' and ')).'.',
             mapSource: $filterComplex !== null ? '[vout]' : null,
             filterComplex: $filterComplex,
-            twoPass: $profile->targetBitrate,
+            filterBeforeOverlay: $filterComplex !== null ? $filters->join(',') : null,
+            twoPass: $profile->targetBitrate && $hardware === null,
         );
     }
 
@@ -184,6 +206,11 @@ final class PlanVideoTrack
         $screenWidth = (int) round($height * 16 / 9 / 2) * 2; // Blu-ray subtitles are made for a 16:9 screen, also when the black bars of the video were cropped off
 
         return "scale={$screenWidth}:{$height},pad=max({$width}\\,iw):{$height}:(ow-iw)/2:0:black@0,crop={$width}:{$height}";
+    }
+
+    private function encoderLabel(?HardwareEncoder $hardware): string
+    {
+        return $hardware === null ? '' : " with {$hardware->label()}";
     }
 
     private function averageBitrate(VideoStream $video, ?int $sourceBitRate, int $target): int
@@ -238,6 +265,7 @@ final class PlanVideoTrack
         bool $preserveHdr,
         string $qualitySummary,
         array $changes,
+        ?HardwareEncoder $hardware,
     ): PlannedTrack {
         $x265Params = collect();
         $colorOptions = [];
@@ -272,18 +300,33 @@ final class PlanVideoTrack
             source: $video->index,
             options: [
                 ...($filterComplex === null ? ['-filter:{track}', $videoFilter] : []),
-                '-c:{track}', 'libx265',
-                '-preset:{track}', $profile->videoPreset,
-                '-crf:{track}', (string) $profile->videoCrf,
-                ...($x265Params->isNotEmpty() ? ['-x265-params:{track}', $x265Params->join(':')] : []),
+                '-c:{track}', $hardware?->codec(hevc: true) ?? 'libx265',
+                ...($hardware !== null ? [
+                    ...$hardware->presetOptions($profile->videoPreset),
+                    '-profile:{track}', $preserveHdr ? 'main10' : 'main',
+                    ...$hardware->qualityOptions($profile->videoCrf, $profile->limitMaxBitrate ? $rung['maxBitrate'] : null),
+                ] : [
+                    '-preset:{track}', $profile->videoPreset,
+                    '-crf:{track}', (string) $profile->videoCrf,
+                    ...($x265Params->isNotEmpty() ? ['-x265-params:{track}', $x265Params->join(':')] : []),
+                ]),
                 ...$colorOptions,
                 ...($profile->container === ContainerFormat::Mp4 ? ['-tag:{track}', 'hvc1'] : []), // Apple devices refuse the default hev1 tag in MP4
             ],
-            step: "Encode video #{$video->index} to H.265 {$width}×{$height} ({$qualitySummary})"
+            step: "Encode video #{$video->index} to H.265 {$width}×{$height}{$this->encoderLabel($hardware)} ({$qualitySummary})"
                 .($changesCollection->isEmpty() ? '' : ': '.$changesCollection->join(', ', ' and ')).'.',
             mapSource: $filterComplex !== null ? '[vout]' : null,
             filterComplex: $filterComplex,
+            filterBeforeOverlay: $filterComplex !== null ? $videoFilter : null,
         );
+    }
+
+    public function keepsHdr(VideoStream $video, PlaybackProfile $profile): bool
+    {
+        return $profile->videoCodec->allowsHevc()
+            && $profile->hdrMode === HdrMode::Keep
+            && $video->dynamicRange->isHdr()
+            && ! ($video->dynamicRange === DynamicRange::DolbyVision && $video->dolbyVisionProfile === 5);
     }
 
     public function outputFrameRate(VideoStream $video, PlaybackProfile $profile): ?Ratio

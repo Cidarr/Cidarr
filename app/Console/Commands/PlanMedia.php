@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use App\Actions\AnalyseMediaFile;
 use App\Actions\BuildFfmpegCommand;
 use App\Actions\CheckPlaybackCompatibility;
+use App\Data\EncodingSettings;
 use App\Exceptions\ProbeFailed;
 use App\Models\Profile;
 use Illuminate\Console\Attributes\Description;
@@ -61,7 +62,7 @@ class PlanMedia extends Command
         }
 
         $output = (string) ($this->argument('output') ?? BuildFfmpegCommand::defaultOutputFor($path, $profile->container));
-        $command = $buildFfmpegCommand->handle($info, $profile, $path, $output);
+        $command = $buildFfmpegCommand->handle($info, $profile, $path, $output, hardware: EncodingSettings::current()->encoderFor($profile));
 
         foreach ($command->steps as $step) {
             $this->line("  <fg=gray>-</> {$step}");

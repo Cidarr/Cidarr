@@ -8,11 +8,14 @@ use App\Actions\PlanAudioTracks;
 use App\Actions\PlanSubtitleTracks;
 use App\Actions\PlanVideoTrack;
 use App\Data\FfmpegCommand;
+use App\Data\HardwareEncoder;
 use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
 use App\Enums\AudioLanguageMode;
 use App\Enums\AudioMode;
 use App\Enums\ContainerFormat;
+use App\Enums\HardwareAcceleration;
+use App\Enums\HardwareFilters;
 use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
@@ -831,6 +834,111 @@ test('lets peaks go to twice the target bitrate when the target is high, within 
     '1080p, limited by Level 4.1' => [[], '40000k', '62500k'],
 ]);
 
+test('encodes on the graphics card with the options of that card', function (string $encoder, PlaybackProfile $profile, string $codec, array $expected) {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(mediaInfoWithStreams([compliantVideo(['codec_name' => 'vp9']), audioTrack('aac', 2)]), $profile, 'in.mkv', 'out.mp4', hardware: HardwareEncoder::fromString($encoder));
+
+    expect(option($command, '-c:v:0'))->toBe($codec)
+        ->and($command->arguments->join(' '))->toContain(...$expected)
+        ->and($command->arguments->contains('-crf:v:0'))->toBeFalse()
+        ->and($command->isTwoPass())->toBeFalse()
+        ->and($command->fallback?->arguments->join(' '))->toContain('libx26')->not->toContain('-init_hw_device');
+})->with(function (): array {
+    $profile = fn (string $builtIn, array $changes = []): PlaybackProfile => new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::{$builtIn}()), $changes));
+    $limited = ['limitMaxBitrate' => true];
+
+    return [
+        'VAAPI' => ['vaapi:/dev/dri/renderD129', $profile('universal'), 'h264_vaapi', ['vaapi=gpu:/dev/dri/renderD129', 'format=nv12,hwupload', '-rc_mode:v:0 CQP -qp:v:0 22']],
+        'VAAPI with a bitrate limit' => ['vaapi:/dev/dri/renderD128', $profile('universal', $limited), 'h264_vaapi', ['-rc_mode:v:0 QVBR -global_quality:v:0 22 -b:v:0 6000k -maxrate:v:0 6000k -bufsize:v:0 12000k']],
+        'VAAPI with a target bitrate' => ['vaapi:/dev/dri/renderD128', $profile('yify'), 'h264_vaapi', ['-rc_mode:v:0 VBR -b:v:0 2250k']],
+        'Quick Sync' => ['qsv:/dev/dri/renderD128', $profile('spaceSaver'), 'hevc_qsv', ['vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=gpu@va', '-preset:v:0 slow -profile:v:0 main -global_quality:v:0 24', '-tag:v:0 hvc1']],
+        'Quick Sync with a bitrate limit' => ['qsv:/dev/dri/renderD128', $profile('universal', $limited), 'h264_qsv', ['-level:v:0 40 -global_quality:v:0 22 -b:v:0 5999k -maxrate:v:0 6000k']],
+        'NVENC' => ['nvenc:0', $profile('universal'), 'h264_nvenc', ['cuda=gpu:0', '-preset:v:0 p4', '-level:v:0 4 -rc:v:0 vbr -cq:v:0 22 -b:v:0 0']],
+        'NVENC with a target bitrate' => ['nvenc:0', $profile('yify'), 'h264_nvenc', ['-rc:v:0 vbr -multipass:v:0 fullres -b:v:0 2250k']],
+    ];
+});
+
+test('keeps HDR in 10-bit on the graphics card', function () {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([compliantVideo(['codec_name' => 'vp9', 'pix_fmt' => 'yuv420p10le', 'color_transfer' => 'smpte2084', 'color_primaries' => 'bt2020', 'color_space' => 'bt2020nc']), audioTrack('aac', 2)]),
+            PlaybackProfile::modernTv(), 'in.webm', 'out.mkv', hardware: HardwareEncoder::fromString('vaapi:/dev/dri/renderD128'),
+        );
+
+    expect(option($command, '-c:v:0'))->toBe('hevc_vaapi')
+        ->and(option($command, '-profile:v:0'))->toBe('main10')
+        ->and(option($command, '-filter:v:0'))->toEndWith('format=p010,hwupload')
+        ->and(option($command, '-color_trc:v:0'))->toBe('smpte2084');
+});
+
+test('uploads the picture to the graphics card after burning in a subtitle', function () {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([
+                compliantVideo(['codec_name' => 'vp9']),
+                audioTrack('aac', 2, tags: ['language' => 'eng'], disposition: ['default' => 1]),
+                ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'disposition' => ['forced' => 1], 'tags' => ['language' => 'eng']],
+            ]),
+            new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::universal()), ['burnForcedImageSubtitles' => true])),
+            'in.mkv', 'out.mp4', hardware: HardwareEncoder::fromString('vaapi:/dev/dri/renderD128'),
+        );
+
+    expect(option($command, '-filter_complex'))->toEndWith('overlay=eof_action=pass:repeatlast=0,format=nv12,hwupload[vout]')
+        ->and(Str::substrCount((string) option($command, '-filter_complex'), 'hwupload'))->toBe(1);
+});
+
+test('leaves the graphics card alone when the video is copied', function () {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(mediaInfoWithStreams([compliantVideo(), audioTrack('dts', 6)]), PlaybackProfile::universal(), 'in.mkv', 'out.mp4', hardware: HardwareEncoder::fromString('vaapi:/dev/dri/renderD128'));
+
+    expect(option($command, '-c:v:0'))->toBe('copy')
+        ->and($command->arguments->contains('-init_hw_device'))->toBeFalse()
+        ->and($command->fallback)->toBeNull();
+});
+
+test('keeps the picture on the graphics card when it also does the filters', function (HardwareAcceleration $acceleration, HardwareFilters $filters, array $video, string $profile, string $filter) {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(mediaInfoWithStreams([compliantVideo(['codec_name' => 'hevc', ...$video]), audioTrack('aac', 2)]), PlaybackProfile::{$profile}(), 'in.mkv', 'out.mp4', forceReencode: true, hardware: new HardwareEncoder($acceleration, '/dev/dri/renderD128', decodes: true, filters: $filters));
+
+    expect(option($command, '-filter:v:0'))->toBe($filter)
+        ->and(option($command, '-hwaccel_output_format'))->toBe($filters === HardwareFilters::Cuda ? 'cuda' : 'vaapi')
+        ->and($command->fallback->arguments->contains('-hwaccel_output_format'))->toBeFalse()
+        ->and(option($command->fallback, '-filter:v:0'))->toMatch('/format=(nv12|p010)(,hwupload)?$/')
+        ->and(option($command->fallback->fallback, '-c:v:0'))->toStartWith('libx26');
+})->with(function (): array {
+    $hdr = ['width' => 3840, 'height' => 2160, 'pix_fmt' => 'yuv420p10le', 'color_transfer' => 'smpte2084', 'color_primaries' => 'bt2020', 'color_space' => 'bt2020nc'];
+    $interlaced = ['field_order' => 'tt'];
+
+    return [
+        'AMD, HDR to SDR' => [HardwareAcceleration::Vaapi, HardwareFilters::Vulkan, $hdr, 'universal', 'scale_vaapi=w=1920:h=1080:mode=hq:extra_hw_frames=24,hwmap=derive_device=drm,format=drm_prime,libplacebo=tonemapping=bt.2390:peak_detect=0:color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=pc:format=bgra,format=vulkan,hwmap=derive_device=vaapi,format=vaapi,scale_vaapi=format=nv12:out_range=tv'],
+        'AMD, HDR kept' => [HardwareAcceleration::Vaapi, HardwareFilters::Vulkan, $hdr, 'modernTv', 'scale_vaapi=format=p010:out_range=tv:mode=hq:extra_hw_frames=24'],
+        'AMD, interlaced' => [HardwareAcceleration::Vaapi, HardwareFilters::Vulkan, $interlaced, 'universal', 'deinterlace_vaapi=rate=frame,scale_vaapi=format=nv12:out_range=tv:mode=hq:extra_hw_frames=24'],
+        'Intel with VAAPI, HDR to SDR' => [HardwareAcceleration::Vaapi, HardwareFilters::OpenCl, $hdr, 'universal', 'scale_vaapi=w=1920:h=1080:mode=hq:extra_hw_frames=24,hwmap=derive_device=opencl:mode=read,tonemap_opencl=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=bt2390:range=tv,hwmap=derive_device=vaapi:mode=write:reverse=1,format=vaapi'],
+        'Quick Sync, HDR to SDR' => [HardwareAcceleration::Qsv, HardwareFilters::OpenCl, $hdr, 'universal', 'scale_vaapi=w=1920:h=1080:mode=hq:extra_hw_frames=24,hwmap=derive_device=opencl:mode=read,tonemap_opencl=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=bt2390:range=tv,hwmap=derive_device=qsv:mode=write:reverse=1:extra_hw_frames=16,format=qsv'],
+        'Quick Sync, interlaced' => [HardwareAcceleration::Qsv, HardwareFilters::OpenCl, $interlaced, 'universal', 'deinterlace_vaapi=rate=frame,scale_vaapi=format=nv12:out_range=tv:mode=hq:extra_hw_frames=24,hwmap=derive_device=qsv,format=qsv'],
+        'NVENC, HDR to SDR' => [HardwareAcceleration::Nvenc, HardwareFilters::Cuda, $hdr, 'universal', 'scale_cuda=w=1920:h=1080,tonemap_cuda=format=nv12:p=bt709:t=bt709:m=bt709:tonemap=bt2390:range=tv'],
+        'NVENC, interlaced' => [HardwareAcceleration::Nvenc, HardwareFilters::Cuda, $interlaced, 'universal', 'bwdif_cuda=mode=send_frame,scale_cuda=format=nv12'],
+    ];
+});
+
+test('turns a rotated video upright on the graphics card', function (HardwareFilters $filters, int $rotation, string $filter) {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([compliantVideo(['codec_name' => 'vp9', 'side_data_list' => [['side_data_type' => 'Display Matrix', 'rotation' => $rotation]]]), audioTrack('aac', 2)]),
+            PlaybackProfile::universal(), 'in.mp4', 'out.mp4',
+            hardware: new HardwareEncoder($filters === HardwareFilters::Cuda ? HardwareAcceleration::Nvenc : HardwareAcceleration::Vaapi, '/dev/dri/renderD128', decodes: true, filters: $filters),
+        );
+
+    expect(option($command, '-filter:v:0'))->toStartWith($filter)
+        ->and(option($command, '-display_rotation'))->toBe('0')
+        ->and($command->fallback->arguments->contains('-display_rotation'))->toBeFalse();
+})->with([
+    'AMD, phone held upright' => [HardwareFilters::Vulkan, -90, 'hwmap=derive_device=drm,format=drm_prime,hwmap=derive_device=vulkan,format=vulkan,transpose_vulkan=dir=clock,hwmap=derive_device=vaapi,format=vaapi,scale_vaapi='],
+    'AMD, upside down' => [HardwareFilters::Vulkan, 180, 'hwmap=derive_device=drm,format=drm_prime,hwmap=derive_device=vulkan,format=vulkan,flip_vulkan,'],
+    'Intel' => [HardwareFilters::OpenCl, 90, 'transpose_vaapi=dir=cclock,scale_vaapi='],
+    'NVENC' => [HardwareFilters::Cuda, -90, 'transpose_cuda=dir=clock,scale_cuda='],
+]);
+
 test('keeps the proportions of a burned-in subtitle when the black bars are cropped off', function () {
     $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
         ->handle(
@@ -845,3 +953,41 @@ test('keeps the proportions of a burned-in subtitle when the black bars are crop
 
     expect(option($command, '-filter_complex'))->toContain('[0:2]scale=1422:800,pad=max(1920\\,iw):800:(ow-iw)/2:0:black@0,crop=1920:800[sub]');
 });
+
+test('burns in a subtitle on the graphics card', function (HardwareAcceleration $acceleration, HardwareFilters $filters, string $picture, string $subtitle, string $overlay) {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([
+                compliantVideo(['codec_name' => 'vp9']),
+                audioTrack('aac', 2, tags: ['language' => 'eng'], disposition: ['default' => 1]),
+                ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'disposition' => ['forced' => 1], 'tags' => ['language' => 'eng']],
+            ]),
+            new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::universal()), ['burnForcedImageSubtitles' => true])),
+            'in.mkv', 'out.mp4', hardware: new HardwareEncoder($acceleration, '/dev/dri/renderD128', decodes: true, filters: $filters),
+        );
+
+    expect(option($command, '-filter_complex'))->toBe("[0:0]{$picture}[vbase];[0:2]scale=1920:1080,pad=max(1920\\,iw):1080:(ow-iw)/2:0:black@0,crop=1920:1080,{$subtitle}[sub];[vbase][sub]{$overlay}[vout]")
+        ->and($command->referenceFilter())->toEndWith('hwdownload,format=nv12,format=yuv420p')->not->toContain('bgra', 'hwmap')
+        ->and(option($command->fallback, '-filter_complex'))->toContain('[sub]overlay=');
+})->with([
+    'AMD' => [HardwareAcceleration::Vaapi, HardwareFilters::Vulkan, 'scale_vaapi=format=nv12:out_range=tv:mode=hq:extra_hw_frames=24,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709,hwmap=derive_device=drm,format=drm_prime,libplacebo=range=pc:format=bgra,format=vulkan', 'format=bgra,hwupload=derive_device=vulkan,format=vulkan', 'overlay_vulkan=eof_action=pass:repeatlast=0,hwmap=derive_device=vaapi,format=vaapi,scale_vaapi=format=nv12:out_range=tv'],
+    'Intel with VAAPI' => [HardwareAcceleration::Vaapi, HardwareFilters::OpenCl, 'scale_vaapi=format=nv12:out_range=tv:mode=hq:extra_hw_frames=24', 'format=bgra,hwupload=derive_device=vaapi', 'overlay_vaapi=eof_action=pass:repeatlast=0:w=1920:h=1080'],
+    'NVENC' => [HardwareAcceleration::Nvenc, HardwareFilters::Cuda, 'scale_cuda=format=yuv420p', 'format=yuva420p,hwupload=derive_device=cuda', 'overlay_cuda=eof_action=pass:repeatlast=0'],
+]);
+
+test('leaves the filters to the processor when a subtitle is burned into HDR', function (array $changes, array $streams, array $profile) {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([compliantVideo(['codec_name' => 'vp9', ...$changes]), audioTrack('aac', 2, tags: ['language' => 'eng'], disposition: ['default' => 1]), ...$streams]),
+            new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::universal()), ['burnForcedImageSubtitles' => true, ...$profile])),
+            'in.mkv', 'out.mp4', hardware: HardwareEncoder::fromString('nvenc:0', decodes: true, filters: true),
+        );
+
+    expect($command->arguments->join(' '))->toContain('_nvenc', '-hwaccel cuda')->not->toContain('-hwaccel_output_format', '_cuda');
+})->with([
+    'subtitle burned into HDR' => [
+        ['pix_fmt' => 'yuv420p10le', 'color_transfer' => 'smpte2084', 'color_primaries' => 'bt2020', 'color_space' => 'bt2020nc'],
+        [['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'disposition' => ['forced' => 1], 'tags' => ['language' => 'eng']]],
+        ['videoCodec' => VideoCodec::Hevc, 'hdrMode' => HdrMode::Keep],
+    ],
+]);

@@ -17,6 +17,7 @@ import AdvancedSettingsButton from '@/components/AdvancedSettingsButton.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import FieldSet from '@/components/FieldSet.vue';
 import FormGroup from '@/components/FormGroup.vue';
+import FormInputHelpText from '@/components/FormInputHelpText.vue';
 import LanguagePicker, {
     type LanguageOption,
 } from '@/components/LanguagePicker.vue';
@@ -45,6 +46,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { useAdvancedSettings } from '@/composables/useAdvancedSettings';
+import type { HardwareEncoderOption } from '@/types';
 
 type BitrateLimits = {
     uhd: number;
@@ -92,6 +94,7 @@ type ProfileItem = {
     limitMaxBitrate: boolean;
     enforceMaxBitrate: boolean;
     bitrateLimits: BitrateLimits;
+    hardwareEncoder: string | null;
     stereoBitrate: number;
     audioMode: AudioModeValue;
     keepMainAudioOnly: boolean;
@@ -122,6 +125,8 @@ const props = defineProps<{
     availableTags: string[];
     languageOptions: LanguageOption[];
     defaultBitrateLimits: BitrateLimits;
+    hardwareEncoders: HardwareEncoderOption[];
+    globalHardwareEncoder: string;
     hasBuiltInDrift: boolean;
 }>();
 
@@ -235,6 +240,7 @@ const videoErrorFields = [
     'per_scene_quality',
     'target_bitrate',
     'video_preset',
+    'hardware_encoder',
     'limit_max_bitrate',
     'enforce_max_bitrate',
     'max_bitrate_uhd',
@@ -262,6 +268,7 @@ const subtitleErrorFields = [
 const advancedErrorFields = [
     'fix_language_tags',
     'convert_dv_profile_5',
+    'hardware_encoder',
     'limit_max_bitrate',
     'enforce_max_bitrate',
     'max_bitrate_uhd',
@@ -307,6 +314,7 @@ const form = useForm({
     max_bitrate_fhd: props.defaultBitrateLimits.fhd,
     max_bitrate_hd: props.defaultBitrateLimits.hd,
     max_bitrate_sd: props.defaultBitrateLimits.sd,
+    hardware_encoder: null as string | null,
     stereo_bitrate: 160,
     audio_mode: 'universal' as AudioModeValue,
     keep_main_audio_only: false,
@@ -482,7 +490,42 @@ function sizeForTwoHours(kilobitsPerSecond: number): string | null {
     return `About ${Number(gigabytes.toFixed(1))} GB per 2 hours`;
 }
 
+const USE_GLOBAL_SETTING = 'global';
+const PROCESSOR = 'none';
+
+const hardwareEncoderChoice = computed<string>({
+    get: () => form.hardware_encoder ?? USE_GLOBAL_SETTING,
+    set: (value) => {
+        form.hardware_encoder = value === USE_GLOBAL_SETTING ? null : value;
+    },
+});
+
+const effectiveHardwareEncoder = computed(
+    () => form.hardware_encoder ?? props.globalHardwareEncoder,
+);
+
+const selectedHardwareEncoder = computed(() =>
+    props.hardwareEncoders.find(
+        (option) => option.value === form.hardware_encoder,
+    ),
+);
+
+function hardwareEncoderLabel(value: string): string {
+    return (
+        props.hardwareEncoders.find((option) => option.value === value)
+            ?.label ?? 'None (processor)'
+    );
+}
+
 const presetHelpText = computed(() => {
+    if (effectiveHardwareEncoder.value.startsWith('vaapi:')) {
+        return 'VAAPI has no speed setting, so this only counts when Cidarr uses the processor.';
+    }
+
+    if (encodesOnCard.value) {
+        return 'Slower presets keep more detail at the same file size. The times and sizes in this list are for the processor.';
+    }
+
     if (usesTargetBitrate.value) {
         return 'Slower presets keep more detail at the same file size.';
     }
@@ -507,6 +550,10 @@ const presetLabels = computed<Record<string, string>>(() => ({
         ? 'Very slow — diminishing returns, extremely slow on H.265'
         : 'Very slow — tiny extra savings, extremely slow',
 }));
+
+const encodesOnCard = computed(
+    () => effectiveHardwareEncoder.value !== PROCESSOR,
+);
 
 const crfHelpText = computed(() => {
     if (form.video_codec === 'hevc') {
@@ -537,6 +584,10 @@ const crfWarning = computed(() => {
 });
 
 const presetWarning = computed(() => {
+    if (encodesOnCard.value) {
+        return null;
+    }
+
     if (form.video_preset === 'veryslow') {
         if (allowsHevc.value) {
             return usesSmartQuality.value
@@ -978,6 +1029,7 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.max_bitrate_fhd = profile.bitrateLimits.fhd;
     form.max_bitrate_hd = profile.bitrateLimits.hd;
     form.max_bitrate_sd = profile.bitrateLimits.sd;
+    form.hardware_encoder = profile.hardwareEncoder;
     form.stereo_bitrate = profile.stereoBitrate;
     form.audio_mode = profile.audioMode;
     form.keep_main_audio_only = profile.keepMainAudioOnly;
@@ -1022,6 +1074,7 @@ function openAdd(): void {
     form.max_bitrate_fhd = props.defaultBitrateLimits.fhd;
     form.max_bitrate_hd = props.defaultBitrateLimits.hd;
     form.max_bitrate_sd = props.defaultBitrateLimits.sd;
+    form.hardware_encoder = null;
     form.stereo_bitrate = 160;
     form.audio_mode = 'universal';
     form.keep_main_audio_only = false;
@@ -2424,6 +2477,96 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         1 minute.
                                     </p>
                                 </div>
+                            </FormGroup>
+
+                            <FormGroup
+                                v-if="showAdvancedSettings"
+                                label="Hardware Encoding"
+                                for="profile_hardware_encoder"
+                                help-text="Choose a different card, or the processor, for this profile. Files from the processor are usually smaller at the same quality."
+                                :error="form.errors.hardware_encoder"
+                            >
+                                <Select v-model="hardwareEncoderChoice">
+                                    <SelectTrigger
+                                        id="profile_hardware_encoder"
+                                        class="w-full"
+                                        data-test="profile-hardware-encoder-select"
+                                    >
+                                        <SelectValue>
+                                            <span
+                                                v-if="
+                                                    form.hardware_encoder ===
+                                                    null
+                                                "
+                                                class="truncate"
+                                            >
+                                                Use global setting
+                                                <span
+                                                    class="ml-2 text-xs text-muted-foreground"
+                                                >
+                                                    {{
+                                                        hardwareEncoderLabel(
+                                                            globalHardwareEncoder,
+                                                        )
+                                                    }}
+                                                </span>
+                                            </span>
+                                            <template v-else>
+                                                {{
+                                                    hardwareEncoderLabel(
+                                                        form.hardware_encoder,
+                                                    )
+                                                }}
+                                            </template>
+                                        </SelectValue>
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem
+                                            :value="USE_GLOBAL_SETTING"
+                                            text-value="Use global setting"
+                                        >
+                                            <span>Use global setting</span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                {{
+                                                    hardwareEncoderLabel(
+                                                        globalHardwareEncoder,
+                                                    )
+                                                }}
+                                            </span>
+                                        </SelectItem>
+                                        <SelectItem
+                                            :value="PROCESSOR"
+                                            text-value="None (processor)"
+                                        >
+                                            None (processor)
+                                        </SelectItem>
+                                        <SelectItem
+                                            v-for="option in hardwareEncoders"
+                                            :key="option.value"
+                                            :value="option.value"
+                                            :text-value="option.label"
+                                        >
+                                            <span>{{ option.label }}</span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                {{ option.hint }}
+                                            </span>
+                                        </SelectItem>
+                                    </SelectContent>
+                                </Select>
+                                <FormInputHelpText
+                                    v-if="
+                                        selectedHardwareEncoder &&
+                                        !selectedHardwareEncoder.available
+                                    "
+                                    variant="warning"
+                                >
+                                    Cidarr can't find this card right now, so it
+                                    encodes on the processor.
+                                </FormInputHelpText>
                             </FormGroup>
 
                             <FormGroup

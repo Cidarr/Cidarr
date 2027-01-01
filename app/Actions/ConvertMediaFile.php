@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Data\ConversionProgress;
+use App\Data\EncodingSettings;
 use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\MediaManagementSettings;
@@ -20,6 +21,7 @@ use Closure;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Number;
+use Illuminate\Support\Str;
 use Throwable;
 
 final readonly class ConvertMediaFile
@@ -39,7 +41,7 @@ final readonly class ConvertMediaFile
 
     public function plan(MediaInfo $source, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
     {
-        return $this->buildFfmpegCommand->handle($source, $profile, $input, self::partialPathFor($output), $forceReencode);
+        return $this->buildFfmpegCommand->handle($source, $profile, $input, self::partialPathFor($output), $forceReencode, EncodingSettings::current()->encoderFor($profile));
     }
 
     /**
@@ -132,82 +134,31 @@ final readonly class ConvertMediaFile
         $extractedSubtitles = [];
 
         try {
-            if ($profile->smartQuality && $command->reencodesVideo()) {
-                $scenes = null;
+            $encoded = false;
 
-                if ($profile->perSceneQuality) {
+            while (! $encoded) {
+                try {
+                    $this->encodeAndVerify($source, $profile, $command, $target, $onProgress, $onPhase, $onStart, $onOutput, $onPhaseDetail, $onCommandUpdated, $control, $extractedSubtitles);
+                    $encoded = true;
+                } catch (FfmpegFailed|ProbeFailed|ConversionFailed $exception) {
+                    if ($command->fallback === null) {
+                        throw $exception;
+                    }
+
                     if ($onPhase !== null) {
                         $onPhase(ConversionStatus::Converting);
                     }
 
-                    $scenes = $this->encodeScenes($source, $profile, $command, $onPhaseDetail, $onProgress, $onStart, $control);
-                }
+                    File::delete($command->output);
+                    $this->extractExternalSubtitles->cleanup($extractedSubtitles);
+                    $extractedSubtitles = [];
 
-                if ($scenes instanceof SceneEncodeResult) {
-                    $command = $scenes->command;
-                } else {
-                    if ($onPhase !== null) {
-                        $onPhase(ConversionStatus::Sampling);
+                    $command = $this->fallback($command, $command->fallback, $exception, $source);
+
+                    if ($onCommandUpdated !== null) {
+                        $onCommandUpdated($command);
                     }
-
-                    $smart = $this->findOptimalCrf->handle(
-                        $source,
-                        $profile,
-                        $command,
-                        File::dirname($command->output),
-                        onProgress: $onPhaseDetail,
-                        onStart: $onStart,
-                        control: $control,
-                    );
-
-                    $command = $this->withSmartQuality($command, $smart, $source, $scenes);
                 }
-
-                if ($onCommandUpdated !== null) {
-                    $onCommandUpdated($command);
-                }
-
-                if ($onPhase !== null) {
-                    $onPhase(ConversionStatus::Converting);
-                }
-
-                if ($onPhaseDetail !== null && $scenes instanceof SceneEncodeResult) {
-                    $onPhaseDetail('Joining the scenes');
-                }
-            }
-
-            $output = $command->isTwoPass()
-                ? $this->encodeInTwoPasses->handle($command, $source->duration, $onProgress, $onPhaseDetail, $onStart, $control)
-                : $this->runFfmpeg->handle($command, $onProgress, $onStart, $control);
-
-            if ($onOutput !== null && $output !== null) {
-                $onOutput($output);
-            }
-
-            if ($command->externalSubtitles->isNotEmpty() && $command->input !== null) {
-                $extractedSubtitles = $this->extractExternalSubtitles->handle(
-                    $command->input,
-                    File::dirname($command->output),
-                    $command->externalSubtitles,
-                );
-            }
-
-            if ($profile->container === ContainerFormat::Mp4) {
-                $this->clearMp4SubtitleEnabledFlags->handle($command->output, $command->subtitleEnabledFlags());
-            }
-
-            if ($onPhase !== null) {
-                $onPhase(ConversionStatus::Verifying);
-            }
-
-            $problems = $this->verifyConversion->handle($source, $this->analyseMediaFile->handle($command->output), $command, $profile);
-
-            if ($problems->isNotEmpty()) {
-                if ($command->input !== null) {
-                    EncodeScenes::forget($command->input);
-                }
-
-                throw new ConversionFailed($target, $problems->join(' '));
             }
 
             if ($onPhase !== null) {
@@ -231,6 +182,119 @@ final readonly class ConvertMediaFile
             File::delete($command->output);
             $this->extractExternalSubtitles->cleanup($extractedSubtitles);
         }
+    }
+
+    /**
+     * @param  (Closure(ConversionProgress): void)|null  $onProgress
+     * @param  (Closure(ConversionStatus): void)|null  $onPhase
+     * @param  (Closure(Closure(): void): void)|null  $onStart
+     * @param  (Closure(string): void)|null  $onOutput
+     * @param  (Closure(string): void)|null  $onPhaseDetail
+     * @param  (Closure(FfmpegCommand): void)|null  $onCommandUpdated
+     * @param  array<int, array{partial: string, fileName: string}>  $extractedSubtitles
+     */
+    private function encodeAndVerify(
+        MediaInfo $source,
+        PlaybackProfile $profile,
+        FfmpegCommand $command,
+        string $target,
+        ?Closure $onProgress,
+        ?Closure $onPhase,
+        ?Closure $onStart,
+        ?Closure $onOutput,
+        ?Closure $onPhaseDetail,
+        ?Closure $onCommandUpdated,
+        ?ConversionControl $control,
+        array &$extractedSubtitles,
+    ): void {
+        if ($profile->smartQuality && $command->reencodesVideo()) {
+            $scenes = null;
+
+            if ($profile->perSceneQuality) {
+                if ($onPhase !== null) {
+                    $onPhase(ConversionStatus::Converting);
+                }
+
+                $scenes = $this->encodeScenes($source, $profile, $command, $onPhaseDetail, $onProgress, $onStart, $control);
+            }
+
+            if ($scenes instanceof SceneEncodeResult) {
+                $command = $scenes->command;
+            } else {
+                if ($onPhase !== null) {
+                    $onPhase(ConversionStatus::Sampling);
+                }
+
+                $smart = $this->findOptimalCrf->handle(
+                    $source,
+                    $profile,
+                    $command,
+                    File::dirname($command->output),
+                    onProgress: $onPhaseDetail,
+                    onStart: $onStart,
+                    control: $control,
+                );
+
+                $command = $this->withSmartQuality($command, $smart, $source, $scenes);
+            }
+
+            if ($onCommandUpdated !== null) {
+                $onCommandUpdated($command);
+            }
+
+            if ($onPhase !== null) {
+                $onPhase(ConversionStatus::Converting);
+            }
+
+            if ($onPhaseDetail !== null && $scenes instanceof SceneEncodeResult) {
+                $onPhaseDetail('Joining the scenes');
+            }
+        }
+
+        $output = $command->isTwoPass()
+            ? $this->encodeInTwoPasses->handle($command, $source->duration, $onProgress, $onPhaseDetail, $onStart, $control)
+            : $this->runFfmpeg->handle($command, $onProgress, $onStart, $control);
+
+        if ($onOutput !== null && $output !== null) {
+            $onOutput($output);
+        }
+
+        if ($command->externalSubtitles->isNotEmpty() && $command->input !== null) {
+            $extractedSubtitles = $this->extractExternalSubtitles->handle(
+                $command->input,
+                File::dirname($command->output),
+                $command->externalSubtitles,
+            );
+        }
+
+        if ($profile->container === ContainerFormat::Mp4) {
+            $this->clearMp4SubtitleEnabledFlags->handle($command->output, $command->subtitleEnabledFlags());
+        }
+
+        if ($onPhase !== null) {
+            $onPhase(ConversionStatus::Verifying);
+        }
+
+        $problems = $this->verifyConversion->handle($source, $this->analyseMediaFile->handle($command->output), $command, $profile);
+
+        if ($problems->isNotEmpty()) {
+            if ($command->input !== null) {
+                EncodeScenes::forget($command->input);
+            }
+
+            throw new ConversionFailed($target, $problems->join(' '));
+        }
+    }
+
+    private function fallback(FfmpegCommand $failed, FfmpegCommand $fallback, Throwable $exception, MediaInfo $source): FfmpegCommand
+    {
+        $change = $failed->hardware?->filters !== null
+            ? 'Filters on the graphics card failed, so the processor prepared the picture instead'
+            : "{$failed->hardware?->label()} encoding failed, so the processor encoded this video instead";
+
+        Log::warning("{$source->fileName}: {$change}: {$exception->getMessage()}");
+
+        return $fallback->withStep("{$change}: ".Str::limit(Str::after($exception->getMessage(), "{$failed->output}: "), 200));
     }
 
     /**

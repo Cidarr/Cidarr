@@ -637,3 +637,20 @@ test('persists the main subtitle only option, updates rules_hash, and resets bui
     expect($universal->fresh()->keep_main_subtitle_only)->toBeFalse()
         ->and($universal->fresh()->rules_hash)->toBe($originalHash);
 });
+
+test('a profile can use another encoder than the global setting, and go back to the global one', function () {
+    $this->actingAs(User::factory()->create());
+    $universal = Profile::query()->where('builtin_key', 'universal')->sole();
+    $save = fn (array $input) => $this->put(route('settings.profiles.update', $universal), validProfilePayload(['name' => 'Universal', 'is_default' => true, ...$input]));
+
+    $save(['hardware_encoder' => 'none'])->assertSessionHasNoErrors();
+    expect($universal->refresh()->hardware_encoder)->toBe('none');
+
+    $save([])->assertSessionHasNoErrors();
+    expect($universal->refresh()->hardware_encoder)->toBe('none');
+
+    $save(['hardware_encoder' => 'vaapi:/dev/dri/missing'])->assertSessionHasErrors('hardware_encoder');
+
+    $save(['hardware_encoder' => null])->assertSessionHasNoErrors();
+    expect($universal->refresh()->hardware_encoder)->toBeNull();
+});

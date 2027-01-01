@@ -173,22 +173,28 @@ final readonly class EncodeScenes
     {
         $path = "{$directory}/scenes.json";
         $key = $this->settingsKey($profile, $command);
+        $scenesKey = $this->scenesKey($command);
+        $list = null;
 
         if (File::isFile($path)) {
-            /** @var array{key: string, videoStart: float|int, scenes: array<int, array{number: int, start: float|int, end: float|int|null, frameCount: int, duration: float|int}>} $saved */
+            /** @var array{key: string, scenesKey?: string, videoStart: float|int, scenes: array<int, array{number: int, start: float|int, end: float|int|null, frameCount: int, duration: float|int}>} $saved */
             $saved = File::json($path);
 
-            if ($saved['key'] === $key) {
+            if ($saved['key'] === $key || ($saved['scenesKey'] ?? null) === $scenesKey) {
+                $list = new SceneList(collect($saved['scenes'])->map(fn (array $scene): Scene => Scene::fromArray($scene)), (float) $saved['videoStart']);
+            }
+
+            if ($list !== null && $saved['key'] === $key) {
                 File::delete($this->files($directory, '.test')->all());
 
-                return new SceneList(collect($saved['scenes'])->map(fn (array $scene): Scene => Scene::fromArray($scene)), (float) $saved['videoStart']);
+                return $list;
             }
         }
 
         File::deleteDirectory($directory);
 
         $reported = -1;
-        $list = $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onProgress, &$reported): void {
+        $list ??= $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onProgress, &$reported): void {
             $percentage = $source->duration === null ? 0 : (int) min(100, $progress->seconds / $source->duration * 100);
 
             if ($onProgress !== null && $percentage > $reported) {
@@ -200,6 +206,7 @@ final readonly class EncodeScenes
         File::ensureDirectoryExists($directory);
         File::replace($path, collect([
             'key' => $key,
+            'scenesKey' => $scenesKey,
             'videoStart' => $list->videoStart,
             'scenes' => $list->scenes->map(fn (Scene $scene): array => $scene->toArray())->all(),
         ])->toJson());
@@ -207,14 +214,29 @@ final readonly class EncodeScenes
         return $list;
     }
 
-    private function settingsKey(PlaybackProfile $profile, FfmpegCommand $command): string
+    private function scenesKey(FfmpegCommand $command): string
+    {
+        return hash('xxh128', collect([...$this->fileIdentity($command), $command->frameRate?->toString('/')])->toJson());
+    }
+
+    /**
+     * @return array{string, int|null, int|null}
+     */
+    private function fileIdentity(FfmpegCommand $command): array
     {
         $input = (string) $command->input;
 
-        return hash('xxh128', collect([
+        return [
             $input,
             File::isFile($input) ? File::size($input) : null,
             File::isFile($input) ? File::lastModified($input) : null,
+        ];
+    }
+
+    private function settingsKey(PlaybackProfile $profile, FfmpegCommand $command): string
+    {
+        return hash('xxh128', collect([
+            ...$this->fileIdentity($command),
             $command->optionValue('-filter:v:0'),
             $command->videoEncoderOptions()->all(),
             $profile->smartQualityTarget,
@@ -250,7 +272,7 @@ final readonly class EncodeScenes
      */
     private function findBestTest(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $pathPrefix, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress): Generator
     {
-        $search = new CrfSearch((float) $profile->smartQualityTarget);
+        $search = new CrfSearch((float) $profile->smartQualityTarget, ...($command->hardware !== null ? [$command->hardware->qualityStep()] : []));
         $pathFor = fn (float $crf): string => "{$pathPrefix}-{$crf}.test";
         $tested = collect();
 
@@ -283,9 +305,9 @@ final readonly class EncodeScenes
         try {
             return $measurement->score(yield $measurement->command(
                 encodedInput: ['-i', $path],
-                referenceInput: ['-ss', $this->seconds($scene->start), '-i', (string) $command->input],
+                referenceInput: [...($command->hardware?->filters !== null ? $command->hardware->inputArguments() : []), '-ss', $this->seconds($scene->start), '-i', (string) $command->input],
                 referenceStream: "0:{$video->index}",
-                referenceFilter: $this->sceneFilter($scene, $command).',',
+                referenceFilter: $this->sceneFilter($scene, $command->referenceFilter()).',',
             ), $scene->frameCount);
         } finally {
             $measurement->deleteLog();
@@ -345,9 +367,14 @@ final readonly class EncodeScenes
     private function encodeArguments(Scene $scene, FfmpegCommand $command, VideoStream $video, float $crf, string $path): array
     {
         $options = $command->videoEncoderOptions();
-        $isHevc = $command->optionValue('-c:v:0') === 'libx265';
+        $filter = $this->sceneFilter($scene, $command->pictureFilter());
+        $qualityOption = $command->qualityOption() ?? '-crf:v:0';
 
-        if ($isHevc) {
+        if ($command->hardware !== null) {
+            ['filter' => $sceneFilter, 'quality' => $crf] = $command->hardware->sceneQuality($qualityOption, $crf, $command->encodesTenBit());
+            $filter = collect([$filter, $sceneFilter])->filter()->join(',');
+            $options->push('-g:v:0', (string) $scene->frameCount); // leaves one keyframe, at the start of the scene
+        } elseif ($command->optionValue('-c:v:0') === 'libx265') {
             $x265Params = collect([$command->optionValue('-x265-params:v:0'), 'keyint=-1:scenecut=0:log-level=error'])->filter()->join(':'); // keyint=-1 and scenecut=0 leave one keyframe, at the start of the scene
             $position = $options->search('-x265-params:v:0', true);
             $options = ($position === false ? $options : $options->forget([$position, $position + 1])->values())->push('-x265-params:v:0', $x265Params);
@@ -363,23 +390,24 @@ final readonly class EncodeScenes
             '-nostats',
             '-progress', 'pipe:1',
             '-y',
+            ...($command->hardware?->inputArguments() ?? []),
             '-ss', $this->seconds($scene->start),
             '-i', (string) $command->input,
             '-map', "0:{$video->index}",
-            '-filter:v:0', $this->sceneFilter($scene, $command),
+            '-filter:v:0', $filter,
             ...$options->all(),
-            '-crf:v:0', (string) $crf,
+            $qualityOption, (string) $crf,
             '-f', 'mp4',
             $path,
         ];
     }
 
-    private function sceneFilter(Scene $scene, FfmpegCommand $command): string
+    private function sceneFilter(Scene $scene, ?string $pictureFilter): string
     {
         return collect([
             $scene->end === null ? null : 'trim=end='.$this->seconds($scene->end - $scene->start),
             'setpts=PTS-STARTPTS',
-            $command->optionValue('-filter:v:0'),
+            $pictureFilter,
         ])->filter()->join(',');
     }
 

@@ -19,6 +19,7 @@ import { index as seriesIndex } from '@/routes/series';
 import { index as wantedIndex } from '@/routes/wanted';
 import { index as arrIndex } from '@/routes/settings/arr';
 import { index as connectIndex } from '@/routes/settings/connect';
+import { edit as editEncoding } from '@/routes/settings/encoding';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
 import { index as profilesIndex } from '@/routes/settings/profiles';
@@ -95,6 +96,7 @@ const items = computed<NavItem[]>(() => [
         children: [
             { title: 'Media Management', href: editMediaManagement() },
             { title: 'Profiles', href: profilesIndex() },
+            { title: 'Encoding', href: editEncoding() },
             { title: 'Sonarr', href: arrIndex('sonarr') },
             { title: 'Radarr', href: arrIndex('radarr') },
             { title: 'Connect', href: connectIndex() },

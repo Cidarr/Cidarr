@@ -4,6 +4,7 @@ namespace App\Actions;
 
 use App\Data\AudioStream;
 use App\Data\FfmpegCommand;
+use App\Data\HardwareEncoder;
 use App\Data\MediaInfo;
 use App\Data\PlannedTrack;
 use App\Data\PlaybackProfile;
@@ -23,19 +24,23 @@ final readonly class BuildFfmpegCommand
         private PlanExternalSubtitles $planExternalSubtitles = new PlanExternalSubtitles,
     ) {}
 
-    public function handle(MediaInfo $info, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
+    public function handle(MediaInfo $info, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false, ?HardwareEncoder $hardware = null): FfmpegCommand
     {
         $video = $info->primaryVideo() ?? throw new InvalidArgumentException("{$info->fileName} has no video track to convert.");
         $report = $this->checkPlaybackCompatibility->handle($info, $profile);
         $filteredSubtitles = $this->filterSubtitleTracks->handle($info->subtitleStreams, $profile);
         $primaryAudio = $info->audioStreams->first(fn (AudioStream $stream): bool => $stream->disposition->default)
             ?? $info->audioStreams->first();
-        $burnSubtitle = $this->planVideoTrack->willReencode($video, $profile, $report, $forceReencode)
+        $reencodesVideo = $this->planVideoTrack->willReencode($video, $profile, $report, $forceReencode);
+        $hardware = $reencodesVideo ? $hardware : null;
+        $burnSubtitle = $reencodesVideo
             ? $this->filterSubtitleTracks->pickForcedImageToBurn($filteredSubtitles['kept'], $profile, $primaryAudio?->language)
             : null;
+        $burnsIntoHdr = $burnSubtitle !== null && $this->planVideoTrack->keepsHdr($video, $profile);
+        $hardware = $burnsIntoHdr ? $hardware?->withoutFilters() : $hardware?->forRotation($video->rotation);
         $externalSubtitles = $this->planExternalSubtitles->handle($filteredSubtitles['kept'], $profile, $output);
 
-        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report, $burnSubtitle, $forceReencode, $info->videoBitRate())])
+        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report, $burnSubtitle, $forceReencode, $info->videoBitRate(), $hardware)])
             ->concat($this->planAudioTracks->handle($info->audioStreams, $report->mainAudioTracks, $profile))
             ->concat($this->planSubtitleTracks->handle($info->subtitleStreams, $profile, $burnSubtitle?->index, $externalSubtitles));
 
@@ -49,6 +54,7 @@ final readonly class BuildFfmpegCommand
                 '-hide_banner',
                 '-nostdin',
                 ...($info->isLegacyContainer() ? ['-fflags', '+genpts'] : []), // legacy containers (AVI, MPG, TS, VOB) often lack PTS, which breaks MP4 muxing with non-monotonic DTS
+                ...($hardware?->inputArguments() ?? []),
                 '-i', $input,
                 ...($filterComplex !== null ? ['-filter_complex', $filterComplex] : []),
             ])
@@ -72,6 +78,8 @@ final readonly class BuildFfmpegCommand
             frameRate: $this->planVideoTrack->outputFrameRate($video, $profile) ?? $video->frameRate,
             externalSubtitles: $externalSubtitles,
             input: $input,
+            hardware: $hardware,
+            fallback: $hardware !== null ? $this->handle($info, $profile, $input, $output, $forceReencode, $hardware->filters !== null ? $hardware->withoutFilters() : null) : null,
         );
     }
 

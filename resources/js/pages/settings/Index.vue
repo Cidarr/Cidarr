@@ -3,6 +3,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import PageContentBody from '@/components/PageContentBody.vue';
 import { index as arrIndex } from '@/routes/settings/arr';
 import { index as connectIndex } from '@/routes/settings/connect';
+import { edit as editEncoding } from '@/routes/settings/encoding';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
 import { index as profilesIndex } from '@/routes/settings/profiles';
@@ -20,6 +21,11 @@ const sections = [
         href: profilesIndex(),
         summary:
             'Container, video codec, HDR, resolution, audio and subtitle rules for checking and converting files',
+    },
+    {
+        title: 'Encoding',
+        href: editEncoding(),
+        summary: 'Encoding on a graphics card instead of the processor',
     },
     {
         title: 'Sonarr',

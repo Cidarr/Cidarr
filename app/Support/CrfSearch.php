@@ -12,8 +12,6 @@ final class CrfSearch
 
     public const float FIRST_GUESS = (self::MIN_CRF + self::MAX_CRF) / 2;
 
-    private const float CRF_STEP = 0.25;
-
     private const int MAX_TESTS = 4;
 
     private const float TOLERANCE = 1.0;
@@ -21,7 +19,7 @@ final class CrfSearch
     /** @var Collection<int, array{crf: float, score: float}> */
     private Collection $tests;
 
-    public function __construct(private readonly float $target)
+    public function __construct(private readonly float $target, private readonly float $step = 0.25)
     {
         $this->tests = collect();
     }
@@ -45,13 +43,13 @@ final class CrfSearch
         }
 
         $middle = ($low + $high) / 2;
-        $predicted = round(($this->predict() ?? $middle) / self::CRF_STEP) * self::CRF_STEP;
+        $predicted = round(($this->predict() ?? $middle) / $this->step) * $this->step;
 
         if ($predicted > $low && $predicted < $high && ! $this->isTested($predicted)) {
             return $predicted;
         }
 
-        return collect(range($low, $high, self::CRF_STEP))
+        return collect(range($low, $high, $this->step))
             ->reject(fn (float $crf): bool => $this->isTested($crf))
             ->sortBy(fn (float $crf): array => [$crf === $low || $crf === $high, abs($crf - $middle)])
             ->first();

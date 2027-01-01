@@ -102,6 +102,9 @@ ENV HOME=/home/abc
 ENV ATTACHED_DEVICES_PERMS="/dev/dri -type c"
 # Tells the NVIDIA Container Toolkit which driver libraries to pass in from the host. Encoding needs video, which is off by default.
 ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
+# Turns off a part of AMD's driver that is unstable when HDR is converted to SDR on the card. Jellyfin does the same:
+# https://github.com/jellyfin/jellyfin/blob/master/MediaBrowser.Controller/MediaEncoding/EncodingHelper.cs
+ENV AMD_DEBUG="noefc"
 
 COPY docker/root/ /
 

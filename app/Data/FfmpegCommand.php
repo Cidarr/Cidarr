@@ -9,6 +9,8 @@ final readonly class FfmpegCommand
 {
     private const array TRACK_OPTIONS = ['-tag:', '-metadata:', '-disposition:'];
 
+    private const array QUALITY_OPTIONS = ['-crf:v:0', '-qp:v:0', '-global_quality:v:0', '-cq:v:0'];
+
     /**
      * @param  Collection<int, string>  $arguments
      * @param  Collection<int, string>  $steps
@@ -23,6 +25,8 @@ final readonly class FfmpegCommand
         public ?Ratio $frameRate,
         public Collection $externalSubtitles = new Collection,
         public ?string $input = null,
+        public ?HardwareEncoder $hardware = null,
+        public ?self $fallback = null,
     ) {}
 
     /**
@@ -60,12 +64,43 @@ final readonly class FfmpegCommand
 
     public function reencodesVideo(): bool
     {
-        return $this->optionValue('-crf:v:0') !== null || $this->isTwoPass();
+        return ! in_array($this->optionValue('-c:v:0'), [null, 'copy'], true);
     }
 
     public function isTwoPass(): bool
     {
         return $this->optionValue('-pass:v:0') !== null;
+    }
+
+    public function qualityOption(): ?string
+    {
+        return collect(self::QUALITY_OPTIONS)->first(fn (string $option): bool => $this->arguments->contains($option));
+    }
+
+    public function encodesTenBit(): bool
+    {
+        return $this->optionValue('-profile:v:0') === 'main10';
+    }
+
+    public function pictureFilter(): ?string
+    {
+        $filter = $this->optionValue('-filter:v:0') ?? $this->tracks->first(fn (PlannedTrack $track): bool => $track->filterComplex !== null)?->filterBeforeOverlay;
+
+        return $filter === null || $this->hardware === null || $this->hardware->filters !== null
+            ? $filter
+            : Str::chopEnd($filter, ','.$this->hardware->uploadFilter($this->encodesTenBit()));
+    }
+
+    public function referenceFilter(): ?string
+    {
+        return $this->hardware?->filters === null
+            ? $this->pictureFilter()
+            : "{$this->pictureFilter()},{$this->hardware->downloadFilter($this->encodesTenBit())}";
+    }
+
+    public function withStep(string $step): self
+    {
+        return clone($this, ['steps' => $this->steps->concat([$step])]);
     }
 
     public function firstPass(): self
@@ -94,7 +129,7 @@ final readonly class FfmpegCommand
     public function videoEncoderOptions(): Collection
     {
         return $this->videoOptions()
-            ->reject(fn (array $option): bool => Str::startsWith($option[0], ['-filter:', '-crf:', ...self::TRACK_OPTIONS]))
+            ->reject(fn (array $option): bool => Str::startsWith($option[0], ['-filter:', ...self::QUALITY_OPTIONS, ...self::TRACK_OPTIONS]))
             ->flatten()
             ->values();
     }
@@ -105,6 +140,10 @@ final readonly class FfmpegCommand
         $arguments = $this->arguments->values()->forget($replaced->keys()->flatMap(fn (int $position): array => [$position, $position + 1])->all());
         $inputPosition = (int) $this->arguments->search('-i', true);
         $mapPosition = (int) $this->arguments->search('-map', true);
+
+        if ($this->hardware !== null) {
+            $arguments->forget(range($inputPosition - count($this->hardware->inputArguments()), $inputPosition - 1));
+        }
 
         return new self(
             arguments: $arguments->flatMap(fn (string $argument, int $position): array => match ($position) {
@@ -129,7 +168,7 @@ final readonly class FfmpegCommand
 
     public function withCrf(int $crf, ?string $qualityLabel = null): self
     {
-        $position = $this->arguments->search('-crf:v:0', true);
+        $position = $this->arguments->search($this->qualityOption(), true);
 
         if ($position === false) {
             return $this;
@@ -138,19 +177,10 @@ final readonly class FfmpegCommand
         $arguments = $this->arguments->values()->all();
         $arguments[$position + 1] = (string) $crf;
 
-        $steps = $qualityLabel !== null
-            ? $this->withQualityLabel($qualityLabel)
-            : $this->steps;
-
-        return new self(
-            arguments: collect($arguments),
-            steps: $steps,
-            tracks: $this->tracks,
-            output: $this->output,
-            frameRate: $this->frameRate,
-            externalSubtitles: $this->externalSubtitles,
-            input: $this->input,
-        );
+        return clone($this, [
+            'arguments' => collect($arguments),
+            'steps' => $qualityLabel !== null ? $this->withQualityLabel($qualityLabel) : $this->steps,
+        ]);
     }
 
     /**

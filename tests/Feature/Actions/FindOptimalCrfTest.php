@@ -8,6 +8,7 @@ use App\Actions\PickMainAudioTracks;
 use App\Actions\PlanAudioTracks;
 use App\Actions\PlanSubtitleTracks;
 use App\Actions\PlanVideoTrack;
+use App\Data\HardwareEncoder;
 use App\Data\PlaybackProfile;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
@@ -219,4 +220,44 @@ test('falls back to profile CRF for short videos or when sampling fails', functi
 
     expect($failedResult->usedFallback)->toBeTrue()
         ->and($failedResult->crf)->toBe(21);
+});
+
+test('tests samples on the graphics card, also below the lowest CRF for the processor', function () {
+    Storage::fake();
+    $profile = smartQualityProfile(target: 95);
+    $source = new ParseFfprobeOutput()->handle([
+        'format' => ['filename' => 'movie.mkv', 'format_name' => 'matroska,webm', 'duration' => '3600.0'],
+        'streams' => [['index' => 0, ...compliantVideo(['codec_name' => 'hevc'])]],
+    ]);
+    $command = new BuildFfmpegCommand(
+        new CheckPlaybackCompatibility(new PickMainAudioTracks),
+        new PlanVideoTrack,
+        new PlanAudioTracks,
+        new PlanSubtitleTracks,
+    )->handle($source, $profile, Storage::path('movie.mkv'), Storage::path('.movie.mp4.partial'), hardware: HardwareEncoder::fromString('vaapi:/dev/dri/renderD128'));
+    $reference = null;
+    $sample = null;
+
+    Process::fake(['*' => function (PendingProcess $process) use (&$reference, &$sample) {
+        $arguments = collect($process->command);
+
+        if ($arguments->first() === config()->string('cidarr.ffprobe')) {
+            return Process::result(output: referenceClipProbe(1920, 1080, '24/1'));
+        }
+
+        if ($arguments->contains(config()->string('cidarr.vmaf'))) {
+            return fakeVmafResult($arguments->all(), 95.2 - ((int) $sample->after('-qp') - 10) * 0.8);
+        }
+
+        $arguments->contains('ffv1') ? $reference = $arguments : $sample = $arguments;
+
+        return Process::result();
+    }]);
+
+    $result = app(FindOptimalCrf::class)->handle($source, $profile, $command, Storage::path(''));
+
+    expect($result->crf)->toBe(10)
+        ->and($reference->join(' '))->not->toContain('hwupload')
+        ->and($sample->join(' '))->toContain('vaapi=gpu:/dev/dri/renderD128', 'format=nv12,hwupload', 'h264_vaapi')
+        ->and($command->withCrf($result->crf)->optionValue('-qp:v:0'))->toBe('10');
 });

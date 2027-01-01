@@ -2,6 +2,7 @@
 
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ProcessConversion;
+use App\Data\EncodingSettings;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
@@ -9,6 +10,7 @@ use App\Http\Integrations\Arr\Requests\TriggerCommand;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\MediaFile;
+use App\Models\Profile;
 use App\Models\Setting;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
@@ -131,6 +133,20 @@ test('stops ffmpeg and keeps the original when cancelled while converting', func
     Storage::assertExists('movie.mkv');
     Storage::assertMissing('movie.mp4');
     Storage::assertMissing('.movie.mp4.partial');
+})->group('ffmpeg');
+
+test('does not continue on the processor when cancelled while the graphics card converts', function () {
+    requireFfmpeg();
+    new EncodingSettings(hardwareEncoder: 'vaapi:/dev/dri/missing')->save();
+    Profile::query()->where('is_default', true)->sole()->update(['smart_quality' => false]);
+    $path = generateClip('movie.mkv', '-r', '60');
+
+    $conversion = runConversion(Conversion::factory()->create(['path' => $path, 'cancel_requested' => true]));
+
+    expect($conversion->status)->toBe(ConversionStatus::Cancelled)
+        ->and($conversion->command)->toContain('h264_vaapi');
+    Storage::assertExists('movie.mkv');
+    Storage::assertMissing('movie.mp4');
 })->group('ffmpeg');
 
 test('fails before running ffmpeg when the replacement path already exists', function () {

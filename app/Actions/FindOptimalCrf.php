@@ -7,6 +7,7 @@ use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
 use App\Data\SmartQualityResult;
 use App\Data\VideoStream;
+use App\Exceptions\FfmpegFailed;
 use App\Exceptions\InvalidFfprobeOutput;
 use App\Exceptions\ProbeFailed;
 use App\Support\ConversionControl;
@@ -20,17 +21,17 @@ use Illuminate\Support\Str;
 
 final class FindOptimalCrf
 {
-    private const int MIN_CRF = 16;
+    public const int MIN_CRF = 16;
 
-    private const int MAX_CRF = 30;
+    public const int MIN_HARDWARE_CRF = 10;
+
+    public const int MAX_CRF = 30;
 
     private const int DEFAULT_MIN_DURATION_SECONDS = 60;
 
     private const int DEFAULT_SAMPLE_COUNT = 5;
 
     private const int DEFAULT_SAMPLE_DURATION_SECONDS = 6;
-
-    private const int MAX_PASSES = 4;
 
     private const int STEP_TIMEOUT_SECONDS = 300;
 
@@ -95,8 +96,9 @@ final class FindOptimalCrf
                 return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
             }
 
-            $low = self::MIN_CRF;
+            $low = $command->hardware === null ? self::MIN_CRF : self::MIN_HARDWARE_CRF;
             $high = self::MAX_CRF;
+            $maxPasses = (int) ceil(log($high - $low + 2, 2));
             $bestCrf = null;
             $bestScore = null;
             $lowestCrfTried = null;
@@ -107,13 +109,13 @@ final class FindOptimalCrf
                 $pass++;
                 $mid = intdiv($low + $high, 2);
 
-                $this->reportProgress($onProgress, "Testing CRF {$mid} (pass {$pass} of ".self::MAX_PASSES.')…');
+                $this->reportProgress($onProgress, "Testing CRF {$mid} (pass {$pass} of {$maxPasses})…");
 
-                if (! $this->encodeSample($refPath, $encPath, $command, $profile, $mid, $onStart, $control)) {
+                if (! $this->encodeSample($refPath, $encPath, $command, $mid, $onStart, $control)) {
                     return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
                 }
 
-                $this->reportProgress($onProgress, "Measuring quality for CRF {$mid} (pass {$pass} of ".self::MAX_PASSES.')…');
+                $this->reportProgress($onProgress, "Measuring quality for CRF {$mid} (pass {$pass} of {$maxPasses})…");
 
                 $score = $this->measureVmaf($encPath, $refPath, $reference, $onStart, $control);
 
@@ -135,7 +137,7 @@ final class FindOptimalCrf
                 }
             }
 
-            if ($bestCrf !== null && $bestScore !== null) {
+            if ($bestCrf !== null) {
                 return new SmartQualityResult($bestCrf, round($bestScore, 2), count($offsets));
             }
 
@@ -173,13 +175,14 @@ final class FindOptimalCrf
      */
     private function extractReferenceClip(FfmpegCommand $command, int $videoIndex, array $offsets, int $sampleDuration, string $refPath, ?Closure $onStart, ?ConversionControl $control): bool
     {
-        $videoFilter = $this->extractVideoFilter($command);
+        $videoFilter = $command->referenceFilter();
         $args = [
             config()->string('cidarr.ffmpeg'),
             '-hide_banner',
             '-loglevel', 'error',
             '-nostdin',
             '-y',
+            ...($command->hardware?->filters !== null ? $command->hardware->deviceArguments() : []),
         ];
 
         foreach ($offsets as $offset) {
@@ -187,6 +190,7 @@ final class FindOptimalCrf
                 ...$args,
                 '-ss', (string) $offset,
                 '-t', (string) $sampleDuration,
+                ...($command->hardware?->filters !== null ? $command->hardware->decodeArguments() : []),
                 '-i', (string) $command->input,
             ];
         }
@@ -214,43 +218,47 @@ final class FindOptimalCrf
             $refPath,
         ];
 
-        return $this->runStep($args, $onStart, $control)->successful();
+        $result = $this->runStep($args, $onStart, $control);
+
+        if ($result->failed() && $command->hardware?->filters !== null) {
+            $this->failOnHardware($result);
+        }
+
+        return $result->successful();
     }
 
     /**
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function encodeSample(string $refPath, string $encPath, FfmpegCommand $command, PlaybackProfile $profile, int $crf, ?Closure $onStart, ?ConversionControl $control): bool
+    private function encodeSample(string $refPath, string $encPath, FfmpegCommand $command, int $crf, ?Closure $onStart, ?ConversionControl $control): bool
     {
-        $encoder = $command->optionValue('-c:v:0') ?? $profile->videoCodec->encoder();
-        $args = [
+        $hardware = $command->hardware?->withoutFilters();
+        $result = $this->runStep([
             config()->string('cidarr.ffmpeg'),
             '-hide_banner',
             '-loglevel', 'error',
             '-nostdin',
             '-y',
+            ...($hardware?->deviceArguments() ?? []),
             '-i', $refPath,
-            '-an',
-            '-sn',
-            '-c:v', $encoder,
-            '-preset', $profile->videoPreset,
-            '-crf', (string) $crf,
-        ];
+            '-map', '0:v:0',
+            ...($hardware !== null ? ['-filter:v:0', $hardware->uploadFilter($command->encodesTenBit())] : []),
+            ...$command->videoEncoderOptions(),
+            Str::before($command->qualityOption() ?? '-crf', ':'), (string) $crf,
+            '-f', 'matroska',
+            $encPath,
+        ], $onStart, $control);
 
-        foreach (['-profile:v:0' => '-profile:v', '-level:v:0' => '-level:v', '-maxrate:v:0' => '-maxrate', '-bufsize:v:0' => '-bufsize', '-x265-params:v:0' => '-x265-params'] as $from => $to) {
-            $value = $command->optionValue($from);
-
-            if ($value !== null) {
-                $args[] = $to;
-                $args[] = $value;
-            }
+        if ($result->failed() && $command->hardware !== null) {
+            $this->failOnHardware($result);
         }
 
-        $args[] = '-f';
-        $args[] = 'matroska';
-        $args[] = $encPath;
+        return $result->successful();
+    }
 
-        return $this->runStep($args, $onStart, $control)->successful();
+    private function failOnHardware(ProcessResult $result): never
+    {
+        throw new FfmpegFailed(Str::limit(trim($result->errorOutput()), 500) ?: "ffmpeg exited with code {$result->exitCode()}.");
     }
 
     private function probeReferenceClip(string $refPath): ?VideoStream
@@ -301,24 +309,5 @@ final class FindOptimalCrf
         if ($onProgress !== null) {
             $onProgress($detail);
         }
-    }
-
-    private function extractVideoFilter(FfmpegCommand $command): ?string
-    {
-        $filter = $command->optionValue('-filter:v:0');
-
-        if ($filter !== null) {
-            return $filter;
-        }
-
-        $filterComplex = $command->optionValue('-filter_complex');
-
-        if ($filterComplex === null) {
-            return null;
-        }
-
-        $extracted = Str::match('/^\[0:\d+\]([^\[]+)\[vbase\]/', $filterComplex);
-
-        return $extracted !== '' ? $extracted : null;
     }
 }

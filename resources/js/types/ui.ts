@@ -10,3 +10,8 @@ export type SelectOption = {
     value: string;
     label: string;
 };
+
+export type HardwareEncoderOption = SelectOption & {
+    hint: string;
+    available: boolean;
+};

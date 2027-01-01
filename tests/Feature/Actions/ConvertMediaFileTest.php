@@ -4,11 +4,14 @@ use App\Actions\AnalyseMediaFile;
 use App\Actions\ConvertMediaFile;
 use App\Actions\FindOptimalCrf;
 use App\Data\ConversionProgress;
+use App\Data\EncodingSettings;
+use App\Data\FfmpegCommand;
 use App\Data\PlaybackProfile;
 use App\Enums\HdrMode;
 use App\Enums\SubtitleLanguageMode;
 use App\Enums\SubtitleMode;
 use App\Enums\VideoCodec;
+use App\Models\Profile;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 
@@ -267,3 +270,47 @@ test('encodes to the target bitrate in two passes with one progress bar, and rem
         ->and($progress->last())->toEqualWithDelta($source->duration, 0.5)
         ->and(Storage::files())->toEqualCanonicalizing(['Film [1080p].mkv', 'Film [1080p].mp4']);
 });
+
+test('converts on the processor and says why when the graphics card fails', function (string $builtIn, array $changes) {
+    new EncodingSettings(hardwareEncoder: 'vaapi:/dev/dri/missing', hardwareDecoding: true, hardwareFilters: true)->save();
+    fakeMountPoints(Storage::path(''));
+    $input = generateClip('film.mkv', '-t', '2');
+    $profile = new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::{$builtIn}()), ['videoPreset' => 'ultrafast', ...$changes]));
+    $converter = app(ConvertMediaFile::class);
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $steps = collect();
+
+    $converter->replace(
+        $source,
+        $profile,
+        $converter->plan($source, $profile, $input, Storage::path('film.mp4'), forceReencode: true),
+        $input,
+        useRecycleBin: false,
+        onCommandUpdated: function (FfmpegCommand $command) use (&$steps): void {
+            $steps = $command->steps;
+        },
+    );
+
+    expect(app(AnalyseMediaFile::class)->handle(Storage::path('film.mp4'))->primaryVideo()?->codec)->toBe('h264')
+        ->and($steps->first())->not->toContain('VAAPI')
+        ->and($steps->last())->toContain('VAAPI encoding failed, so the processor encoded this video instead', '/dev/dri/missing')
+        ->and(Storage::allFiles())->toBe(['film.mp4']);
+})->with([
+    'fixed CRF' => ['universal', ['smartQuality' => false]],
+    'per scene' => ['universal', ['perSceneQuality' => true]],
+    'target bitrate' => ['yify', []],
+]);
+
+test('takes the encoder of the profile over the one for the whole server', function (?string $override, string $codec) {
+    new EncodingSettings(hardwareEncoder: 'vaapi:/dev/dri/renderD128')->save();
+    $input = generateClip('film.mkv', '-t', '1');
+    $profile = Profile::factory()->create(['hardware_encoder' => $override])->toPlaybackProfile();
+
+    $command = app(ConvertMediaFile::class)->plan(app(AnalyseMediaFile::class)->handle($input), $profile, $input, Storage::path('film.mp4'), forceReencode: true);
+
+    expect($command->optionValue('-c:v:0'))->toBe($codec);
+})->with([
+    'no override' => [null, 'h264_vaapi'],
+    'processor' => ['none', 'libx264'],
+    'another card' => ['nvenc:0', 'h264_nvenc'],
+]);
