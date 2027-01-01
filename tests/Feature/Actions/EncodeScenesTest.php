@@ -22,8 +22,8 @@ pest()->group('ffmpeg');
 beforeEach(function () {
     Storage::fake();
 
-    if (collect(['ffmpeg', 'ffprobe', 'av_scenechange'])->contains(fn (string $tool): bool => ! is_executable(config()->string("cidarr.{$tool}")))) {
-        $this->markTestSkipped('ffmpeg or av-scenechange is not installed');
+    if (collect(['ffmpeg', 'ffprobe', 'vmaf', 'av_scenechange'])->contains(fn (string $tool): bool => ! is_executable(config()->string("cidarr.{$tool}")))) {
+        $this->markTestSkipped('ffmpeg, vmaf or av-scenechange is not installed');
     }
 });
 
@@ -168,7 +168,7 @@ test('tries a failing scene again, and keeps the finished scenes when it keeps f
     Storage::put('ffmpeg', <<<SH
         #!/bin/sh
         step=encode
-        case "\$*" in *libvmaf*) step=score ;; esac
+        case "\$*" in *yuv4mpegpipe*) step=score ;; esac
         case "\$step \$*" in "{$failingStep} "*.cidarr-scenes-*/000000-*)
             echo x >> "{$attempts}"
             [ "\$(wc -l < "{$attempts}")" -le {$failures} ] && exit 1 ;;

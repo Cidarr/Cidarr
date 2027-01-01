@@ -16,6 +16,7 @@ use App\Support\ConversionControl;
 use App\Support\CrfSearch;
 use App\Support\ProcessPool;
 use App\Support\SceneProgress;
+use App\Support\VmafMeasurement;
 use Closure;
 use Generator;
 use Illuminate\Contracts\Process\ProcessResult;
@@ -150,10 +151,12 @@ final readonly class EncodeScenes
 
     private function ensureSupported(MediaInfo $source, VideoStream $video, FfmpegCommand $command): void
     {
+        $vmaf = config()->string('cidarr.vmaf');
         $reason = match (true) {
             $source->isLegacyContainer() => 'only MKV and MP4 files can be cut precisely',
             $command->optionValue('-filter_complex') !== null => 'a subtitle is burned into the picture',
             $video->mayHaveVariableFrameRate() => 'its frame rate varies',
+            ! is_executable($vmaf) => "vmaf was not found at {$vmaf}",
             default => null,
         };
 
@@ -275,21 +278,17 @@ final readonly class EncodeScenes
      */
     private function score(Scene $scene, FfmpegCommand $command, VideoStream $video, VideoStream $encoded, int $scoreThreads, string $path): Generator
     {
-        $logPath = sys_get_temp_dir().'/cidarr-vmaf-'.Str::uuid()->toString().'.json';
+        $measurement = new VmafMeasurement($encoded, $scoreThreads);
 
         try {
-            $problem = $this->problem($scene, yield $this->scoreArguments($scene, $command, $video, $encoded, $scoreThreads, $path, $logPath));
-
-            if ($problem !== null) {
-                throw new FfmpegFailed("measuring its quality failed: {$problem}");
-            }
-
-            /** @var array{frames: array<int, array{metrics: array{vmaf: float|int}}>} $log */
-            $log = File::json($logPath);
-
-            return (float) collect($log['frames'])->avg('metrics.vmaf');
+            return $measurement->score(yield $measurement->command(
+                encodedInput: ['-i', $path],
+                referenceInput: ['-ss', $this->seconds($scene->start), '-i', (string) $command->input],
+                referenceStream: "0:{$video->index}",
+                referenceFilter: $this->sceneFilter($scene, $command).',',
+            ), $scene->frameCount);
         } finally {
-            File::delete($logPath);
+            $measurement->deleteLog();
         }
     }
 
@@ -372,26 +371,6 @@ final readonly class EncodeScenes
             '-crf:v:0', (string) $crf,
             '-f', 'mp4',
             $path,
-        ];
-    }
-
-    /**
-     * @return array<int, string>
-     */
-    private function scoreArguments(Scene $scene, FfmpegCommand $command, VideoStream $video, VideoStream $encoded, int $scoreThreads, string $path, string $logPath): array
-    {
-        return [
-            config()->string('cidarr.ffmpeg'),
-            '-hide_banner',
-            '-nostdin',
-            '-nostats',
-            '-progress', 'pipe:1',
-            '-i', $path,
-            '-ss', $this->seconds($scene->start),
-            '-i', (string) $command->input,
-            '-lavfi', FindOptimalCrf::vmafFilter($encoded, "1:{$video->index}", $this->sceneFilter($scene, $command).',', $scoreThreads).":log_fmt=json:log_path={$logPath}",
-            '-f', 'null',
-            '-',
         ];
     }
 

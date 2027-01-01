@@ -9,6 +9,7 @@ use App\Actions\PlanAudioTracks;
 use App\Actions\PlanSubtitleTracks;
 use App\Actions\PlanVideoTrack;
 use App\Data\PlaybackProfile;
+use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -45,6 +46,19 @@ function referenceClipProbe(int $width, int $height, string $frameRate): string
     ])->toJson();
 }
 
+/**
+ * @param  array<int, string>  $arguments
+ */
+function fakeVmafResult(array $arguments, float $score): FakeProcessResult
+{
+    File::put((string) collect($arguments)->after('--output'), (string) json_encode(['frames' => [
+        ['frameNum' => 0, 'metrics' => ['vmaf' => $score - 1]],
+        ['frameNum' => 1, 'metrics' => ['vmaf' => $score + 1]],
+    ]]));
+
+    return Process::result();
+}
+
 test('binary searches to the highest CRF that meets the target VMAF score and cleans up sample files', function () {
     Storage::fake();
     $profile = smartQualityProfile(target: 95);
@@ -74,9 +88,9 @@ test('binary searches to the highest CRF that meets the target VMAF score and cl
                 return Process::result(output: referenceClipProbe(1920, 1080, '24/1'));
             }
 
-            if (in_array('-lavfi', $args, true)) {
+            if (in_array(config()->string('cidarr.vmaf'), $args, true)) {
                 // Synthetic curve: CRF 25 -> 95.2, CRF 26 -> 94.4
-                return Process::result(errorOutput: sprintf('[Parsed_libvmaf_6 @ 0x1] VMAF score: %.6f', 95.2 - (($lastCrf - 25) * 0.8)));
+                return fakeVmafResult($args, 95.2 - (($lastCrf - 25) * 0.8));
             }
 
             $crfIndex = array_search('-crf', $args, true);
@@ -131,24 +145,30 @@ test('measures with the VMAF model made for the size and frame rate of the video
         new PlanSubtitleTracks,
     )->handle($source, $profile, Storage::path('movie.mkv'), Storage::path('.movie.mp4.partial'));
 
-    $filter = null;
+    $measurement = collect();
 
-    Process::fake(['*' => function (PendingProcess $process) use (&$filter, $width, $height, $frameRate) {
+    Process::fake(['*' => function (PendingProcess $process) use (&$measurement, $width, $height, $frameRate) {
         $args = collect($process->command);
 
         if ($args->first() === config()->string('cidarr.ffprobe')) {
             return Process::result(output: referenceClipProbe($width, $height, $frameRate));
         }
 
-        $filter = $args->after('-lavfi') ?? $filter;
+        if (! $args->contains(config()->string('cidarr.vmaf'))) {
+            return Process::result();
+        }
 
-        return Process::result(errorOutput: 'VMAF score: 96.000000');
+        $measurement = $args;
+
+        return fakeVmafResult($args->all(), 96.0);
     }]);
 
     app(FindOptimalCrf::class)->handle($source, $profile, $command, Storage::path(''));
 
-    expect($filter)->toContain("model=version={$model}:")
-        ->and(Str::match('/scale=(\d+:\d+)/', $filter))->toBe($scale ?? '');
+    $scales = Str::matchAll('/scale=(\d+:\d+)/', $measurement->join(' '));
+
+    expect($measurement->after('--model'))->toBe("version={$model}")
+        ->and($scales->all())->toBe($scale === null ? [] : [$scale, $scale]);
 })->with([
     '1080p' => [1920, 1080, '24000/1001', 'vmaf_v1.0.16_3d0h', null],
     '1080p at 60 fps' => [1920, 1080, '60000/1001', 'vmaf_v1.0.16_hfr_3d0h', null],

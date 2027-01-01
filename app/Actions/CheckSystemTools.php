@@ -21,6 +21,7 @@ final class CheckSystemTools
         return collect([
             ...(is_executable($ffmpeg) ? $this->checkFfmpeg($ffmpeg) : []),
             ...(is_executable($ffprobe) ? $this->checkFfprobe($ffprobe) : []),
+            ...$this->checkVmaf(),
             ...$this->checkAvScenechange(),
             ...$this->checkFindmnt(),
         ]);
@@ -36,9 +37,6 @@ final class CheckSystemTools
             $this->outputContains([$path, '-hide_banner', '-filters'], '/^\s*\S+\s+tonemapx\s/m')
                 ? null
                 : $this->error("ffmpeg at {$path} has no tonemapx filter, so Cidarr can't convert HDR or Dolby Vision files."),
-            $this->outputContains([$path, '-hide_banner', '-filters'], '/^\s*\S+\s+libvmaf\s/m')
-                ? null
-                : new HealthCheck(HealthCheckResult::Warning, "ffmpeg at {$path} has no libvmaf filter, so Smart Quality can't measure quality. Conversions use the profile's fixed CRF instead."),
             $this->outputContains([$path, '-hide_banner', '-encoders'], '/^\s*\S+\s+libx264\s/m')
                 ? null
                 : $this->error("ffmpeg at {$path} has no libx264 encoder, so Cidarr can't convert video."),
@@ -76,6 +74,20 @@ final class CheckSystemTools
         return $this->error($isJellyfin
             ? "Cidarr needs jellyfin-ffmpeg {$required}.x, but {$tool} at {$path} is {$found}. The Cidarr Docker image includes the right version."
             : "{$tool} at {$path} is not jellyfin-ffmpeg ({$found}). Cidarr needs jellyfin-ffmpeg {$required}.x for HDR tonemapping and probing. The Cidarr Docker image includes it.");
+    }
+
+    /**
+     * @return array<int, HealthCheck>
+     */
+    private function checkVmaf(): array
+    {
+        $path = config()->string('cidarr.vmaf');
+
+        if (is_executable($path)) {
+            return [];
+        }
+
+        return [new HealthCheck(HealthCheckResult::Warning, "vmaf was not found at {$path}, so Smart Quality can't measure quality. Conversions use the profile's fixed CRF instead. The Cidarr Docker image includes it.")];
     }
 
     /**

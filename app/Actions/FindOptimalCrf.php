@@ -11,6 +11,7 @@ use App\Exceptions\InvalidFfprobeOutput;
 use App\Exceptions\ProbeFailed;
 use App\Support\ConversionControl;
 use App\Support\PausableProcess;
+use App\Support\VmafMeasurement;
 use Closure;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\File;
@@ -32,8 +33,6 @@ final class FindOptimalCrf
     private const int MAX_PASSES = 4;
 
     private const int STEP_TIMEOUT_SECONDS = 300;
-
-    private const float HIGH_FRAME_RATE = 50.0;
 
     private const int VMAF_THREADS = 4;
 
@@ -96,7 +95,6 @@ final class FindOptimalCrf
                 return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
             }
 
-            $vmafFilter = self::vmafFilter($reference);
             $low = self::MIN_CRF;
             $high = self::MAX_CRF;
             $bestCrf = null;
@@ -117,7 +115,7 @@ final class FindOptimalCrf
 
                 $this->reportProgress($onProgress, "Measuring quality for CRF {$mid} (pass {$pass} of ".self::MAX_PASSES.')…');
 
-                $score = $this->measureVmaf($encPath, $refPath, $vmafFilter, $onStart, $control);
+                $score = $this->measureVmaf($encPath, $refPath, $reference, $onStart, $control);
 
                 if ($score === null) {
                     return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
@@ -167,32 +165,6 @@ final class FindOptimalCrf
         return collect(range(0, $sampleCount - 1))
             ->map(fn (int $index): float => round($start + ($step * $index), 2))
             ->all();
-    }
-
-    public static function vmafFilter(VideoStream $reference, string $referenceInput = '1:v', string $referenceFilter = '', int $threads = self::VMAF_THREADS): string
-    {
-        $longSide = max($reference->width, $reference->height);
-        $shortSide = min($reference->width, $reference->height);
-        $isUhd = $longSide > 2560 || $shortSide > 1440;
-        $isHighFrameRate = ($reference->frameRate?->value() ?? 0.0) >= self::HIGH_FRAME_RATE;
-
-        $model = 'vmaf_v1.0.16_'.($isHighFrameRate ? 'hfr_' : '').($isUhd ? '1d5h_2160' : '3d0h');
-
-        [$modelLongSide, $modelShortSide] = $isUhd ? [3840, 2160] : [1920, 1080];
-        $size = $reference->width >= $reference->height ? "{$modelLongSide}:{$modelShortSide}" : "{$modelShortSide}:{$modelLongSide}";
-
-        // The models score a picture that fills a 1080p or 4K screen, so smaller video is scaled up the way a player would show it
-        $scale = $longSide < $modelLongSide * 0.9 && $shortSide < $modelShortSide * 0.9
-            ? "scale={$size}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=bicubic,"
-            : '';
-
-        // Netflix advises measuring at 10-bit, also for 8-bit video, because VMAF v1 then detects banding better:
-        // https://github.com/Netflix/vmaf/blob/v3.2.1/resource/doc/models_v1.md
-        $prepare = "format=yuv420p10le,{$scale}settb=AVTB,setpts=PTS-STARTPTS";
-
-        // libvmaf takes the encoded video first and the reference second. It uses one thread unless n_threads is set.
-        return "[0:v]{$prepare}[encoded];[{$referenceInput}]{$referenceFilter}{$prepare}[reference];"
-            ."[encoded][reference]libvmaf=model=version={$model}:n_threads={$threads}:ts_sync_mode=nearest";
     }
 
     /**
@@ -293,22 +265,17 @@ final class FindOptimalCrf
     /**
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function measureVmaf(string $encPath, string $refPath, string $vmafFilter, ?Closure $onStart, ?ConversionControl $control): ?float
+    private function measureVmaf(string $encPath, string $refPath, VideoStream $reference, ?Closure $onStart, ?ConversionControl $control): ?float
     {
-        $result = $this->runStep([
-            config()->string('cidarr.ffmpeg'),
-            '-hide_banner',
-            '-nostdin',
-            '-i', $encPath,
-            '-i', $refPath,
-            '-lavfi', $vmafFilter,
-            '-f', 'null',
-            '-',
-        ], $onStart, $control);
+        $measurement = new VmafMeasurement($reference, self::VMAF_THREADS);
 
-        $score = Str::match('/VMAF score: ([0-9.]+)/', $result->errorOutput());
+        try {
+            $result = $this->runStep($measurement->command(['-i', $encPath], ['-i', $refPath]), $onStart, $control);
 
-        return $result->successful() && $score !== '' ? (float) $score : null;
+            return rescue(fn (): float => $measurement->score($result), report: false);
+        } finally {
+            $measurement->deleteLog();
+        }
     }
 
     /**

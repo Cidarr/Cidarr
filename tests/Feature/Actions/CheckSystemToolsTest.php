@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
 beforeEach(function () {
-    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.av_scenechange' => PHP_BINARY, 'cidarr.ffmpeg_version' => '8.1']);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.vmaf' => PHP_BINARY, 'cidarr.av_scenechange' => PHP_BINARY, 'cidarr.ffmpeg_version' => '8.1']);
 });
 
 /**
@@ -45,11 +45,17 @@ test('reports each missing feature Cidarr relies on', function (array $fakeOptio
     expect(systemToolMessages())->toBe([Str::replace(':path', PHP_BINARY, $message)]);
 })->with([
     'tonemapx' => [['hasTonemapx' => false], "ffmpeg at :path has no tonemapx filter, so Cidarr can't convert HDR or Dolby Vision files."],
-    'libvmaf' => [['hasLibvmaf' => false], "ffmpeg at :path has no libvmaf filter, so Smart Quality can't measure quality. Conversions use the profile's fixed CRF instead."],
     'libx264' => [['hasLibx264' => false], "ffmpeg at :path has no libx264 encoder, so Cidarr can't convert video."],
     '-only_first_vframe' => [['hasOnlyFirstVframe' => false], "ffprobe at :path has no -only_first_vframe option, so Cidarr can't read HDR10+ and interlacing details."],
     'findmnt' => [['hasFindmnt' => false], 'findmnt (from util-linux) was not found. Cidarr needs it to tell which disk a file is on, for Disk Space and the recycle bin.'],
 ]);
+
+test('warns that Smart Quality falls back to a fixed CRF when vmaf is missing', function () {
+    Process::fake(systemToolFakes());
+    config(['cidarr.vmaf' => '/missing/vmaf']);
+
+    expect(systemToolMessages())->toBe(["vmaf was not found at /missing/vmaf, so Smart Quality can't measure quality. Conversions use the profile's fixed CRF instead. The Cidarr Docker image includes it."]);
+});
 
 test('warns that per-scene quality falls back to Smart Quality when av-scenechange is missing', function () {
     Process::fake(systemToolFakes());
@@ -58,8 +64,8 @@ test('warns that per-scene quality falls back to Smart Quality when av-scenechan
     expect(systemToolMessages())->toBe(["av-scenechange was not found at /missing/av-scenechange, so per-scene quality can't split videos into scenes. Conversions use Smart Quality instead. The Cidarr Docker image includes it."]);
 });
 
-test('requires the jellyfin-ffmpeg version the Docker image builds', function () {
-    $built = Str::match('#jellyfin-ffmpeg/archive/refs/tags/v(\d+\.\d+)\.#', File::get(base_path('Dockerfile')));
+test('requires the jellyfin-ffmpeg version the Docker image installs', function () {
+    $installed = Str::match('#jellyfin-ffmpeg/releases/download/v(\d+\.\d+)\.#', File::get(base_path('Dockerfile')));
 
-    expect((require base_path('config/cidarr.php'))['ffmpeg_version'])->toBe($built);
+    expect((require base_path('config/cidarr.php'))['ffmpeg_version'])->toBe($installed);
 });

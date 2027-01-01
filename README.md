@@ -31,7 +31,7 @@ The container follows the linuxserver.io layout on port 5656, with configuration
 
 ## Supported architectures
 
-The image uses `ghcr.io/linuxserver/baseimage-alpine` and publishes to GitHub Container Registry at `ghcr.io/cidarr/cidarr` and Docker Hub at `cidarr/cidarr`.
+The image uses `ghcr.io/linuxserver/baseimage-ubuntu` and publishes to GitHub Container Registry at `ghcr.io/cidarr/cidarr` and Docker Hub at `cidarr/cidarr`.
 
 | Architecture | Tag |
 |---|---|

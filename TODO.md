@@ -15,7 +15,9 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
   - [x] Convert the newest imports first, and move any file to the top of the queue.
   - [x] Bulk actions to clear all queued items at once and retry all failed conversions.
 - [ ] **Encoding speed and resource control**
-  - [ ] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails. ARM boards may follow.
+  - [ ] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails.
+  - [ ] Hardware encoding on Rockchip ARM boards, and HDR to SDR on the RK3588. This needs the Mali graphics driver in the Docker image, access to the board's video devices, and someone with an RK3588 board to test it.
+  - [ ] Hardware encoding through AMF, AMD's own encoder, as an alternative to VAAPI on AMD cards. ffmpeg in the Docker image already supports it, but it also needs AMD's closed-source driver, which users would have to add themselves.
   - [ ] Convert several files at once.
   - [ ] Limit CPU threads and lower CPU/I/O priority (`nice`/`ionice`) so software encodes do not slow down the server.
   - [ ] Optional scratch folder on a fast local drive (such as an SSD cache) for temporary encode files before moving to the target volume.
@@ -149,7 +151,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [x] A development container that is separate from any live setup.
 - [x] A log file at `/config/log/cidarr.log`.
 - [x] Test clips and samples from real libraries to test against.
-- [x] A fixed ffmpeg version in the image (`jellyfin-ffmpeg` 8.1.3-2, built from source with VMAF).
+- [x] A fixed ffmpeg version in the image (Jellyfin's own `jellyfin-ffmpeg` 8.1.3-2 package, with Netflix's `vmaf` 3.2.1 next to it).
 - [x] Automated checks and tests for every change.
 - [x] Automatic update proposals for the packages Cidarr depends on.
 - [x] Images for amd64 and arm64 on Docker Hub and the GitHub Container Registry. Cdarr v1 supported only amd64.

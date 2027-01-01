@@ -1,130 +1,49 @@
 # syntax=docker/dockerfile:1
 
-FROM ghcr.io/linuxserver/baseimage-alpine:3.25 AS ffmpeg
+# hardware-packages downloads ffmpeg and the graphics drivers, in a folder for each processor type.
+FROM scratch AS hardware-packages
+
+# Jellyfin's package holds ffmpeg and ffprobe, with the AMD and Intel drivers that go with them.
+ADD --checksum=sha256:e8876066aa6579b1a00e21381e5400021e53a982723257bec6a3cef6c1ad4068 \
+  https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg8_8.1.3-2-resolute_amd64.deb /amd64/jellyfin-ffmpeg.deb
+ADD --checksum=sha256:7275caec563f0a306bae222767eb56510febac4245b62fcf25ab77bf85bf0f5c \
+  https://github.com/jellyfin/jellyfin-ffmpeg/releases/download/v8.1.3-2/jellyfin-ffmpeg8_8.1.3-2-resolute_arm64.deb /arm64/jellyfin-ffmpeg.deb
+
+# Intel's OpenCL driver needs these exact versions together. They match Jellyfin's Docker image:
+# https://github.com/jellyfin/jellyfin-packaging/blob/master/docker/Dockerfile
+ADD --checksum=sha256:61712caaddeba3d38e4f79e2a0fb23fea25596ca2d72c3144c6eea2331ec4301 \
+  https://github.com/intel/compute-runtime/releases/download/26.35.39758.10/intel-opencl-icd_26.35.39758.10-0_amd64.deb /amd64/intel-opencl-icd.deb
+ADD --checksum=sha256:6031a63d6e8a12ce61c14efc15f2c8e727061286e3820b8594e6d00615e04d54 \
+  https://github.com/intel/compute-runtime/releases/download/26.35.39758.10/libigdgmm12_22.10.0_amd64.deb /amd64/libigdgmm12.deb
+ADD --checksum=sha256:0a6e64a663ae65a0fa02d6912ae3b6b37cf85b90c21cc423fd9fef70aaf4f628 \
+  https://github.com/intel/intel-graphics-compiler/releases/download/v2.41.5/intel-igc-core-2_2.41.5+22716_amd64.deb /amd64/intel-igc-core.deb
+ADD --checksum=sha256:779e1b9e88098eb25711e9a8f67c2752665bad22f134aa40ed5649f6e1b87058 \
+  https://github.com/intel/intel-graphics-compiler/releases/download/v2.41.5/intel-igc-opencl-2_2.41.5+22716_amd64.deb /amd64/intel-igc-opencl.deb
+
+# vmaf unpacks Netflix's program that measures video quality.
+FROM ghcr.io/linuxserver/baseimage-ubuntu:resolute AS vmaf
 
 RUN \
-  apk add --no-cache \
-    build-base \
-    bzip2-dev \
-    chromaprint-dev \
-    dav1d-dev \
-    fontconfig-dev \
-    freetype-dev \
-    fribidi-dev \
-    gmp-dev \
-    lame-dev \
-    libass-dev \
-    libbluray-dev \
-    libdrm-dev \
-    libopenmpt-dev \
-    libplacebo-dev \
-    libtheora-dev \
-    libva-dev \
-    libvorbis-dev \
-    libvpx-dev \
-    libwebp-dev \
-    meson \
-    nasm \
-    opencl-dev \
-    openssl-dev \
-    opus-dev \
-    patch \
-    pax-utils \
-    shaderc-dev \
-    vulkan-loader-dev \
-    x264-dev \
-    x265-dev \
-    xxd \
-    xz-dev \
-    zimg-dev \
-    zlib-dev && \
-  if [ "$(apk --print-arch)" = x86_64 ]; then apk add --no-cache libvpl-dev; fi
+  apt-get update && \
+  apt-get install -y --no-install-recommends unzip
 
-WORKDIR /src
-
-ADD --checksum=sha256:5df7386911bc15fd1ca783132528748d219768ae4fc5f8e0b61184f041648092 \
-  https://github.com/Netflix/vmaf/archive/refs/tags/v3.2.1.tar.gz vmaf.tar.gz
+ADD --checksum=sha256:c0bb6d354f7009530fab5749e1309bd90f9c45a5a10e90250e6e558c48cfdd02 \
+  https://github.com/Netflix/vmaf/releases/download/v3.2.1/vmaf-linux-x86_64-gcc.zip /vmaf/amd64.zip
+ADD --checksum=sha256:94fddd3fa6440c68664d0498eb0716ae0808e2bae2ecede767deb6a30753c74e \
+  https://github.com/Netflix/vmaf/releases/download/v3.2.1/vmaf-linux-arm64-clang.zip /vmaf/arm64.zip
 
 RUN \
-  mkdir vmaf && \
-  tar -xzf vmaf.tar.gz -C vmaf --strip-components=1 && \
-  meson setup vmaf/build vmaf/libvmaf \
-    --prefix=/usr \
-    --libdir=lib \
-    --buildtype=release \
-    --default-library=static \
-    -Denable_docs=false \
-    -Denable_tests=false \
-    -Denable_tools=false && \
-  meson install -C vmaf/build
+  unzip "/vmaf/$(dpkg --print-architecture).zip" vmaf -d /usr/bin && \
+  chmod 755 /usr/bin/vmaf
 
-ADD --checksum=sha256:f8fefe98e57cb02b884bc67b843712071b7c652822b86786fd64da7e015e4078 \
-  https://github.com/jellyfin/jellyfin-ffmpeg/archive/refs/tags/v8.1.3-2.tar.gz jellyfin-ffmpeg.tar.gz
-
-# The same options as Alpine's jellyfin-ffmpeg package, plus libvmaf, which that package leaves out:
-# https://gitlab.alpinelinux.org/alpine/aports/-/blob/3.25-stable/community/jellyfin-ffmpeg/APKBUILD
-# libvmaf is partly C++, so linking it statically also needs libstdc++.
-# scanelf lists the libraries the programs load, in the so:<name> form that apk can install.
-RUN \
-  mkdir jellyfin-ffmpeg && \
-  tar -xzf jellyfin-ffmpeg.tar.gz -C jellyfin-ffmpeg --strip-components=1 && \
-  cd jellyfin-ffmpeg && \
-  for file in debian/patches/*.patch; do patch -p1 -i "$file" || exit 1; done && \
-  ./configure \
-    --prefix=/usr/lib/jellyfin-ffmpeg \
-    --target-os=linux \
-    --extra-version=Jellyfin \
-    --extra-libs=-lstdc++ \
-    --disable-doc \
-    --disable-ffplay \
-    --disable-librtmp \
-    --disable-libxcb \
-    --disable-sdl2 \
-    --disable-shared \
-    --disable-xlib \
-    --enable-chromaprint \
-    --enable-gmp \
-    --enable-gpl \
-    --enable-libass \
-    --enable-libbluray \
-    --enable-libdav1d \
-    --enable-libdrm \
-    --enable-libfontconfig \
-    --enable-libfreetype \
-    --enable-libfribidi \
-    --enable-libmp3lame \
-    --enable-libopenmpt \
-    --enable-libopus \
-    --enable-libplacebo \
-    --enable-libshaderc \
-    --enable-libtheora \
-    --enable-libvmaf \
-    --enable-libvorbis \
-    --enable-libvpx \
-    --enable-libwebp \
-    --enable-libx264 \
-    --enable-libx265 \
-    --enable-libzimg \
-    --enable-opencl \
-    --enable-openssl \
-    --enable-pic \
-    --enable-pthreads \
-    --enable-static \
-    --enable-vaapi \
-    --enable-version3 \
-    --enable-vulkan \
-    $([ "$(apk --print-arch)" = x86_64 ] && echo --enable-libvpl) && \
-  make -j"$(nproc)" ffmpeg ffprobe && \
-  mkdir /usr/lib/jellyfin-ffmpeg && \
-  cp ffmpeg ffprobe /usr/lib/jellyfin-ffmpeg/ && \
-  scanelf --needed --nobanner --format '%n#p' ffmpeg ffprobe | tr ',' '\n' | sort -u | sed 's/^/so:/' > /usr/lib/jellyfin-ffmpeg/libraries
-
-FROM ghcr.io/linuxserver/baseimage-alpine:3.25 AS av-scenechange
+# av-scenechange compiles the program that finds where scenes start.
+FROM ghcr.io/linuxserver/baseimage-ubuntu:resolute AS av-scenechange
 
 RUN \
-  apk add --no-cache \
-    build-base \
-    cargo \
+  apt-get update && \
+  apt-get install -y --no-install-recommends \
+    build-essential \
+    cargo-1.97 \
     nasm
 
 WORKDIR /src
@@ -136,65 +55,72 @@ RUN \
   mkdir av-scenechange && \
   tar -xzf av-scenechange.tar.gz -C av-scenechange --strip-components=1 && \
   cd av-scenechange && \
-  cargo build --release --locked --bin av-scenechange && \
+  RUSTC=rustc-1.97 cargo-1.97 build --release --locked --bin av-scenechange && \
   cp target/release/av-scenechange /usr/bin/
 
-FROM ghcr.io/linuxserver/baseimage-alpine:3.25 AS base
+# base holds everything Cidarr needs to run, without Cidarr itself.
+FROM ghcr.io/linuxserver/baseimage-ubuntu:resolute AS base
 
-COPY --from=ffmpeg /usr/lib/jellyfin-ffmpeg/ /usr/lib/jellyfin-ffmpeg/
+# intel-opencl-icd-legacy is Intel's OpenCL driver for chips from before about 2020.
+RUN --mount=from=hardware-packages,target=/hardware-packages \
+  apt-get update && \
+  apt-get install -y --no-install-recommends /hardware-packages/"$(dpkg --print-architecture)"/*.deb && \
+  if [ "$(dpkg --print-architecture)" = amd64 ]; then \
+    apt-get install -y --no-install-recommends intel-opencl-icd-legacy; \
+  fi && \
+  apt-get clean && \
+  rm -rf /var/lib/apt/lists/* /var/tmp/* /tmp/*
+
+# php8.5-fpm needs systemd or systemd-standalone-tmpfiles. Naming the small one keeps systemd out of the image.
+RUN \
+  apt-get update && \
+  apt-get install -y --no-install-recommends \
+    nginx \
+    php8.5-cli \
+    php8.5-curl \
+    php8.5-fpm \
+    php8.5-intl \
+    php8.5-mbstring \
+    php8.5-sqlite3 \
+    php8.5-xml \
+    php8.5-zip \
+    sqlite3 \
+    systemd-standalone-tmpfiles \
+    util-linux && \
+  apt-get clean && \
+  rm -rf /var/lib/apt/lists/* /var/tmp/* /tmp/*
+
+COPY --from=vmaf /usr/bin/vmaf /usr/bin/vmaf
 COPY --from=av-scenechange /usr/bin/av-scenechange /usr/bin/av-scenechange
 
 RUN \
-  apk add --no-cache \
-    findmnt \
-    libgcc \
-    nginx \
-    php85 \
-    php85-ctype \
-    php85-curl \
-    php85-dom \
-    php85-fileinfo \
-    php85-fpm \
-    php85-iconv \
-    php85-intl \
-    php85-mbstring \
-    php85-openssl \
-    php85-pcntl \
-    php85-pdo_sqlite \
-    php85-phar \
-    php85-posix \
-    php85-session \
-    php85-simplexml \
-    php85-tokenizer \
-    php85-xml \
-    php85-xmlwriter \
-    php85-zip \
-    php85-zlib \
-    sqlite \
-    $(cat /usr/lib/jellyfin-ffmpeg/libraries) && \
-  sed -i \
-    -e 's/^user = nobody/user = abc/' \
-    -e 's/^group = nobody/group = abc/' \
-    -e 's/^;clear_env = no/clear_env = no/' \
-    -e 's/^;catch_workers_output = yes/catch_workers_output = yes/' \
-    -e 's/^;decorate_workers_output = no/decorate_workers_output = no/' \
-    /etc/php85/php-fpm.d/www.conf && \
-  sed -i 's#^;error_log = .*#error_log = /proc/self/fd/2#' /etc/php85/php-fpm.conf && \
   mkdir -p /home/abc && \
   usermod -d /home/abc abc
 
 ENV HOME=/home/abc
+# linuxserver's init adds abc to the group that owns these devices.
+ENV ATTACHED_DEVICES_PERMS="/dev/dri -type c"
+# Tells the NVIDIA Container Toolkit which driver libraries to pass in from the host. Encoding needs video, which is off by default.
+ENV NVIDIA_DRIVER_CAPABILITIES="compute,video,utility"
 
 COPY docker/root/ /
 
 EXPOSE 5656
 VOLUME /config
 
-FROM base AS build
+# tools adds Node.js and Composer, which only building and developing Cidarr need.
+FROM base AS tools
 
-RUN apk add --no-cache nodejs npm
+# The official Node.js builds load libatomic.
+RUN \
+  apt-get update && \
+  apt-get install -y --no-install-recommends libatomic1
 
+COPY --from=node:26-trixie-slim /usr/local/ /usr/local/
 COPY --from=composer/composer:2-bin /composer /usr/bin/composer
+
+# build installs Cidarr's packages and compiles the frontend.
+FROM tools AS build
 
 WORKDIR /app
 
@@ -209,6 +135,7 @@ RUN \
   composer dump-autoload --optimize --classmap-authoritative --no-dev && \
   npm run build
 
+# prod is the image that users run.
 FROM base AS prod
 
 ARG CIDARR_VERSION=dev
@@ -230,19 +157,22 @@ COPY --from=build --chown=abc:abc /app/storage /app/storage
 COPY --from=build --chown=abc:abc /app/vendor /app/vendor
 COPY --from=build --chown=abc:abc /app/artisan /app/composer.json /app/
 
-FROM base AS dev
+# dev is the development container. It gets Cidarr's code from a volume.
+FROM tools AS dev
 
+ADD --chmod=644 https://cli.github.com/packages/githubcli-archive-keyring.gpg /etc/apt/keyrings/githubcli.gpg
+
+# Ubuntu's own gh package is years behind, so this uses GitHub's repository.
 RUN \
-  apk add --no-cache \
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list && \
+  apt-get update && \
+  apt-get install -y --no-install-recommends \
+    gh \
     git \
-    github-cli \
-    nodejs \
-    npm \
+    less \
     openssh-client \
-    php85-pecl-pcov && \
-  echo 'memory_limit = 1G' > /etc/php85/conf.d/99-dev.ini
+    php8.5-pcov
 
 ENV APP_ENV=local
 
-COPY --from=composer/composer:2-bin /composer /usr/bin/composer
 COPY docker/dev/root/ /

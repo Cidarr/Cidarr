@@ -14,7 +14,7 @@ use Saloon\Laravel\Facades\Saloon;
 
 beforeEach(function () {
     $this->actingAs(User::factory()->create());
-    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.av_scenechange' => PHP_BINARY]);
+    config(['cidarr.ffmpeg' => PHP_BINARY, 'cidarr.ffprobe' => PHP_BINARY, 'cidarr.vmaf' => PHP_BINARY, 'cidarr.av_scenechange' => PHP_BINARY]);
 });
 
 test('shows the about details right away and health and disk space as deferred props', function () {
