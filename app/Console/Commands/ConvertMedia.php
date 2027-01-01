@@ -14,8 +14,8 @@ use App\Exceptions\ConversionFailed;
 use App\Exceptions\ProbeFailed;
 use App\Exceptions\ReplaceFailed;
 use App\Models\Profile;
+use App\Support\Duration;
 use Carbon\CarbonInterface;
-use Carbon\CarbonInterval;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -185,6 +185,6 @@ class ConvertMedia extends Command
 
     private function clock(float $seconds): string
     {
-        return CarbonInterval::seconds((int) $seconds)->cascade()->format('%H:%I:%S');
+        return Duration::clock($seconds);
     }
 }

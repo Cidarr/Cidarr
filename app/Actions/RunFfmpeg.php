@@ -5,10 +5,12 @@ namespace App\Actions;
 use App\Data\ConversionProgress;
 use App\Data\FfmpegCommand;
 use App\Exceptions\FfmpegFailed;
+use App\Support\CommandLine;
 use App\Support\ConversionControl;
 use App\Support\PausableProcess;
 use Closure;
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
@@ -26,13 +28,17 @@ final class RunFfmpeg
         $process = null;
         $furthest = 0.0;
 
-        $process = new PausableProcess(Process::forever()->start([
+        $arguments = [
             config()->string('cidarr.ffmpeg'),
             '-loglevel', 'warning',
             '-nostats', // the progress lines replace the status line ffmpeg normally redraws on stderr
             '-progress', 'pipe:1', // writes key=value progress blocks (frame, out_time_us, progress=continue|end) to stdout about twice a second
             ...$command->arguments,
-        ], function (string $type, string $output) use ($onProgress, $command, &$process, &$furthest): void {
+        ];
+
+        Log::debug('Running '.CommandLine::format($arguments));
+
+        $process = new PausableProcess(Process::forever()->start($arguments, function (string $type, string $output) use ($onProgress, $command, &$process, &$furthest): void {
             if ($type !== 'out' || $onProgress === null) {
                 return;
             }

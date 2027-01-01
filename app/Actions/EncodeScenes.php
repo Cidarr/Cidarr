@@ -12,11 +12,14 @@ use App\Data\SceneList;
 use App\Data\VideoStream;
 use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ScenesNotSupported;
+use App\Support\CommandLine;
 use App\Support\ConversionControl;
 use App\Support\CrfSearch;
+use App\Support\Duration;
 use App\Support\Processor;
 use App\Support\ProcessPool;
 use App\Support\SceneProgress;
+use App\Support\Stopwatch;
 use App\Support\VmafMeasurement;
 use Closure;
 use Generator;
@@ -76,6 +79,10 @@ final readonly class EncodeScenes
         $finished = $this->finishedScenes($directory);
         $waiting = $list->scenes->whereNotIn('number', $finished->keys());
 
+        if ($finished->isNotEmpty()) {
+            Log::debug(Number::format($finished->count()).' of '.Number::format($list->scenes->count()).' scenes were already finished.');
+        }
+
         if ($waiting->isNotEmpty()) {
             $pool = new ProcessPool($this->workers($list, $command, $video, $directory, $onDetail, $onStart, $control), $control);
             $progress = new SceneProgress($list->scenes, $finished->keys());
@@ -89,12 +96,17 @@ final readonly class EncodeScenes
 
             $report();
 
+            $example = $waiting->firstOrFail();
+            Log::debug('Every scene is encoded like this: '.CommandLine::format(
+                $this->encodeArguments($example, $command, $video, CrfSearch::FIRST_GUESS, $this->testPath($directory, $example, CrfSearch::FIRST_GUESS)),
+            ));
+
             $encodedVideo = null;
             $scoreThreads = Processor::threads();
             $tasks = $waiting
                 ->keyBy('number')
-                ->map(function (Scene $scene) use ($profile, $command, $video, $directory, $scoreThreads, $progress, $report, &$encodedVideo): Generator {
-                    return $this->encodeScene($scene, $profile, $command, $video, $directory, $scoreThreads, $encodedVideo, $progress, $report);
+                ->map(function (Scene $scene) use ($profile, $command, $video, $directory, $scoreThreads, $progress, $report, $pool, &$encodedVideo): Generator {
+                    return $this->encodeScene($scene, $profile, $command, $video, $directory, $scoreThreads, $encodedVideo, $progress, $report, $pool);
                 });
 
             $pool->run($tasks, $onStart, function (int $number, string $output) use ($progress, $pool, $source, $onProgress): void {
@@ -118,7 +130,10 @@ final readonly class EncodeScenes
         $path = "{$directory}/workers";
 
         if (File::isFile($path)) {
-            return max(1, (int) File::get($path));
+            $workers = max(1, (int) File::get($path));
+            Log::debug("Encoding {$workers} scenes at once, as measured earlier.");
+
+            return $workers;
         }
 
         $first = $list->scenes->first() ?? throw new ScenesNotSupported('no scenes were found');
@@ -186,6 +201,7 @@ final readonly class EncodeScenes
 
             if ($list !== null && $saved['key'] === $key) {
                 File::delete($this->files($directory, '.test')->all());
+                $this->logScenes($list);
 
                 return $list;
             }
@@ -194,6 +210,8 @@ final readonly class EncodeScenes
         File::deleteDirectory($directory);
 
         $reported = -1;
+        $isReused = $list !== null;
+        $stopwatch = new Stopwatch($control);
         $list ??= $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onProgress, &$reported): void {
             $percentage = $source->duration === null ? 0 : (int) min(100, $progress->seconds / $source->duration * 100);
 
@@ -202,6 +220,8 @@ final readonly class EncodeScenes
                 $onProgress("Finding scenes: {$percentage}%");
             }
         }, $onStart, $control);
+
+        $this->logScenes($list, $isReused ? null : $stopwatch->activeSeconds());
 
         File::ensureDirectoryExists($directory);
         File::replace($path, collect([
@@ -212,6 +232,19 @@ final readonly class EncodeScenes
         ])->toJson());
 
         return $list;
+    }
+
+    private function logScenes(SceneList $list, ?float $secondsToFind = null): void
+    {
+        $durations = $list->scenes->pluck('duration');
+        $seconds = fn (float $seconds): string => Number::format($seconds, maxPrecision: 1).' s';
+
+        Log::debug(collect([
+            Number::format($list->scenes->count()).' scenes '.($secondsToFind === null ? 'were found earlier' : 'found in '.Duration::short($secondsToFind)),
+            Number::format($list->scenes->sum('frameCount')).' frames',
+            "the shortest scene is {$seconds((float) $durations->min())}",
+            "the longest {$seconds((float) $durations->max())}",
+        ])->join(', ').'.');
     }
 
     private function scenesKey(FfmpegCommand $command): string
@@ -247,14 +280,12 @@ final readonly class EncodeScenes
      * @param  Closure(): void  $report
      * @return Generator<int, array<int, string>, ProcessResult, void>
      */
-    private function encodeScene(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $directory, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress, Closure $report): Generator
+    private function encodeScene(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $directory, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress, Closure $report, ProcessPool $pool): Generator
     {
-        $name = Str::padLeft((string) $scene->number, 6, '0');
-
         $best = yield from $this->withRetries(
             $scene,
-            function () use ($scene, $profile, $command, $video, $directory, $name, $scoreThreads, &$encodedVideo, $progress): Generator {
-                return yield from $this->findBestTest($scene, $profile, $command, $video, "{$directory}/{$name}", $scoreThreads, $encodedVideo, $progress);
+            function () use ($scene, $profile, $command, $video, $directory, $scoreThreads, &$encodedVideo, $progress, $pool): Generator {
+                return yield from $this->findBestTest($scene, $profile, $command, $video, $directory, $scoreThreads, $encodedVideo, $progress, $pool);
             },
             function () use ($scene, $progress, $report): void {
                 $progress->restartScene($scene->number);
@@ -262,7 +293,7 @@ final readonly class EncodeScenes
             },
         );
 
-        File::move($best['path'], "{$directory}/{$name}_{$best['crf']}_{$best['score']}.scene");
+        File::move($best['path'], "{$directory}/{$this->fileNumber($scene)}_{$best['crf']}_{$best['score']}.scene");
         $progress->finishScene($scene);
         $report();
     }
@@ -270,20 +301,26 @@ final readonly class EncodeScenes
     /**
      * @return Generator<int, array<int, string>, ProcessResult, array{path: string, crf: float, score: float}>
      */
-    private function findBestTest(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $pathPrefix, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress): Generator
+    private function findBestTest(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $directory, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress, ProcessPool $pool): Generator
     {
         $search = new CrfSearch((float) $profile->smartQualityTarget, ...($command->hardware !== null ? [$command->hardware->qualityStep()] : []));
-        $pathFor = fn (float $crf): string => "{$pathPrefix}-{$crf}.test";
+        $pathFor = fn (float $crf): string => $this->testPath($directory, $scene, $crf);
         $tested = collect();
+        $encodeSeconds = 0.0;
+        $scoreSeconds = 0.0;
 
         while (($crf = $search->next()) !== null) {
             $path = $pathFor($crf);
 
+            $startedAt = $pool->activeSeconds();
             yield from $this->encode($scene, $this->encodeArguments($scene, $command, $video, $crf, $path));
+            $encodedAt = $pool->activeSeconds();
+            $encodeSeconds += $encodedAt - $startedAt;
             $progress->finishStep($scene);
 
             $encodedVideo ??= $this->analyseMediaFile->handle($path)->primaryVideo() ?? throw new FfmpegFailed('the test has no video.');
             $search->record($crf, yield from $this->score($scene, $command, $video, $encodedVideo, $scoreThreads, $path));
+            $scoreSeconds += $pool->activeSeconds() - $encodedAt;
             $progress->finishStep($scene);
 
             $tested->push($path);
@@ -292,7 +329,35 @@ final readonly class EncodeScenes
 
         $best = $search->best() ?? throw new FfmpegFailed('it was not tested.');
 
-        return ['path' => $pathFor($best['crf']), ...$best];
+        $path = $pathFor($best['crf']);
+        $this->logScene($scene, $search, $best['crf'], $path, $progress->sceneCount(), $encodeSeconds, $scoreSeconds);
+
+        return ['path' => $path, ...$best];
+    }
+
+    private function logScene(Scene $scene, CrfSearch $search, float $crf, string $path, int $sceneCount, float $encodeSeconds, float $scoreSeconds): void
+    {
+        $size = File::size($path);
+
+        Log::debug('Scene '.Number::format($scene->position()).' of '.Number::format($sceneCount).': '.collect([
+            Number::format($scene->frameCount).' frames at '.Duration::clock($scene->start),
+            ...$search->tests()->map(fn (array $test): string => "CRF {$test['crf']} = ".Number::format($test['score'], precision: 1)),
+            "chose {$crf}",
+            Number::fileSize($size, maxPrecision: 1),
+            Number::format($size * 8 / $scene->duration / 1_000_000, maxPrecision: 1).' Mbps',
+            'encoding '.Number::format($encodeSeconds, maxPrecision: 1).' s',
+            'scoring '.Number::format($scoreSeconds, maxPrecision: 1).' s',
+        ])->join(', '));
+    }
+
+    private function testPath(string $directory, Scene $scene, float $crf): string
+    {
+        return "{$directory}/{$this->fileNumber($scene)}-{$crf}.test";
+    }
+
+    private function fileNumber(Scene $scene): string
+    {
+        return Str::padLeft((string) $scene->number, 6, '0');
     }
 
     /**
@@ -341,10 +406,10 @@ final readonly class EncodeScenes
                 return yield from $attempt();
             } catch (FfmpegFailed $exception) {
                 $onFailure();
-                Log::warning("Encoding scene {$scene->number} failed, attempt {$number} of ".self::MAX_ATTEMPTS.": {$exception->getMessage()}");
+                Log::warning("Encoding scene {$scene->position()} failed, attempt {$number} of ".self::MAX_ATTEMPTS.": {$exception->getMessage()}");
 
                 if ($number === self::MAX_ATTEMPTS) {
-                    throw new FfmpegFailed("Encoding scene {$scene->number} failed ".self::MAX_ATTEMPTS." times: {$exception->getMessage()} The finished scenes are kept, so a retry continues where this stopped.");
+                    throw new FfmpegFailed("Encoding scene {$scene->position()} failed ".self::MAX_ATTEMPTS." times: {$exception->getMessage()} The finished scenes are kept, so a retry continues where this stopped.");
                 }
             }
         }

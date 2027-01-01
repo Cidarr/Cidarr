@@ -178,7 +178,7 @@ class RunEncoder extends Command
             unset($running[$id]);
 
             if ($result->failed()) {
-                $error = Str::limit(trim($result->errorOutput()), 500)
+                $error = Str::limit($this->withoutLogLines($result->errorOutput()), 500)
                     ?: "The conversion process exited with code {$result->exitCode()}.";
                 $this->handleUnexpectedExit($entry['conversion'], $error);
             }
@@ -236,6 +236,14 @@ class RunEncoder extends Command
         foreach (ContainerFormat::cases() as $container) {
             File::delete(ConvertMediaFile::partialPathFor(ReplaceOriginal::replacementPathFor($fresh->path, $container)));
         }
+    }
+
+    private function withoutLogLines(string $errorOutput): string
+    {
+        return Str::of($errorOutput)
+            ->replaceMatches('/^\[[^\]]+\] \w+\.(DEBUG|INFO|NOTICE|WARNING): .*\R?/m', '')
+            ->trim()
+            ->toString();
     }
 
     private function recordHeartbeat(): void

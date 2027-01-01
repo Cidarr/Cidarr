@@ -10,6 +10,7 @@ use App\Actions\PlanSubtitleTracks;
 use App\Actions\PlanVideoTrack;
 use App\Data\HardwareEncoder;
 use App\Data\PlaybackProfile;
+use App\Models\SystemEvent;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
@@ -219,7 +220,8 @@ test('falls back to profile CRF for short videos or when sampling fails', functi
     $failedResult = app(FindOptimalCrf::class)->handle($longSource, $profile, $longCommand, Storage::path(''));
 
     expect($failedResult->usedFallback)->toBeTrue()
-        ->and($failedResult->crf)->toBe(21);
+        ->and($failedResult->crf)->toBe(21)
+        ->and(SystemEvent::query()->sole()->message)->toContain('movie.mkv', 'CRF 21', 'sample failed');
 });
 
 test('tests samples on the graphics card, also below the lowest CRF for the processor', function () {

@@ -36,6 +36,11 @@ final readonly class ConversionControl
                 || [$other->convert_now, -$other->id] > [$current->convert_now, -$current->id]);
     }
 
+    public function pausedSeconds(): float
+    {
+        return $this->conversion->totalPausedSeconds();
+    }
+
     public function recordPause(): void
     {
         $this->conversion->update(['paused_at' => now()]);

@@ -16,8 +16,11 @@ use App\Support\VmafMeasurement;
 use Closure;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Number;
 use Illuminate\Support\Str;
+use Throwable;
 
 final class FindOptimalCrf
 {
@@ -59,9 +62,13 @@ final class FindOptimalCrf
             ! $profile->smartQuality
             || $command->input === null
             || ! $command->reencodesVideo()
-            || $source->duration === null
-            || $source->duration < $minDuration
         ) {
+            return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
+        }
+
+        if ($source->duration === null || $source->duration < $minDuration) {
+            Log::debug("{$source->fileName} is too short for Smart Quality, or its duration is unknown. Using the profile's CRF {$profile->videoCrf}.");
+
             return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
         }
 
@@ -86,14 +93,16 @@ final class FindOptimalCrf
             $sampleTotal = count($offsets);
             $this->reportProgress($onProgress, "Extracting {$sampleTotal} reference ".Str::plural('sample', $sampleTotal).'…');
 
-            if (! $this->extractReferenceClip($command, $video->index, $offsets, $sampleDuration, $refPath, $onStart, $control)) {
-                return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
+            $extraction = $this->extractReferenceClip($command, $video->index, $offsets, $sampleDuration, $refPath, $onStart, $control);
+
+            if ($extraction->failed()) {
+                return $this->useProfileCrf($source, $profile, 'taking samples failed: '.$this->reason($extraction));
             }
 
             $reference = $this->probeReferenceClip($refPath);
 
             if ($reference === null) {
-                return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
+                return $this->useProfileCrf($source, $profile, 'the samples could not be read.');
             }
 
             $low = $profile->smartQualityMinCrf ?? ($command->hardware === null ? self::MIN_CRF : self::MIN_HARDWARE_CRF);
@@ -111,17 +120,28 @@ final class FindOptimalCrf
 
                 $this->reportProgress($onProgress, "Testing CRF {$mid} (pass {$pass} of {$maxPasses})…");
 
-                if (! $this->encodeSample($refPath, $encPath, $command, $mid, $onStart, $control)) {
-                    return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
+                $encode = $this->encodeSample($refPath, $encPath, $command, $mid, $onStart, $control);
+
+                if ($encode->failed()) {
+                    return $this->useProfileCrf($source, $profile, "encoding the samples with CRF {$mid} failed: ".$this->reason($encode));
                 }
 
                 $this->reportProgress($onProgress, "Measuring quality for CRF {$mid} (pass {$pass} of {$maxPasses})…");
 
-                $score = $this->measureVmaf($encPath, $refPath, $reference, $onStart, $control);
+                $measurement = new VmafMeasurement($reference, self::VMAF_THREADS);
 
-                if ($score === null) {
-                    return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
+                try {
+                    $result = $this->runStep($measurement->command(['-i', $encPath], ['-i', $refPath]), $onStart, $control);
+                    $score = rescue(fn (): float => $measurement->score($result), fn (Throwable $exception): string => $exception->getMessage(), report: false);
+                } finally {
+                    $measurement->deleteLog();
                 }
+
+                if (is_string($score)) {
+                    return $this->useProfileCrf($source, $profile, "CRF {$mid} could not be scored: {$score}");
+                }
+
+                Log::debug("Smart Quality tested CRF {$mid}: VMAF ".Number::format($score, precision: 1).", the target is {$profile->smartQualityTarget}.");
 
                 if ($lowestCrfTried === null || $mid < $lowestCrfTried) {
                     $lowestCrfTried = $mid;
@@ -173,7 +193,7 @@ final class FindOptimalCrf
      * @param  array<int, float>  $offsets
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function extractReferenceClip(FfmpegCommand $command, int $videoIndex, array $offsets, int $sampleDuration, string $refPath, ?Closure $onStart, ?ConversionControl $control): bool
+    private function extractReferenceClip(FfmpegCommand $command, int $videoIndex, array $offsets, int $sampleDuration, string $refPath, ?Closure $onStart, ?ConversionControl $control): ProcessResult
     {
         $videoFilter = $command->referenceFilter();
         $args = [
@@ -224,13 +244,13 @@ final class FindOptimalCrf
             $this->failOnHardware($result);
         }
 
-        return $result->successful();
+        return $result;
     }
 
     /**
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function encodeSample(string $refPath, string $encPath, FfmpegCommand $command, int $crf, ?Closure $onStart, ?ConversionControl $control): bool
+    private function encodeSample(string $refPath, string $encPath, FfmpegCommand $command, int $crf, ?Closure $onStart, ?ConversionControl $control): ProcessResult
     {
         $hardware = $command->hardware?->withoutFilters();
         $result = $this->runStep([
@@ -253,12 +273,24 @@ final class FindOptimalCrf
             $this->failOnHardware($result);
         }
 
-        return $result->successful();
+        return $result;
     }
 
     private function failOnHardware(ProcessResult $result): never
     {
-        throw new FfmpegFailed(Str::limit(trim($result->errorOutput()), 500) ?: "ffmpeg exited with code {$result->exitCode()}.");
+        throw new FfmpegFailed($this->reason($result));
+    }
+
+    private function reason(ProcessResult $result): string
+    {
+        return Str::limit(RunFfmpeg::errorsFrom($result), 500) ?: "ffmpeg exited with code {$result->exitCode()}.";
+    }
+
+    private function useProfileCrf(MediaInfo $source, PlaybackProfile $profile, string $reason): SmartQualityResult
+    {
+        Log::warning("Smart Quality could not test {$source->fileName}, so it is converted with the profile's CRF {$profile->videoCrf}: {$reason}");
+
+        return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
     }
 
     private function probeReferenceClip(string $refPath): ?VideoStream
@@ -267,22 +299,6 @@ final class FindOptimalCrf
             return $this->analyseMediaFile->handle($refPath)->primaryVideo();
         } catch (ProbeFailed|InvalidFfprobeOutput) {
             return null;
-        }
-    }
-
-    /**
-     * @param  (Closure(Closure(): void): void)|null  $onStart
-     */
-    private function measureVmaf(string $encPath, string $refPath, VideoStream $reference, ?Closure $onStart, ?ConversionControl $control): ?float
-    {
-        $measurement = new VmafMeasurement($reference, self::VMAF_THREADS);
-
-        try {
-            $result = $this->runStep($measurement->command(['-i', $encPath], ['-i', $refPath]), $onStart, $control);
-
-            return rescue(fn (): float => $measurement->score($result), report: false);
-        } finally {
-            $measurement->deleteLog();
         }
     }
 

@@ -18,12 +18,16 @@ use App\Exceptions\ReplaceFailed;
 use App\Models\Conversion;
 use App\Models\MediaFile;
 use App\Models\Profile;
+use App\Support\CommandLine;
 use App\Support\ConversionControl;
+use App\Support\MediaDescription;
+use App\Support\PhaseTimer;
+use BackedEnum;
 use Closure;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
+use Illuminate\Support\Number;
 
 final readonly class ProcessConversion
 {
@@ -109,6 +113,10 @@ final readonly class ProcessConversion
                 return;
             }
 
+            $this->logPlan($info, $profile, $command);
+            $control = new ConversionControl($conversion);
+            $phases = new PhaseTimer($control);
+
             clearstatcache(true, $path);
             $sizeBefore = File::isFile($path) ? File::size($path) : null;
 
@@ -119,7 +127,7 @@ final readonly class ProcessConversion
                 $path,
                 useRecycleBin: $useRecycleBin,
                 onProgress: $this->progressRecorder($conversion),
-                onPhase: function (ConversionStatus $phase) use ($conversion, $isInterrupted, $onStart): void {
+                onPhase: function (ConversionStatus $phase) use ($conversion, $isInterrupted, $onStart, $phases): void {
                     if ($onStart !== null) {
                         $onStart(null);
                     }
@@ -133,6 +141,7 @@ final readonly class ProcessConversion
                     }
 
                     $conversion->update(['status' => $phase, 'phase_detail' => null]);
+                    $phases->start($phase);
                 },
                 onStart: $onStart,
                 settings: $mediaManagement,
@@ -156,8 +165,9 @@ final readonly class ProcessConversion
                         'command' => $this->formatCommand($updated),
                     ]);
                 },
-                control: new ConversionControl($conversion),
+                control: $control,
             );
+            $phases->stop();
 
             clearstatcache(true, $replacement);
             $sizeAfter = File::isFile($replacement) ? File::size($replacement) : null;
@@ -170,6 +180,7 @@ final readonly class ProcessConversion
                 'ffmpeg_output' => $ffmpegOutput,
             ]);
 
+            $this->logOutcome($info, $sizeBefore, $sizeAfter, $phases);
             $this->syncConvertedMediaFile($conversion, $path, $replacement, $profile);
             $this->queueUploads->forConvertedFile($path, $replacement, $conversion->arr_connection_id, $resolved->profile?->id);
 
@@ -329,9 +340,34 @@ final readonly class ProcessConversion
 
     private function formatCommand(FfmpegCommand $command): string
     {
-        return collect([config()->string('cidarr.ffmpeg'), ...$command->arguments])
-            ->map(fn (string $argument): string => Str::isMatch('/[\s"\'\\\\]/', $argument) ? escapeshellarg($argument) : $argument)
-            ->join(' ');
+        return CommandLine::format([config()->string('cidarr.ffmpeg'), ...$command->arguments]);
+    }
+
+    private function logPlan(MediaInfo $info, PlaybackProfile $profile, FfmpegCommand $command): void
+    {
+        $encoder = match (true) {
+            ! $command->reencodesVideo() => 'the video is kept',
+            $command->hardware === null => "{$command->optionValue('-c:v:0')} on the processor",
+            default => "{$command->optionValue('-c:v:0')} on {$command->hardware->label()} {$command->hardware->device}",
+        };
+
+        Log::debug("Source {$info->fileName}: ".MediaDescription::of($info)->map(fn (string $description, string $label): string => "{$label}: {$description}")->join('; '));
+        Log::debug("Profile {$profile->name}:", collect(get_object_vars($profile))
+            ->except('name')
+            ->map(fn (mixed $value): mixed => $value instanceof BackedEnum ? $value->value : $value)
+            ->all());
+        Log::debug("Planned steps: {$command->steps->join(' ')}");
+        Log::debug("Video encoder: {$encoder}");
+    }
+
+    private function logOutcome(MediaInfo $info, ?int $sizeBefore, ?int $sizeAfter, PhaseTimer $phases): void
+    {
+        $sizes = $sizeBefore && $sizeAfter !== null
+            ? Number::fileSize($sizeBefore, maxPrecision: 1).' to '.Number::fileSize($sizeAfter, maxPrecision: 1)
+                .' ('.Number::percentage(abs(1 - $sizeAfter / $sizeBefore) * 100, maxPrecision: 1).($sizeAfter > $sizeBefore ? ' larger' : ' smaller').')'
+            : null;
+
+        Log::debug("Finished {$info->fileName}: ".collect([$sizes, $phases->summary()])->filter()->join(', '));
     }
 
     /**

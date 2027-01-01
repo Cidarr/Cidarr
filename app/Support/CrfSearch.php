@@ -29,6 +29,14 @@ final class CrfSearch
         $this->tests->push(['crf' => $crf, 'score' => $score]);
     }
 
+    /**
+     * @return Collection<int, array{crf: float, score: float}>
+     */
+    public function tests(): Collection
+    {
+        return $this->tests;
+    }
+
     public function next(): ?float
     {
         if ($this->tests->count() >= self::MAX_TESTS || $this->testsInRange()->isNotEmpty()) {

@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Context;
 
 #[Signature('cidarr:process-conversion {conversion : The conversion ID to process}')]
 #[Description('Process a single queued conversion')]
@@ -22,6 +23,8 @@ class ProcessConversionCommand extends Command
 
             return self::FAILURE;
         }
+
+        Context::add('conversion', $conversion->id);
 
         $interrupted = false;
 

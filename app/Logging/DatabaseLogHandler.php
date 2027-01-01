@@ -28,7 +28,7 @@ class DatabaseLogHandler extends AbstractProcessingHandler
         self::$writing = true;
 
         try {
-            $context = $record->context;
+            $context = [...$record->extra, ...$record->context];
             $component = $this->resolveComponent($context);
             $exception = $this->extractException($context);
             $cleanContext = $this->sanitizeContext($context);

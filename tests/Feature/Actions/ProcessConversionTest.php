@@ -12,6 +12,7 @@ use App\Models\Conversion;
 use App\Models\MediaFile;
 use App\Models\Profile;
 use App\Models\Setting;
+use App\Models\SystemEvent;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -201,6 +202,14 @@ test('fails with the reason when the file can not be read', function () {
     expect($conversion->status)->toBe(ConversionStatus::Failed)
         ->and($conversion->error)->toContain('gone.mkv');
 })->group('ffmpeg');
+
+test('shows in Events which conversion a message is about', function () {
+    $conversion = Conversion::factory()->create(['path' => Storage::path('gone.mkv')]);
+
+    $this->artisan('cidarr:process-conversion', ['conversion' => $conversion->id])->assertSuccessful();
+
+    expect(SystemEvent::query()->sole()->context)->toMatchArray(['conversion' => $conversion->id]);
+});
 
 test('stops ffmpeg, deletes the partial file and requeues when interrupted', function () {
     requireFfmpeg();

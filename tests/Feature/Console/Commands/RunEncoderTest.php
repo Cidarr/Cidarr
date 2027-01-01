@@ -57,6 +57,22 @@ test('marks the conversion failed and removes the partial file if the child proc
     Storage::assertMissing('.movie.mp4.partial');
 });
 
+test('shows the real error of a crashed conversion instead of its log lines', function () {
+    $conversion = Conversion::factory()->create();
+
+    Process::fake([
+        '*' => function () use ($conversion) {
+            $conversion->update(['status' => ConversionStatus::Converting]);
+
+            return Process::result(errorOutput: "[2027-01-01 12:00:00] production.DEBUG: Running ffmpeg {\"conversion\":1}\n[2027-01-01 12:00:01] production.INFO: Encoding 2 scenes at once.\nAllowed memory size exhausted\n", exitCode: 255);
+        },
+    ]);
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    expect($conversion->fresh()?->error)->toBe('Allowed memory size exhausted');
+});
+
 test('keeps the partial file if the child process crashes while replacing', function () {
     Storage::put('.movie.mp4.partial', 'verified');
     $conversion = Conversion::factory()->create(['path' => Storage::path('movie.mkv')]);

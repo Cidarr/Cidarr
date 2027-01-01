@@ -77,6 +77,11 @@ final class SceneProgress
         return $this->finishedScenes;
     }
 
+    public function sceneCount(): int
+    {
+        return $this->scenes->count();
+    }
+
     public function progress(float $duration, float $activeSeconds): ConversionProgress
     {
         $workPerFrame = $this->framesHere > 0 ? $this->workHere / $this->framesHere : self::USUAL_WORK_PER_FRAME;

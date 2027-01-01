@@ -12,6 +12,11 @@ final readonly class Scene
         public float $duration,
     ) {}
 
+    public function position(): int
+    {
+        return $this->number + 1;
+    }
+
     /**
      * @return array{number: int, start: float, end: float|null, frameCount: int, duration: float}
      */

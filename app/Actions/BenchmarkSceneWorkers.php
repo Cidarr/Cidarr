@@ -9,6 +9,7 @@ use Generator;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Number;
 
 final readonly class BenchmarkSceneWorkers
 {
@@ -56,7 +57,10 @@ final readonly class BenchmarkSceneWorkers
         try {
             $pool->run($paths->map($encodeClip), $onStart);
 
-            return $pool->activeSeconds();
+            $seconds = $pool->activeSeconds();
+            Log::debug('Encoding '.self::CLIPS.' test clips took '.Number::format($seconds, maxPrecision: 1)." s with {$workers} at once.");
+
+            return $seconds;
         } finally {
             File::delete($paths->all());
         }
