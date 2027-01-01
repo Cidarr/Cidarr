@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\FindOptimalCrf;
 use App\Actions\ListHardwareEncoders;
 use App\Actions\QueueProfileReanalysis;
 use App\Data\EncodingSettings;
@@ -83,6 +84,11 @@ class ProfileController extends Controller
             ])->values()->all(),
             'presets' => PlaybackProfile::VIDEO_PRESETS,
             'smartQualityTargets' => PlaybackProfile::SMART_QUALITY_TARGETS,
+            'smartQualityCrfLimits' => [
+                'processorMinimum' => FindOptimalCrf::MIN_CRF,
+                'hardwareMinimum' => FindOptimalCrf::MIN_HARDWARE_CRF,
+                'maximum' => FindOptimalCrf::MAX_CRF,
+            ],
             'stereoBitrateOptions' => PlaybackProfile::STEREO_BITRATE_OPTIONS,
             'availableTags' => $this->availableArrTags($profiles),
             'languageOptions' => LanguageCode::options(),

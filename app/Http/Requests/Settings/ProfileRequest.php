@@ -108,7 +108,7 @@ class ProfileRequest extends FormRequest
             'max_short_side' => ['nullable', 'integer', 'min:240', 'max:4320', 'required_with:max_long_side', 'lte:max_long_side'],
             'max_frame_rate' => ['nullable', 'numeric', 'min:15', 'max:240'],
             'video_preset' => ['required', 'string', Rule::in(PlaybackProfile::VIDEO_PRESETS)],
-            'video_crf' => ['required', 'integer', 'min:14', 'max:32'],
+            'video_crf' => ['required', 'integer', 'min:1', 'max:51'],
             'smart_quality' => ['sometimes', 'boolean'],
             'smart_quality_target' => ['sometimes', 'required', 'integer', 'min:80', 'max:99'],
             'per_scene_quality' => ['sometimes', 'boolean'],

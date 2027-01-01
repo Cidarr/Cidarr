@@ -121,6 +121,11 @@ const props = defineProps<{
     profiles: ProfileItem[];
     presets: string[];
     smartQualityTargets: SmartQualityTargetOption[];
+    smartQualityCrfLimits: {
+        processorMinimum: number;
+        hardwareMinimum: number;
+        maximum: number;
+    };
     stereoBitrateOptions: number[];
     availableTags: string[];
     languageOptions: LanguageOption[];
@@ -555,29 +560,56 @@ const encodesOnCard = computed(
     () => effectiveHardwareEncoder.value !== PROCESSOR,
 );
 
-const crfHelpText = computed(() => {
-    if (form.video_codec === 'hevc') {
-        return 'Constant Rate Factor (14–32). Lower numbers keep more detail and make larger files. For H.265 (x265), 22–26 is the usual sweet spot (~2 points higher than H.264 for the same quality).';
-    }
+const lowestAutomaticCrf = computed(() =>
+    encodesOnCard.value
+        ? props.smartQualityCrfLimits.hardwareMinimum
+        : props.smartQualityCrfLimits.processorMinimum,
+);
 
-    if (form.video_codec === 'h264_hevc') {
-        return 'Constant Rate Factor (14–32). Lower numbers keep more detail and make larger files. Re-encodes use H.265 (x265), where 22–26 is the usual sweet spot.';
-    }
+const crfGuide = computed(() =>
+    allowsHevc.value
+        ? {
+              codec: 'H.265',
+              usual: '20–25',
+              suggested: 24,
+              low: lowestAutomaticCrf.value + 2,
+              high: 30,
+          }
+        : {
+              codec: 'H.264',
+              usual: '18–23',
+              suggested: 22,
+              low: lowestAutomaticCrf.value,
+              high: 28,
+          },
+);
 
-    return 'Constant Rate Factor (14–32). Lower numbers keep more detail and make larger files. For H.264 (x264), 18–23 is the usual sweet spot (22 is the default).';
-});
+const crfHelpText = computed(() =>
+    [
+        'Constant Rate Factor (1–51). Lower numbers keep more detail and make larger files.',
+        `For ${crfGuide.value.codec}, ${crfGuide.value.usual} suits most videos, and ${crfGuide.value.suggested} is a good start.`,
+        allowsHevc.value
+            ? 'That is about 2 higher than for H.264 at a similar quality.'
+            : null,
+        encodesOnCard.value
+            ? 'A graphics card often needs a lower number for the same quality.'
+            : null,
+    ]
+        .filter(Boolean)
+        .join(' '),
+);
 
 const crfWarning = computed(() => {
-    if (!usesFixedCrf.value) {
+    if (!usesFixedCrf.value || !form.video_crf) {
         return null;
     }
 
-    if (form.video_crf <= 16) {
-        return 'Very low CRF can produce files larger than the original with little visible benefit.';
+    if (form.video_crf <= crfGuide.value.low) {
+        return `CRF ${form.video_crf} is very low for ${crfGuide.value.codec}. Files can become larger than the original with little visible benefit.`;
     }
 
-    if (form.video_crf >= 28) {
-        return 'High CRF can introduce visible blocking or banding in dark or fast-moving scenes.';
+    if (form.video_crf >= crfGuide.value.high) {
+        return `CRF ${form.video_crf} is high for ${crfGuide.value.codec}. Dark or fast-moving scenes can show visible blocks or banding.`;
     }
 
     return null;
@@ -612,13 +644,23 @@ const presetWarning = computed(() => {
 const forceHevc = computed<boolean>({
     get: () => form.video_codec === 'hevc',
     set: (value) => {
-        form.video_codec = value ? 'hevc' : 'h264_hevc';
+        changeVideoCodec(value ? 'hevc' : 'h264_hevc');
     },
 });
 
+function changeVideoCodec(codec: VideoCodecValue): void {
+    const usesSuggestedCrf = form.video_crf === crfGuide.value.suggested;
+
+    form.video_codec = codec;
+
+    if (usesSuggestedCrf) {
+        form.video_crf = crfGuide.value.suggested;
+    }
+}
+
 function selectVideoCodecGroup(group: 'h264' | 'hevc'): void {
     if (group === 'h264') {
-        form.video_codec = 'h264';
+        changeVideoCodec('h264');
         form.hdr_mode = 'tonemap';
         form.convert_dv_profile_5 = false;
 
@@ -626,7 +668,7 @@ function selectVideoCodecGroup(group: 'h264' | 'hevc'): void {
     }
 
     if (form.video_codec === 'h264') {
-        form.video_codec = 'h264_hevc';
+        changeVideoCodec('h264_hevc');
     }
 }
 
@@ -2023,7 +2065,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         class="ml-1 font-medium text-link underline underline-offset-2 hover:text-link-hover"
                                         data-test="switch-to-hevc-for-hdr-button"
                                         @click="
-                                            form.video_codec = 'h264_hevc';
+                                            changeVideoCodec('h264_hevc');
                                             form.hdr_mode = 'keep';
                                         "
                                     >
@@ -2375,8 +2417,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         id="profile_crf"
                                         v-model.number="form.video_crf"
                                         type="number"
-                                        min="14"
-                                        max="32"
+                                        min="1"
+                                        max="51"
                                         required
                                         data-test="profile-crf-input"
                                     />
@@ -2385,6 +2427,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     </p>
                                     <Alert
                                         v-if="crfWarning"
+                                        data-test="profile-crf-warning"
                                         class="border-warning/40 bg-warning/10 py-2 text-xs"
                                     >
                                         <FontAwesomeIcon
