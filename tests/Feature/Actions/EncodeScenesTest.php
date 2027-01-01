@@ -2,6 +2,7 @@
 
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ConvertMediaFile;
+use App\Actions\DetectScenes;
 use App\Actions\EncodeScenes;
 use App\Data\ConversionProgress;
 use App\Data\PlaybackProfile;
@@ -100,6 +101,29 @@ test('joins separately encoded scenes into one video with every frame in place',
     'halved frame rate' => ['universal', '50', [], "select='not(mod(n,2))',", 90, 'h264'],
     'video that starts after the audio' => ['universal', '25', ['-bsf:v', 'setts=ts=TS+500'], '', 90, 'h264'],
 ]);
+
+test('finds the scenes of a long film without reading the scores of every frame into memory', function () {
+    $input = videoWithThreeScenes('25');
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $command = app(ConvertMediaFile::class)->plan($source, perSceneProfile(), $input, Storage::path('output.mp4'), forceReencode: true);
+    $score = '{"inter_cost":118.44666666666667,"imp_block_cost":2.2716666666666665,"backward_adjusted_cost":2.4966666666666697,"forward_adjusted_cost":0.0,"threshold":158.58750000000003}';
+    Storage::put('av-scenechange', <<<SH
+        #!/bin/sh
+        cat > /dev/null
+        printf '{"scene_changes":[0,30,60],"scores":{"0":{}'
+        seq 1 200000 | sed 's/.*/,"&":{$score}/' | tr -d '\n'
+        printf '},"frame_count":90,"speed":250.5}'
+        SH);
+    chmod(Storage::path('av-scenechange'), 0755);
+    config()->set('cidarr.av_scenechange', Storage::path('av-scenechange'));
+    memory_reset_peak_usage();
+    $memoryBefore = memory_get_usage();
+
+    $list = app(DetectScenes::class)->handle($command, $source->primaryVideo());
+
+    expect($list->scenes->pluck('frameCount')->all())->toBe([30, 30, 30])
+        ->and(memory_get_peak_usage() - $memoryBefore)->toBeLessThan(10 * 1024 * 1024);
+});
 
 test('only encodes the scenes that were not finished when it was interrupted', function () {
     $input = videoWithThreeScenes('25');
