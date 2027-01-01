@@ -128,7 +128,7 @@ final readonly class PlaybackProfile
             videoProfiles: ['High', 'Main', 'Baseline', 'Constrained Baseline'],
             keptAudioCodecs: ['aac', 'ac3', 'eac3'],
             videoPreset: 'medium',
-            videoCrf: 22,
+            videoCrf: 24,
             bitrateLadder: self::defaultBitrateLadder(),
             stereoBitrate: 160,
             surroundBitrate: 640,

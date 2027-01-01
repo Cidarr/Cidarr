@@ -618,6 +618,19 @@ test('refuses a CRF range without any value in it', function (array $range, stri
     'maximum below the automatic minimum' => [['smart_quality_max_crf' => 15], 'smart_quality_max_crf'],
 ]);
 
+test('moves an unchanged Modern TV profile to CRF 24 and leaves a changed one alone', function (array $changes, int $expectedCrf) {
+    $modernTv = Profile::query()->where('builtin_key', Profile::BUILTIN_MODERN_TV)->firstOrFail();
+    $modernTv->update(['video_crf' => 22, ...$changes]);
+
+    (require database_path('migrations/2027_01_01_200000_raise_crf_of_modern_tv_profile.php'))->up();
+
+    expect($modernTv->fresh()->video_crf)->toBe($expectedCrf)
+        ->and($modernTv->fresh()->isCustomized())->toBe($expectedCrf !== 24);
+})->with([
+    'unchanged' => [[], 24],
+    'changed speed' => [['video_preset' => 'slow'], 22],
+]);
+
 test('turns smart quality off for a profile that keeps HDR', function () {
     $user = User::factory()->create();
 
