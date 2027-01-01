@@ -16,11 +16,11 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
   - [x] Bulk actions to clear all queued items at once and retry all failed conversions.
 - [ ] **Encoding speed and resource control**
   - [ ] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails.
-  - [ ] Hardware encoding on Rockchip ARM boards, and HDR to SDR on the RK3588. This needs the Mali graphics driver in the Docker image, access to the board's video devices, and someone with an RK3588 board to test it.
-  - [ ] Hardware encoding through AMF, AMD's own encoder, as an alternative to VAAPI on AMD cards. ffmpeg in the Docker image already supports it, but it also needs AMD's closed-source driver, which users would have to add themselves.
   - [ ] Convert several files at once.
   - [ ] Limit CPU threads and lower CPU/I/O priority (`nice`/`ionice`) so software encodes do not slow down the server.
   - [ ] Optional scratch folder on a fast local drive (such as an SSD cache) for temporary encode files before moving to the target volume.
+  - [ ] Optional: hardware encoding on Rockchip ARM boards, and HDR to SDR on the RK3588. This needs the Mali graphics driver in the Docker image, access to the board's video devices, and someone with an RK3588 board to test it.
+  - [ ] Optional: hardware encoding through AMF, AMD's own encoder, as an alternative to VAAPI on AMD cards. ffmpeg in the Docker image already supports it, but it also needs AMD's closed-source driver, which users would have to add themselves.
 - [ ] **Media server integration (Jellyfin, Emby and Plex)**
   - [ ] Refresh Jellyfin, Emby and Plex after Cidarr replaces a file.
   - [ ] Wait to replace a file while someone is watching it.
