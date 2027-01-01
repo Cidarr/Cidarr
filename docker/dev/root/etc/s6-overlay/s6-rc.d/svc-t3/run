@@ -1,0 +1,13 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+
+until [[ -x /home/abc/.local/bin/t3 ]]; do
+    sleep 5
+done
+
+cd /app || exit 1
+
+export PATH="/home/abc/.local/bin:${PATH}"
+
+# Docker forwards published ports to the container's network interface, so T3 can't listen on loopback only
+exec s6-setuidgid abc t3 serve --host 0.0.0.0 --port 3773 /app
