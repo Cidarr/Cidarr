@@ -110,6 +110,7 @@ final readonly class SyncArrLibrary
         foreach ($remoteMovies as $remoteMovie) {
             $seenMovieIds->push($remoteMovie->arrId);
             $mediaFileId = null;
+            $filesToAnalyse = collect();
 
             if ($remoteMovie->movieFile !== null) {
                 $seenFileIds->push($remoteMovie->movieFile->arrFileId);
@@ -117,8 +118,7 @@ final readonly class SyncArrLibrary
                 $mediaFileId = $mediaFile->id;
 
                 if ($needsAnalysis) {
-                    AnalyseLibraryFileJob::dispatch($mediaFile->id);
-                    $queued++;
+                    $filesToAnalyse->push($mediaFile);
                 }
             }
 
@@ -156,6 +156,7 @@ final readonly class SyncArrLibrary
             }
 
             $movie->save();
+            $queued += $this->analyse($filesToAnalyse);
 
             if ($wasExisting && $previousTags !== $nextTags) {
                 $tagChangedMovieIds->push($movie->id);
@@ -240,6 +241,7 @@ final readonly class SyncArrLibrary
             /** @var Collection<int, ArrMediaFile> $remoteFiles */
             $remoteFiles = $connector->send(new GetEpisodeFiles($apiVersion, $remoteSeries->arrId))->dto();
             $fileIdsByArrId = collect();
+            $filesToAnalyse = collect();
 
             foreach ($remoteFiles as $remoteFile) {
                 $seenFileIds->push($remoteFile->arrFileId);
@@ -247,8 +249,7 @@ final readonly class SyncArrLibrary
                 $fileIdsByArrId->put($remoteFile->arrFileId, $mediaFile->id);
 
                 if ($needsAnalysis) {
-                    AnalyseLibraryFileJob::dispatch($mediaFile->id);
-                    $queued++;
+                    $filesToAnalyse->push($mediaFile);
                 }
             }
 
@@ -285,6 +286,7 @@ final readonly class SyncArrLibrary
             }
 
             $this->pruneRemoved(Episode::query()->where('series_id', $series->id), 'arr_id', $seenEpisodeIds);
+            $queued += $this->analyse($filesToAnalyse);
         }
 
         if ($tagChangedSeriesIds->isNotEmpty()) {
@@ -300,6 +302,16 @@ final readonly class SyncArrLibrary
             'episodes' => $episodeCount,
             'queued_for_analysis' => $queued,
         ];
+    }
+
+    /**
+     * @param  Collection<int, MediaFile>  $mediaFiles
+     */
+    private function analyse(Collection $mediaFiles): int
+    {
+        $mediaFiles->each(fn (MediaFile $mediaFile) => AnalyseLibraryFileJob::dispatch($mediaFile->id));
+
+        return $mediaFiles->count();
     }
 
     /**

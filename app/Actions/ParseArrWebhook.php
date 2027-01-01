@@ -47,6 +47,7 @@ final class ParseArrWebhook
             paths: $paths,
             deletedPaths: $deletedPaths,
             renamedFiles: $renamedFiles,
+            fileId: $data->integer('movieFile.id') ?: null,
         );
     }
 
@@ -78,6 +79,7 @@ final class ParseArrWebhook
             deletedPaths: $deletedPaths,
             renamedFiles: $renamedFiles,
             episodeIds: $episodeIds,
+            fileId: $data->integer('episodeFile.id') ?: null,
         );
     }
 

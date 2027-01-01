@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\EnsureApiKey;
+use App\Actions\ResolveMediaProfile;
 use App\Data\MediaManagementSettings;
 use App\Enums\ConversionStatus;
 use App\Jobs\SyncArrLibraryJob;
@@ -10,6 +11,7 @@ use App\Models\Conversion;
 use App\Models\Episode;
 use App\Models\MediaFile;
 use App\Models\Movie;
+use App\Models\Profile;
 use App\Models\Series;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -407,6 +409,24 @@ test('ignores download webhooks for unmanaged movies, series, and episodes', fun
         ->assertJson(['event' => 'Download', 'status' => 'ignored', 'reason' => 'unmanaged']);
 
     expect(Conversion::query()->count())->toBe(0);
+});
+
+test('a new download follows the profile of its movie instead of the default profile', function () {
+    Queue::fake();
+    $profile = Profile::query()->where('is_default', false)->firstOrFail();
+    $connection = ArrConnection::factory()->create();
+    Movie::factory()->create(['arr_connection_id' => $connection->id, 'arr_id' => 42, 'profile_id' => $profile->id]);
+    Storage::put('movies/Arrival/Arrival.mkv', 'video');
+
+    $this->postJson(route('api.v1.webhook', $connection), [
+        'eventType' => 'Download',
+        'movie' => ['id' => 42],
+        'movieFile' => ['id' => 101, 'path' => Storage::path('movies/Arrival/Arrival.mkv')],
+    ], ['X-Api-Key' => $this->apiKey])->assertOk();
+
+    $mediaFile = MediaFile::query()->findOrFail(Conversion::query()->sole()->media_file_id);
+
+    expect(app(ResolveMediaProfile::class)->forMediaFile($mediaFile)->profile?->id)->toBe($profile->id);
 });
 
 test('syncs without auto-converting on download webhooks when require approval mode is enabled', function () {

@@ -7,6 +7,8 @@ use App\Data\MediaManagementSettings;
 use App\Data\RenamedMediaFile;
 use App\Enums\ArrType;
 use App\Enums\ConversionStatus;
+use App\Enums\MediaFileStatus;
+use App\Jobs\AnalyseLibraryFileJob;
 use App\Jobs\SyncArrLibraryJob;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
@@ -14,6 +16,7 @@ use App\Models\Episode;
 use App\Models\MediaFile;
 use App\Models\Movie;
 use App\Models\Series;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -87,6 +90,10 @@ final readonly class HandleArrWebhook
                 continue;
             }
 
+            if ($event->fileId !== null && $event->paths->containsOneItem()) {
+                $this->addToLibrary($connection, $event, $event->fileId, $remotePath, $path);
+            }
+
             $conversion = $this->queueConversion->handle($path, $connection, $event->entityId, $remotePath, isImport: true);
 
             if ($conversion->wasRecentlyCreated) {
@@ -99,6 +106,26 @@ final readonly class HandleArrWebhook
         }
 
         return ['event' => 'Download', 'status' => 'ok', 'queued' => $queued, 'failed' => $failed];
+    }
+
+    private function addToLibrary(ArrConnection $connection, ArrWebhookEvent $event, int $fileId, string $remotePath, string $path): void
+    {
+        $mediaFile = MediaFile::query()->firstOrCreate(
+            ['arr_connection_id' => $connection->id, 'arr_file_id' => $fileId],
+            ['arr_path' => $remotePath, 'path' => $path, 'size' => File::size($path), 'status' => MediaFileStatus::Pending],
+        );
+
+        $items = $connection->type === ArrType::Radarr
+            ? Movie::query()->where('arr_connection_id', $connection->id)->where('arr_id', $event->entityId)
+            : Episode::query()
+                ->whereHas('series', fn (Builder $series): Builder => $series->where('arr_connection_id', $connection->id)->where('arr_id', $event->entityId))
+                ->whereIn('arr_id', $event->episodeIds->all());
+
+        $items->update(['media_file_id' => $mediaFile->id]);
+
+        if ($mediaFile->wasRecentlyCreated) {
+            AnalyseLibraryFileJob::dispatch($mediaFile->id);
+        }
     }
 
     private function recordMissingFile(ArrConnection $connection, ArrWebhookEvent $event, string $remotePath, string $path): void
