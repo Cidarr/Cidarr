@@ -61,13 +61,9 @@ RUN \
 # base holds everything Cidarr needs to run, without Cidarr itself.
 FROM ghcr.io/linuxserver/baseimage-ubuntu:resolute AS base
 
-# intel-opencl-icd-legacy is Intel's OpenCL driver for chips from before about 2020.
 RUN --mount=from=hardware-packages,target=/hardware-packages \
   apt-get update && \
   apt-get install -y --no-install-recommends /hardware-packages/"$(dpkg --print-architecture)"/*.deb && \
-  if [ "$(dpkg --print-architecture)" = amd64 ]; then \
-    apt-get install -y --no-install-recommends intel-opencl-icd-legacy; \
-  fi && \
   apt-get clean && \
   rm -rf /var/lib/apt/lists/* /var/tmp/* /tmp/*
 
