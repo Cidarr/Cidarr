@@ -15,7 +15,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
   - [x] Convert the newest imports first, and move any file to the top of the queue.
   - [x] Bulk actions to clear all queued items at once and retry all failed conversions.
 - [ ] **Encoding speed and resource control**
-  - [ ] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails.
+  - [x] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails.
   - [ ] Convert several files at once.
   - [ ] Limit CPU threads and lower CPU/I/O priority (`nice`/`ionice`) so software encodes do not slow down the server.
   - [ ] Optional scratch folder on a fast local drive (such as an SSD cache) for temporary encode files before moving to the target volume.

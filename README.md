@@ -87,6 +87,33 @@ docker run -d \
   ghcr.io/cidarr/cidarr:latest
 ```
 
+## Hardware encoding
+
+Cidarr can encode on an Intel, AMD or NVIDIA graphics card. This is usually faster, but files are usually larger at the same quality. If the card can't encode a video, Cidarr uses the processor.
+
+For Intel and AMD, add this to the `cidarr` service in your Compose file, or `--device /dev/dri:/dev/dri` to `docker run`:
+
+```yaml
+devices:
+  - /dev/dri:/dev/dri
+```
+
+For NVIDIA, install the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host. Then add this to the `cidarr` service, or `--gpus all` to `docker run`:
+
+```yaml
+deploy:
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: all
+          capabilities: [gpu]
+```
+
+Recreate the container, open Settings, then Encoding, choose the card, click Test, and save.
+
+Intel and NVIDIA cards haven't been tested on real hardware yet. If something doesn't work, please [open an issue](https://github.com/Cidarr/Cidarr/issues) with the result of the Test button.
+
 ## Parameters
 
 | Parameter | Function |
@@ -95,9 +122,11 @@ docker run -d \
 | `-e PUID=1000` | User ID for file ownership. See [User and group identifiers](#user-and-group-identifiers). |
 | `-e PGID=1000` | Group ID for file ownership. |
 | `-e TZ=Etc/UTC` | Timezone for scheduled tasks, such as the daily backup. The web UI shows dates in the timezone of your browser, and log files use UTC. |
-| `-e UMASK=002` | Optional file creation umask supported by the linuxserver.io base image. |
 | `-v /config` | Stores `database.sqlite`, `app.key`, `log/`, and `backups/`. |
 | `-v /tv`, `-v /movies` | Media volumes. Use the same container paths as Sonarr and Radarr, or mount `/data` if your stack uses a single root. |
+| `-e UMASK=002` | Optional file creation umask supported by the linuxserver.io base image. |
+| `--device /dev/dri` | Optional. Passes an Intel or AMD graphics card to Cidarr. See [Hardware encoding](#hardware-encoding). |
+| `--gpus all` | Optional. Passes NVIDIA graphics cards to Cidarr. See [Hardware encoding](#hardware-encoding). |
 
 ### Healthcheck
 
