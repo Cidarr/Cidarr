@@ -1,10 +1,13 @@
 <?php
 
 use App\Data\ConversionSchedule;
+use App\Data\EncodingSettings;
 use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
 use App\Models\MediaFile;
+use App\Support\Processor;
+use Illuminate\Process\Factory;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -247,4 +250,23 @@ test('runs one file that keeps its video next to an encode, and never next to an
 })->with([
     'next to an encode' => ['Encode video #0 to H.264 1920×1080.', 1],
     'next to a file that keeps its video' => ['Copy video #0.', 0],
+]);
+
+test('keeps a conversion on the number of threads that is set', function (?int $threads, int $expected) {
+    new EncodingSettings(processorThreads: $threads)->save();
+    Conversion::factory()->create();
+    $command = [];
+    Process::fake(['*' => function (PendingProcess $process) use (&$command) {
+        $command = collect($process->command)->takeUntil(PHP_BINARY)->all();
+
+        return Process::result();
+    }]);
+
+    $this->artisan('cidarr:encoder', ['--once' => true])->assertSuccessful();
+
+    Process::swap(new Factory);
+    expect((int) Process::run([...$command, 'nproc'])->throw()->output())->toBe($expected);
+})->with([
+    'limited' => [1, 1],
+    'all threads' => [null, fn () => Processor::threads()],
 ]);

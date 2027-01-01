@@ -43,6 +43,8 @@ const props = defineProps<{
     hardwareEncoder: string;
     hardwareDecoding: boolean;
     hardwareFilters: boolean;
+    processorThreads: number | null;
+    availableThreads: number;
     hardwareEncoders: HardwareEncoderOption[];
 }>();
 
@@ -50,6 +52,7 @@ const form = useForm({
     hardware_encoder: props.hardwareEncoder,
     hardware_decoding: props.hardwareDecoding,
     hardware_filters: props.hardwareFilters,
+    processor_threads: props.processorThreads,
 });
 
 const test = useHttp<
@@ -72,6 +75,21 @@ const {
     stay: stayOnPage,
     discardAndLeave,
 } = usePendingChanges(() => form.isDirty);
+
+const ALL_THREADS = 'auto';
+
+const processorThreads = computed({
+    get: () => String(form.processor_threads ?? ALL_THREADS),
+    set: (value: string) => {
+        form.processor_threads = value === ALL_THREADS ? null : Number(value);
+    },
+});
+
+const allThreadsLabel = computed(() =>
+    props.availableThreads === 1
+        ? 'Auto (1 thread)'
+        : `Auto (all ${props.availableThreads} threads)`,
+);
 
 const selectedCard = computed(() =>
     props.hardwareEncoders.find(
@@ -335,6 +353,40 @@ function submit(): void {
                             data-test="hardware-filters-checkbox"
                         />
                     </div>
+                </FormGroup>
+            </FieldSet>
+
+            <FieldSet legend="Processor">
+                <FormGroup
+                    label="Processor Threads"
+                    for="processor_threads"
+                    help-text="The most threads a conversion may use. Choose fewer if conversions slow down other apps on your server. Conversions then take longer. A change applies from the next file."
+                    :error="form.errors.processor_threads"
+                >
+                    <Select v-model="processorThreads">
+                        <SelectTrigger
+                            id="processor_threads"
+                            class="w-full"
+                            :aria-invalid="
+                                Boolean(form.errors.processor_threads)
+                            "
+                            data-test="processor-threads-select"
+                        >
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            <SelectItem :value="ALL_THREADS">
+                                {{ allThreadsLabel }}
+                            </SelectItem>
+                            <SelectItem
+                                v-for="threads in availableThreads - 1"
+                                :key="threads"
+                                :value="String(threads)"
+                            >
+                                {{ threads }}
+                            </SelectItem>
+                        </SelectContent>
+                    </Select>
                 </FormGroup>
             </FieldSet>
         </PageContentBody>

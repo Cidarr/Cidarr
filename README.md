@@ -66,8 +66,11 @@ services:
       - /path/to/movies:/movies  # same container path as in Radarr
     ports:
       - 5656:5656
+    cpu_shares: 256  # other containers go first when the processor is busy
     restart: unless-stopped
 ```
+
+Converting videos can use the whole processor. The `cpu_shares` line lets other containers, such as Jellyfin or Plex, go first when the server is busy. When it isn't, Cidarr still runs at full speed. To always keep part of the processor free, open Settings, then Encoding, and lower Processor Threads.
 
 If you follow the [TRaSH-Guides](https://trash-guides.info/Hardlinks/How-to-setup-for/Docker/) layout, replace `/tv` and `/movies` with a single `- /path/to/data:/data` mount so Cidarr sees the same paths as Sonarr and Radarr. The same image is mirrored on Docker Hub as `cidarr/cidarr:latest`.
 
@@ -83,6 +86,7 @@ docker run -d \
   -v /path/to/cidarr/config:/config \
   -v /path/to/tv:/tv \
   -v /path/to/movies:/movies \
+  --cpu-shares=256 \
   --restart unless-stopped \
   ghcr.io/cidarr/cidarr:latest
 ```

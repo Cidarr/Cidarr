@@ -47,12 +47,12 @@ test('offers the graphics cards it finds, with the ways to encode on each', func
 test('saves a card that exists and refuses one that does not', function () {
     $card = addGraphicsCard('renderD128', '0x1002');
 
-    $this->put(route('settings.encoding.update'), ['hardware_encoder' => "vaapi:{$card}", 'hardware_decoding' => true, 'hardware_filters' => true])
+    $this->put(route('settings.encoding.update'), ['hardware_encoder' => "vaapi:{$card}", 'hardware_decoding' => true, 'hardware_filters' => true, 'processor_threads' => 2])
         ->assertSessionHasNoErrors();
     $this->put(route('settings.encoding.update'), ['hardware_encoder' => 'nvenc:0', 'hardware_decoding' => false, 'hardware_filters' => false])
         ->assertSessionHasErrors('hardware_encoder');
 
-    expect(EncodingSettings::current())->toEqual(new EncodingSettings("vaapi:{$card}", true, true));
+    expect(EncodingSettings::current())->toEqual(new EncodingSettings("vaapi:{$card}", true, true, 2));
 });
 
 test('keeps a chosen card that is gone, so other settings can still be saved', function () {

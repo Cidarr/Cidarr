@@ -19,6 +19,7 @@ class EncodingSettingsUpdateRequest extends FormRequest
             'hardware_encoder' => ['required', 'string', Rule::in([EncodingSettings::PROCESSOR, ...$listHardwareEncoders->handle()->pluck('value')])],
             'hardware_decoding' => ['required', 'boolean'],
             'hardware_filters' => ['required', 'boolean'],
+            'processor_threads' => ['nullable', 'integer', 'min:1'],
         ];
     }
 

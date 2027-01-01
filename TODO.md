@@ -16,7 +16,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
   - [x] Bulk actions to clear all queued items at once and retry all failed conversions.
 - [ ] **Encoding speed and resource control**
   - [x] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails.
-  - [ ] Limit CPU threads and lower CPU/I/O priority (`nice`/`ionice`) so software encodes do not slow down the server.
+  - [x] Limit the processor threads a conversion may use, and run conversions with a lower priority, so they don't slow down the server.
 - [ ] **Media server integration (Jellyfin, Emby and Plex)**
   - [ ] Refresh Jellyfin, Emby and Plex after Cidarr replaces a file.
   - [ ] Wait to replace a file while someone is watching it.

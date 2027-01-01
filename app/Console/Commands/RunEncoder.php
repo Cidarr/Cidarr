@@ -5,10 +5,12 @@ namespace App\Console\Commands;
 use App\Actions\ConvertMediaFile;
 use App\Actions\ReplaceOriginal;
 use App\Data\ConversionSchedule;
+use App\Data\EncodingSettings;
 use App\Data\QueueSettings;
 use App\Enums\ContainerFormat;
 use App\Enums\ConversionStatus;
 use App\Models\Conversion;
+use App\Support\Processor;
 use Carbon\CarbonInterface;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
@@ -105,6 +107,7 @@ class RunEncoder extends Command
         $running[$conversion->id] = [
             'conversion' => $conversion,
             'process' => Process::forever()->start([
+                ...Processor::backgroundCommand(EncodingSettings::current()->processorThreads),
                 PHP_BINARY,
                 base_path('artisan'),
                 'cidarr:process-conversion',
