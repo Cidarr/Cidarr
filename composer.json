@@ -15,6 +15,7 @@
         "laravel/framework": "^13.17",
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
+        "league/flysystem-aws-s3-v3": "^3.0",
         "saloonphp/laravel-plugin": "^5.0",
         "saloonphp/saloon": "^4.5"
     },
@@ -67,6 +68,7 @@
         "test:ffmpeg": [
             "@php artisan test --parallel --group=ffmpeg"
         ],
+        "pre-autoload-dump": "Aws\\Script\\Composer\\Composer::removeUnusedServices",
         "post-autoload-dump": [
             "Illuminate\\Foundation\\ComposerScripts::postAutoloadDump",
             "@php artisan package:discover --ansi"
@@ -80,6 +82,9 @@
         ]
     },
     "extra": {
+        "aws/aws-sdk-php": [
+            "S3"
+        ],
         "laravel": {
             "dont-discover": [],
             "installer": {

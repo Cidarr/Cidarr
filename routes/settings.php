@@ -8,9 +8,12 @@ use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\RegenerateApiKeyController;
 use App\Http\Controllers\Settings\ResetProfileController;
 use App\Http\Controllers\Settings\RestoreDefaultProfilesController;
+use App\Http\Controllers\Settings\ServiceConnectionController;
 use App\Http\Controllers\Settings\SettingsIndexController;
 use App\Http\Controllers\Settings\SetupArrWebhookController;
+use App\Http\Controllers\Settings\SyncStorageController;
 use App\Http\Controllers\Settings\TestArrConnectionController;
+use App\Http\Controllers\Settings\TestServiceConnectionController;
 use App\Http\Controllers\Settings\UiSettingsController;
 use App\Http\Middleware\RequireAuthentication;
 use Illuminate\Support\Facades\Route;
@@ -39,6 +42,14 @@ Route::middleware(RequireAuthentication::class)->group(function () {
     Route::post('settings/profiles/{profile}/reset', ResetProfileController::class)
         ->middleware('throttle:30,1')
         ->name('settings.profiles.reset');
+
+    Route::get('settings/connect', [ServiceConnectionController::class, 'index'])->name('settings.connect.index');
+    Route::post('settings/connect', [ServiceConnectionController::class, 'store'])->middleware('throttle:30,1')->name('settings.connect.store');
+    Route::post('settings/connect/test', TestServiceConnectionController::class)->middleware('throttle:30,1')->name('settings.connect.test');
+    Route::put('settings/connect/{serviceConnection}', [ServiceConnectionController::class, 'update'])->middleware('throttle:30,1')->name('settings.connect.update');
+    Route::delete('settings/connect/{serviceConnection}', [ServiceConnectionController::class, 'destroy'])->name('settings.connect.destroy');
+    Route::get('settings/connect/{serviceConnection}/sync', [SyncStorageController::class, 'show'])->middleware('throttle:30,1')->name('settings.connect.sync.show');
+    Route::post('settings/connect/{serviceConnection}/sync', [SyncStorageController::class, 'store'])->middleware('throttle:30,1')->name('settings.connect.sync.store');
 
     Route::get('settings/ui', [UiSettingsController::class, 'edit'])->name('settings.ui.edit');
     Route::put('settings/ui', [UiSettingsController::class, 'update'])

@@ -47,6 +47,7 @@ final class ParseArrWebhook
             paths: $paths,
             deletedPaths: $deletedPaths,
             renamedFiles: $renamedFiles,
+            isDeletedByUser: $this->isDeletedByUser($data),
             fileId: $data->integer('movieFile.id') ?: null,
         );
     }
@@ -79,8 +80,18 @@ final class ParseArrWebhook
             deletedPaths: $deletedPaths,
             renamedFiles: $renamedFiles,
             episodeIds: $episodeIds,
+            isDeletedByUser: $this->isDeletedByUser($data),
             fileId: $data->integer('episodeFile.id') ?: null,
         );
+    }
+
+    /**
+     * @param  Fluent<string, mixed>  $data
+     */
+    private function isDeletedByUser(Fluent $data): bool
+    {
+        return $data->boolean('deletedFiles')
+            || $data->string('deleteReason')->lower()->exactly('manual'); // Sonarr and Radarr also report a delete when they upgrade a file ("upgrade") or can't find it on disk ("missingFromDisk")
     }
 
     /**

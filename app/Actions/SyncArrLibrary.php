@@ -30,6 +30,7 @@ final readonly class SyncArrLibrary
     public function __construct(
         private MapArrPath $mapArrPath,
         private QueueProfileReanalysis $queueProfileReanalysis,
+        private QueueUploads $queueUploads,
     ) {}
 
     /**
@@ -76,6 +77,7 @@ final readonly class SyncArrLibrary
                 ArrType::Sonarr => $this->syncSonarr($connection),
             };
 
+            $this->queueUploads->adoptUploads($connection);
             $connection->update(['last_synced_at' => now()]);
 
             Log::info("Synced {$connection->name} library.", [
@@ -156,7 +158,7 @@ final readonly class SyncArrLibrary
             }
 
             $movie->save();
-            $queued += $this->analyse($filesToAnalyse);
+            $queued += $this->analyse($connection, $filesToAnalyse);
 
             if ($wasExisting && $previousTags !== $nextTags) {
                 $tagChangedMovieIds->push($movie->id);
@@ -286,7 +288,7 @@ final readonly class SyncArrLibrary
             }
 
             $this->pruneRemoved(Episode::query()->where('series_id', $series->id), 'arr_id', $seenEpisodeIds);
-            $queued += $this->analyse($filesToAnalyse);
+            $queued += $this->analyse($connection, $filesToAnalyse);
         }
 
         if ($tagChangedSeriesIds->isNotEmpty()) {
@@ -307,9 +309,12 @@ final readonly class SyncArrLibrary
     /**
      * @param  Collection<int, MediaFile>  $mediaFiles
      */
-    private function analyse(Collection $mediaFiles): int
+    private function analyse(ArrConnection $connection, Collection $mediaFiles): int
     {
-        $mediaFiles->each(fn (MediaFile $mediaFile) => AnalyseLibraryFileJob::dispatch($mediaFile->id));
+        $mediaFiles->each(fn (MediaFile $mediaFile) => AnalyseLibraryFileJob::dispatch(
+            $mediaFile->id,
+            isImport: $mediaFile->wasRecentlyCreated && $connection->last_synced_at !== null,
+        ));
 
         return $mediaFiles->count();
     }
@@ -330,6 +335,10 @@ final readonly class SyncArrLibrary
         $sizeChanged = ! $isNew && $remoteFile->size !== null && $mediaFile->size !== $remoteFile->size;
         $needsRetry = ! $isNew && in_array($mediaFile->status, [MediaFileStatus::Pending, MediaFileStatus::Missing, MediaFileStatus::Error], true);
         $needsAnalysis = $isNew || $pathChanged || $sizeChanged || $needsRetry;
+
+        if ($pathChanged) {
+            $this->queueUploads->forRenamedFile($mediaFile->path, $localPath);
+        }
 
         $mediaFile->fill([
             'arr_path' => $remoteFile->path,

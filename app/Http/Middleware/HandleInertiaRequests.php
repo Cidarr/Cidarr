@@ -8,9 +8,12 @@ use App\Data\MediaManagementSettings;
 use App\Data\UiSettings;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
+use App\Enums\UploadStatus;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\MediaFile;
+use App\Models\ServiceConnection;
+use App\Models\Upload;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
@@ -57,6 +60,9 @@ class HandleInertiaRequests extends Middleware
             'queueCount' => fn (): int => $request->user() !== null
                 ? Conversion::query()->whereIn('status', ConversionStatus::active())->count()
                 : 0,
+            'uploads' => fn (): ?array => $request->user() !== null && ServiceConnection::query()->exists()
+                ? ['count' => Upload::query()->whereIn('status', UploadStatus::active())->count()]
+                : null,
             'needsWorkCount' => fn (): int => $request->user() !== null
                 ? MediaFile::managedQueueableNeedsWorkQuery()->count()
                 : 0,

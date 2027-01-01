@@ -147,7 +147,7 @@ jobs:
           done
           [[ "$ready" == true ]] || { echo "Container failed to respond on /ping"; exit 1; }
 
-          for svc in svc-nginx svc-php-fpm svc-cidarr-worker svc-cidarr-encoder svc-cidarr-scheduler; do
+          for svc in svc-nginx svc-php-fpm svc-cidarr-worker svc-cidarr-encoder svc-cidarr-uploader svc-cidarr-scheduler; do
             status=$(docker exec cidarr-smoke s6-svstat "/run/service/$svc")
             echo "$svc: $status"
             echo "$status" | grep -q '^up '

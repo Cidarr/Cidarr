@@ -20,6 +20,7 @@ final readonly class ArrWebhookEvent
         public Collection $deletedPaths,
         public Collection $renamedFiles,
         public Collection $episodeIds = new Collection,
+        public bool $isDeletedByUser = false,
         public ?int $fileId = null,
     ) {}
 }

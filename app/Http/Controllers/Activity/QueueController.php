@@ -50,7 +50,7 @@ class QueueController extends Controller
                         'fileName' => $conversion->fileName(),
                         'directory' => File::dirname($conversion->path),
                         'path' => $conversion->path,
-                        'mediaUrl' => $this->mediaUrl($conversion),
+                        'mediaUrl' => $conversion->mediaFile?->url(),
                         'status' => $conversion->status->value,
                         'statusLabel' => $conversion->status->label(),
                         'phaseDetail' => $conversion->phase_detail,
@@ -226,30 +226,6 @@ class QueueController extends Controller
 
         if ($conversion->mediaFile !== null && ! empty($conversion->mediaFile->planned_steps)) {
             return ConversionWorkType::fromMediaFile($conversion->mediaFile);
-        }
-
-        return null;
-    }
-
-    private function mediaUrl(Conversion $conversion): ?string
-    {
-        $mediaFile = $conversion->mediaFile;
-
-        if ($mediaFile === null) {
-            return null;
-        }
-
-        if ($mediaFile->movie !== null) {
-            return route('movies.show', $mediaFile->movie, absolute: false);
-        }
-
-        $episode = $mediaFile->episodes->first();
-
-        if ($episode !== null) {
-            return route('series.episodes.show', [
-                'series' => $episode->series_id,
-                'episode' => $episode->id,
-            ], absolute: false);
         }
 
         return null;

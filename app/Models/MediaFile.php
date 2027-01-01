@@ -99,9 +99,32 @@ class MediaFile extends Model
         return $this->hasMany(Conversion::class)->latest('id');
     }
 
+    public function url(): ?string
+    {
+        if ($this->movie !== null) {
+            return route('movies.show', $this->movie, absolute: false);
+        }
+
+        $episode = $this->episodes->first();
+
+        return $episode !== null
+            ? route('series.episodes.show', ['series' => $episode->series_id, 'episode' => $episode->id], absolute: false)
+            : null;
+    }
+
     public function fileName(): string
     {
         return File::basename($this->path);
+    }
+
+    public function isUnmanaged(): bool
+    {
+        if ($this->movie !== null) {
+            return ! $this->movie->managed;
+        }
+
+        return $this->episodes->isNotEmpty()
+            && $this->episodes->every(fn (Episode $episode): bool => ! $episode->managed || ! $episode->series?->managed);
     }
 
     /**

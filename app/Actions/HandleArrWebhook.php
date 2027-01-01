@@ -26,6 +26,7 @@ final readonly class HandleArrWebhook
     public function __construct(
         private QueueConversion $queueConversion,
         private MapArrPath $mapArrPath,
+        private QueueUploads $queueUploads,
     ) {}
 
     /**
@@ -60,6 +61,10 @@ final readonly class HandleArrWebhook
         $deletedLocalPaths = $event->deletedPaths->map(fn (string $path): string => $this->mapArrPath->toLocal($connection, $path));
         $this->cancelPaths($deletedLocalPaths);
         $this->deleteMediaFiles($connection, $deletedLocalPaths);
+
+        if ($deletedLocalPaths->isNotEmpty() && $event->paths->isNotEmpty()) {
+            $this->queueUploads->forReplacedFiles($deletedLocalPaths, $this->mapArrPath->toLocal($connection, $event->paths->first()));
+        }
 
         if ($this->isUnmanaged($connection, $event)) {
             return ['event' => 'Download', 'status' => 'ignored', 'reason' => 'unmanaged'];
@@ -168,6 +173,7 @@ final readonly class HandleArrWebhook
                     'path' => $newLocalPath,
                     'arr_path' => $file->path,
                 ]);
+            $this->queueUploads->forRenamedFile($previousLocalPath, $newLocalPath);
 
             return Conversion::query()
                 ->where('path', $previousLocalPath)
@@ -188,6 +194,10 @@ final readonly class HandleArrWebhook
     {
         $localPaths = $event->paths->map(fn (string $path): string => $this->mapArrPath->toLocal($connection, $path));
         $this->deleteMediaFiles($connection, $localPaths);
+
+        if ($event->isDeletedByUser) {
+            $this->queueUploads->forDeletedFiles($localPaths);
+        }
 
         return [
             'event' => $event->type,
@@ -225,7 +235,7 @@ final readonly class HandleArrWebhook
             $movie->delete();
 
             if ($fileId !== null) {
-                MediaFile::query()->whereKey($fileId)->delete();
+                $this->deleteLibraryFiles(collect([$fileId]), $event);
             }
         }
 
@@ -255,12 +265,24 @@ final readonly class HandleArrWebhook
 
             $series->delete();
 
-            if ($fileIds->isNotEmpty()) {
-                MediaFile::query()->whereIn('id', $fileIds->all())->delete();
-            }
+            $this->deleteLibraryFiles($fileIds, $event);
         }
 
         return ['event' => 'SeriesDelete', 'status' => 'ok'];
+    }
+
+    /**
+     * @param  Collection<int, int>  $mediaFileIds
+     */
+    private function deleteLibraryFiles(Collection $mediaFileIds, ArrWebhookEvent $event): void
+    {
+        $mediaFiles = MediaFile::query()->whereIn('id', $mediaFileIds->all());
+        $paths = $mediaFiles->pluck('path');
+        $mediaFiles->delete();
+
+        if ($event->isDeletedByUser) {
+            $this->queueUploads->forDeletedFiles($paths);
+        }
     }
 
     private function isUnmanaged(ArrConnection $connection, ArrWebhookEvent $event): bool

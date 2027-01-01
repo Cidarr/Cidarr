@@ -13,11 +13,12 @@ import { computed } from 'vue';
 import AppSidebarItem from '@/components/AppSidebarItem.vue';
 import AppSidebarMessages from '@/components/AppSidebarMessages.vue';
 import { activity, settings, system } from '@/routes';
-import { history, queue } from '@/routes/activity';
+import { history, queue, uploads } from '@/routes/activity';
 import { index as moviesIndex } from '@/routes/movies';
 import { index as seriesIndex } from '@/routes/series';
 import { index as wantedIndex } from '@/routes/wanted';
 import { index as arrIndex } from '@/routes/settings/arr';
+import { index as connectIndex } from '@/routes/settings/connect';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
 import { index as profilesIndex } from '@/routes/settings/profiles';
@@ -36,6 +37,7 @@ const isInert = computed(() => isMobileViewport.value && !props.isVisible);
 const page = usePage<{
     queueCount?: number;
     needsWorkCount?: number;
+    uploads?: { count: number } | null;
     systemHealth?: { count: number; type: 'warning' | 'error' | null } | null;
 }>();
 
@@ -74,6 +76,15 @@ const items = computed<NavItem[]>(() => [
         badge: queueCount.value,
         children: [
             { title: 'Queue', href: queue(), badge: queueCount.value },
+            ...(page.props.uploads
+                ? [
+                      {
+                          title: 'Uploads',
+                          href: uploads(),
+                          badge: page.props.uploads.count,
+                      },
+                  ]
+                : []),
             { title: 'History', href: history() },
         ],
     },
@@ -86,6 +97,7 @@ const items = computed<NavItem[]>(() => [
             { title: 'Profiles', href: profilesIndex() },
             { title: 'Sonarr', href: arrIndex('sonarr') },
             { title: 'Radarr', href: arrIndex('radarr') },
+            { title: 'Connect', href: connectIndex() },
             { title: 'General', href: editGeneral() },
             { title: 'UI', href: editUi() },
         ],

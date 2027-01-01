@@ -9,6 +9,7 @@ use App\Data\MediaInfo;
 use App\Data\MediaManagementSettings;
 use App\Data\PlaybackProfile;
 use App\Enums\ConversionStatus;
+use App\Enums\UploadTrigger;
 use App\Exceptions\ConversionCancelled;
 use App\Exceptions\ConversionFailed;
 use App\Exceptions\ConversionInterrupted;
@@ -39,6 +40,7 @@ final readonly class ProcessConversion
         private RescanArrItem $rescanArrItem,
         private AnalyseLibraryFile $analyseLibraryFile,
         private ResolveMediaProfile $resolveMediaProfile,
+        private QueueUploads $queueUploads,
     ) {}
 
     /**
@@ -72,6 +74,10 @@ final readonly class ProcessConversion
                 $this->finishIfQueued($conversion, ConversionStatus::Skipped, checks: $report);
                 $this->syncSkippedMediaFile($conversion, $info, $profile, $path, $resolved->profile);
                 Log::info("Skipped {$conversion->fileName()}: already matches its playback profile.", ['path' => $path]);
+
+                if ($conversion->is_import) {
+                    $this->queueUploads->forReadyFile($path, $conversion->arr_connection_id, $resolved->profile?->id, UploadTrigger::Import);
+                }
 
                 return;
             }
@@ -165,6 +171,7 @@ final readonly class ProcessConversion
             ]);
 
             $this->syncConvertedMediaFile($conversion, $path, $replacement, $profile);
+            $this->queueUploads->forConvertedFile($path, $replacement, $conversion->arr_connection_id, $resolved->profile?->id);
 
             Log::info("Converted {$conversion->fileName()}.", [
                 'output_path' => $replacement,

@@ -2,6 +2,7 @@
 import { Head, Link } from '@inertiajs/vue3';
 import PageContentBody from '@/components/PageContentBody.vue';
 import { index as arrIndex } from '@/routes/settings/arr';
+import { index as connectIndex } from '@/routes/settings/connect';
 import { edit as editGeneral } from '@/routes/settings/general';
 import { edit as editMediaManagement } from '@/routes/settings/media-management';
 import { index as profilesIndex } from '@/routes/settings/profiles';
@@ -29,6 +30,12 @@ const sections = [
         title: 'Radarr',
         href: arrIndex('radarr'),
         summary: 'Radarr instances, webhooks and remote path mappings',
+    },
+    {
+        title: 'Connect',
+        href: connectIndex(),
+        summary:
+            'Connections to other programs and services, such as online storage',
     },
     {
         title: 'General',

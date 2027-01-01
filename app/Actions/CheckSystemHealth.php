@@ -3,6 +3,7 @@
 namespace App\Actions;
 
 use App\Console\Commands\RunEncoder;
+use App\Console\Commands\RunUploader;
 use App\Data\ArrHealth;
 use App\Data\ArrRootFolder;
 use App\Data\ArrWebhookStatus;
@@ -13,10 +14,13 @@ use App\Enums\ArrType;
 use App\Enums\ArrWebhookState;
 use App\Enums\ConversionStatus;
 use App\Enums\HealthCheckResult;
+use App\Enums\UploadStatus;
 use App\Exceptions\ArrConnectionFailed;
 use App\Models\ArrConnection;
 use App\Models\ArrPathMapping;
 use App\Models\Conversion;
+use App\Models\ServiceConnection;
+use App\Models\Upload;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Arr;
@@ -124,6 +128,8 @@ final readonly class CheckSystemHealth
         return collect([
             ...$this->checkFfmpeg(),
             ...$this->checkEncoder(),
+            ...$this->checkUploader(),
+            ...$this->checkServiceConnections(),
             ...$this->checkConnectionsExist($connections),
             ...$this->checkPathMappings($connections),
             ...$this->checkMissingFiles(),
@@ -153,6 +159,50 @@ final readonly class CheckSystemHealth
             "The Cidarr encoder service does not appear to be running. Queued conversions won't start until it is running.",
             route('activity.queue', absolute: false),
         )];
+    }
+
+    /**
+     * @return array<int, HealthCheck>
+     */
+    private function checkUploader(): array
+    {
+        if (Cache::has(RunUploader::HEARTBEAT_CACHE_KEY)) {
+            return [];
+        }
+
+        $hasStaleQueuedUpload = Upload::query()
+            ->where('status', UploadStatus::Queued)
+            ->where('queued_at', '<=', now()->subMinute())
+            ->exists();
+
+        if (! $hasStaleQueuedUpload) {
+            return [];
+        }
+
+        return [new HealthCheck(
+            HealthCheckResult::Error,
+            "The Cidarr uploader service does not appear to be running. Files won't be uploaded until it is running.",
+            route('activity.uploads', absolute: false),
+        )];
+    }
+
+    /**
+     * @return array<int, HealthCheck>
+     */
+    private function checkServiceConnections(): array
+    {
+        return ServiceConnection::query()
+            ->where('enabled', true)
+            ->whereNotNull('error')
+            ->orderBy('name')
+            ->get()
+            ->map(fn (ServiceConnection $connection): HealthCheck => new HealthCheck(
+                HealthCheckResult::Warning,
+                "Uploading to {$connection->name} fails. {$connection->error}",
+                route('activity.uploads', absolute: false),
+            ))
+            ->values()
+            ->all();
     }
 
     /**
