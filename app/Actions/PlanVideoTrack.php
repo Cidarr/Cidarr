@@ -57,7 +57,7 @@ final class PlanVideoTrack
         return $this->bitstreamFixTrack($video, $profile, $report) === null;
     }
 
-    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null, bool $forceReencode = false, ?int $sourceBitRate = null, ?HardwareEncoder $hardware = null): PlannedTrack
+    public function handle(VideoStream $video, PlaybackProfile $profile, CompatibilityReport $report, ?SubtitleStream $burnSubtitle = null, bool $forceReencode = false, ?int $sourceBitRate = null, ?HardwareEncoder $hardware = null, ?int $processorThreads = null): PlannedTrack
     {
         if (! $forceReencode) {
             if ($report->reasonsFor(ProblemArea::Video)->isEmpty()) {
@@ -157,6 +157,7 @@ final class PlanVideoTrack
                 $qualitySummary,
                 $changes->all(),
                 $hardware,
+                $processorThreads,
             );
         }
 
@@ -266,6 +267,7 @@ final class PlanVideoTrack
         string $qualitySummary,
         array $changes,
         ?HardwareEncoder $hardware,
+        ?int $processorThreads,
     ): PlannedTrack {
         $x265Params = collect();
         $colorOptions = [];
@@ -291,6 +293,10 @@ final class PlanVideoTrack
                 "vbv-maxrate={$rung['maxBitrate']}",
                 'vbv-bufsize='.($rung['maxBitrate'] * 2),
             );
+        }
+
+        if ($processorThreads !== null) {
+            $x265Params->push("pools={$processorThreads}"); // Docker blocks the system call x265 counts threads with, and without a number it then encodes without a thread pool, about 3 times slower
         }
 
         $changesCollection = collect($changes);

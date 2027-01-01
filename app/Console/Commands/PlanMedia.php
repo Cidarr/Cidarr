@@ -8,6 +8,7 @@ use App\Actions\CheckPlaybackCompatibility;
 use App\Data\EncodingSettings;
 use App\Exceptions\ProbeFailed;
 use App\Models\Profile;
+use App\Support\Processor;
 use Illuminate\Console\Attributes\Description;
 use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
@@ -62,7 +63,7 @@ class PlanMedia extends Command
         }
 
         $output = (string) ($this->argument('output') ?? BuildFfmpegCommand::defaultOutputFor($path, $profile->container));
-        $command = $buildFfmpegCommand->handle($info, $profile, $path, $output, hardware: EncodingSettings::current()->encoderFor($profile));
+        $command = $buildFfmpegCommand->handle($info, $profile, $path, $output, hardware: EncodingSettings::current()->encoderFor($profile), processorThreads: Processor::threads());
 
         foreach ($command->steps as $step) {
             $this->line("  <fg=gray>-</> {$step}");

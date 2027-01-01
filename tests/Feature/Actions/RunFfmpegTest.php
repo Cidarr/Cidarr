@@ -68,6 +68,13 @@ test('fails with the error ffmpeg printed and attaches its output', function () 
     }
 });
 
+test('leaves the thread warnings x265 prints in Docker out of the error', function () {
+    $warnings = Str::repeat("x265 [error]: unable to set thread affinity for NUMA node mask\n", 20);
+    Process::fake(['*' => Process::result(errorOutput: "{$warnings}No space left on device\n", exitCode: 1)]);
+
+    expect(fn () => app(RunFfmpeg::class)->handle(ffmpegCommand(null)))->toThrow(FfmpegFailed::class, 'No space left on device');
+});
+
 test('captures stderr output on success and truncates large logs to the tail on a line boundary', function () {
     Process::fake(['*' => Process::result(errorOutput: "Non-monotonous DTS in output stream\n")]);
 

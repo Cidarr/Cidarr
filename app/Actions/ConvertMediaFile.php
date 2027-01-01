@@ -17,6 +17,7 @@ use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ProbeFailed;
 use App\Exceptions\ScenesNotSupported;
 use App\Support\ConversionControl;
+use App\Support\Processor;
 use Closure;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -41,7 +42,7 @@ final readonly class ConvertMediaFile
 
     public function plan(MediaInfo $source, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false): FfmpegCommand
     {
-        return $this->buildFfmpegCommand->handle($source, $profile, $input, self::partialPathFor($output), $forceReencode, EncodingSettings::current()->encoderFor($profile));
+        return $this->buildFfmpegCommand->handle($source, $profile, $input, self::partialPathFor($output), $forceReencode, EncodingSettings::current()->encoderFor($profile), Processor::threads());
     }
 
     /**

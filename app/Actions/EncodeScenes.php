@@ -14,6 +14,7 @@ use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ScenesNotSupported;
 use App\Support\ConversionControl;
 use App\Support\CrfSearch;
+use App\Support\Processor;
 use App\Support\ProcessPool;
 use App\Support\SceneProgress;
 use App\Support\VmafMeasurement;
@@ -23,7 +24,6 @@ use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Number;
 use Illuminate\Support\Str;
 use SplFileInfo;
@@ -90,7 +90,7 @@ final readonly class EncodeScenes
             $report();
 
             $encodedVideo = null;
-            $scoreThreads = $this->coreCount();
+            $scoreThreads = Processor::threads();
             $tasks = $waiting
                 ->keyBy('number')
                 ->map(function (Scene $scene) use ($profile, $command, $video, $directory, $scoreThreads, $progress, $report, &$encodedVideo): Generator {
@@ -353,7 +353,7 @@ final readonly class EncodeScenes
     private function problem(Scene $scene, ProcessResult $result): ?string
     {
         if ($result->failed()) {
-            return Str::limit(trim($result->errorOutput()), 300);
+            return Str::limit(RunFfmpeg::errorsFrom($result), 300);
         }
 
         $frameCount = (int) Str::matchAll('/^frame=\s*(\d+)/m', $result->output())->last();
@@ -460,11 +460,6 @@ final readonly class EncodeScenes
             ->map(fn (SplFileInfo $file): string => $file->getPathname())
             ->filter(fn (string $path): bool => Str::endsWith($path, $extension))
             ->values();
-    }
-
-    private function coreCount(): int
-    {
-        return max(1, (int) trim(Process::run(['nproc'])->output()));
     }
 
     private function seconds(float $seconds): string

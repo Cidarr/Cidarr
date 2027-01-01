@@ -8,6 +8,7 @@ use App\Exceptions\FfmpegFailed;
 use App\Support\ConversionControl;
 use App\Support\PausableProcess;
 use Closure;
+use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 
@@ -52,10 +53,11 @@ final class RunFfmpeg
         }
 
         $result = $process->wait();
-        $capturedOutput = $this->tailOutput($result->errorOutput());
+        $errors = self::errorsFrom($result);
+        $capturedOutput = $this->tailOutput($errors);
 
         if ($result->failed()) {
-            $summary = Str::limit(trim($result->errorOutput()), 500) ?: "ffmpeg exited with code {$result->exitCode()}.";
+            $summary = Str::limit($errors, 500) ?: "ffmpeg exited with code {$result->exitCode()}.";
 
             throw new FfmpegFailed($summary, $capturedOutput);
         }
@@ -63,19 +65,25 @@ final class RunFfmpeg
         return $capturedOutput;
     }
 
-    private function tailOutput(string $stderr): ?string
+    public static function errorsFrom(ProcessResult $result): string
     {
-        $trimmed = trim($stderr);
+        return Str::of($result->errorOutput())
+            ->replaceMatches('/^x265 \[error\]: unable to set thread affinity for NUMA node mask\R?/m', '') // x265 prints this for every thread in a Docker container, and the encode is fine without it
+            ->trim()
+            ->toString();
+    }
 
-        if ($trimmed === '') {
+    private function tailOutput(string $errors): ?string
+    {
+        if ($errors === '') {
             return null;
         }
 
-        if (strlen($trimmed) <= self::MAX_OUTPUT_BYTES) {
-            return $trimmed;
+        if (strlen($errors) <= self::MAX_OUTPUT_BYTES) {
+            return $errors;
         }
 
-        $tail = substr($trimmed, -self::MAX_OUTPUT_BYTES);
+        $tail = substr($errors, -self::MAX_OUTPUT_BYTES);
         $newline = strpos($tail, "\n");
 
         if ($newline !== false) {

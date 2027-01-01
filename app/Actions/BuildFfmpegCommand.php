@@ -24,7 +24,7 @@ final readonly class BuildFfmpegCommand
         private PlanExternalSubtitles $planExternalSubtitles = new PlanExternalSubtitles,
     ) {}
 
-    public function handle(MediaInfo $info, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false, ?HardwareEncoder $hardware = null): FfmpegCommand
+    public function handle(MediaInfo $info, PlaybackProfile $profile, string $input, string $output, bool $forceReencode = false, ?HardwareEncoder $hardware = null, ?int $processorThreads = null): FfmpegCommand
     {
         $video = $info->primaryVideo() ?? throw new InvalidArgumentException("{$info->fileName} has no video track to convert.");
         $report = $this->checkPlaybackCompatibility->handle($info, $profile);
@@ -40,7 +40,7 @@ final readonly class BuildFfmpegCommand
         $hardware = $burnsIntoHdr ? $hardware?->withoutFilters() : $hardware?->forRotation($video->rotation);
         $externalSubtitles = $this->planExternalSubtitles->handle($filteredSubtitles['kept'], $profile, $output);
 
-        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report, $burnSubtitle, $forceReencode, $info->videoBitRate(), $hardware)])
+        $tracks = collect([$this->planVideoTrack->handle($video, $profile, $report, $burnSubtitle, $forceReencode, $info->videoBitRate(), $hardware, $processorThreads)])
             ->concat($this->planAudioTracks->handle($info->audioStreams, $report->mainAudioTracks, $profile))
             ->concat($this->planSubtitleTracks->handle($info->subtitleStreams, $profile, $burnSubtitle?->index, $externalSubtitles));
 
@@ -79,7 +79,7 @@ final readonly class BuildFfmpegCommand
             externalSubtitles: $externalSubtitles,
             input: $input,
             hardware: $hardware,
-            fallback: $hardware !== null ? $this->handle($info, $profile, $input, $output, $forceReencode, $hardware->filters !== null ? $hardware->withoutFilters() : null) : null,
+            fallback: $hardware !== null ? $this->handle($info, $profile, $input, $output, $forceReencode, $hardware->filters !== null ? $hardware->withoutFilters() : null, $processorThreads) : null,
         );
     }
 
