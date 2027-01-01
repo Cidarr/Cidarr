@@ -261,3 +261,40 @@ test('tests samples on the graphics card, also below the lowest CRF for the proc
         ->and($sample->join(' '))->toContain('vaapi=gpu:/dev/dri/renderD128', 'format=nv12,hwupload', 'h264_vaapi')
         ->and($command->withCrf($result->crf)->optionValue('-qp:v:0'))->toBe('10');
 });
+
+test('stays within the CRF range of the profile', function (float $scoreAtCrf20, int $expectedCrf) {
+    Storage::fake();
+    $profile = new PlaybackProfile(...array_replace(get_object_vars(smartQualityProfile(target: 95)), ['smartQualityMinCrf' => 5, 'smartQualityMaxCrf' => 40]));
+    $source = new ParseFfprobeOutput()->handle([
+        'format' => ['filename' => 'movie.mkv', 'format_name' => 'matroska,webm', 'duration' => '3600.0'],
+        'streams' => [['index' => 0, ...compliantVideo(['codec_name' => 'hevc'])]],
+    ]);
+    $command = new BuildFfmpegCommand(
+        new CheckPlaybackCompatibility(new PickMainAudioTracks),
+        new PlanVideoTrack,
+        new PlanAudioTracks,
+        new PlanSubtitleTracks,
+    )->handle($source, $profile, Storage::path('movie.mkv'), Storage::path('.movie.mp4.partial'));
+    $crf = 0;
+
+    Process::fake(['*' => function (PendingProcess $process) use (&$crf, $scoreAtCrf20) {
+        $arguments = collect($process->command);
+
+        if ($arguments->first() === config()->string('cidarr.ffprobe')) {
+            return Process::result(output: referenceClipProbe(1920, 1080, '24/1'));
+        }
+
+        if ($arguments->contains(config()->string('cidarr.vmaf'))) {
+            return fakeVmafResult($arguments->all(), $scoreAtCrf20 - ($crf - 20) * 0.1);
+        }
+
+        $crf = (int) ($arguments->after('-crf') ?? $crf);
+
+        return Process::result();
+    }]);
+
+    expect(app(FindOptimalCrf::class)->handle($source, $profile, $command, Storage::path(''))->crf)->toBe($expectedCrf);
+})->with([
+    'an easy video' => [99.0, 40],
+    'a video that never reaches the target' => [80.0, 5],
+]);

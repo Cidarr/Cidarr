@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Settings;
 
+use App\Actions\FindOptimalCrf;
 use App\Actions\ListHardwareEncoders;
 use App\Data\EncodingSettings;
 use App\Data\PlaybackProfile;
@@ -27,7 +28,7 @@ class ProfileRequest extends FormRequest
             $this->merge(['name' => Str::trim($this->input('name'))]);
         }
 
-        foreach (['max_long_side', 'max_short_side', 'max_frame_rate'] as $nullableField) {
+        foreach (['max_long_side', 'max_short_side', 'max_frame_rate', 'smart_quality_min_crf', 'smart_quality_max_crf'] as $nullableField) {
             if ($this->input($nullableField) === '') {
                 $this->merge([$nullableField => null]);
             }
@@ -111,6 +112,8 @@ class ProfileRequest extends FormRequest
             'video_crf' => ['required', 'integer', 'min:1', 'max:51'],
             'smart_quality' => ['sometimes', 'boolean'],
             'smart_quality_target' => ['sometimes', 'required', 'integer', 'min:80', 'max:99'],
+            'smart_quality_min_crf' => ['nullable', 'integer', 'min:1', 'max:'.($this->integer('smart_quality_max_crf') ?: FindOptimalCrf::MAX_CRF)],
+            'smart_quality_max_crf' => ['nullable', 'integer', 'min:'.($this->integer('smart_quality_min_crf') ?: FindOptimalCrf::MIN_CRF), 'max:51'],
             'per_scene_quality' => ['sometimes', 'boolean'],
             'target_bitrate' => ['sometimes', 'boolean'],
             'limit_max_bitrate' => ['required', 'boolean'],
@@ -159,6 +162,8 @@ class ProfileRequest extends FormRequest
         return [
             'name.unique' => 'A profile with that name already exists.',
             'hardware_encoder.in' => "Cidarr can't find this graphics card. Reload the page and choose another one.",
+            'smart_quality_min_crf.max' => 'The minimum CRF can\'t be higher than :max, the maximum CRF.',
+            'smart_quality_max_crf.min' => 'The maximum CRF can\'t be lower than :min, the minimum CRF.',
             'max_short_side.lte' => 'The short side must not exceed the long side.',
             'audio_languages.required' => 'Select at least one language when filtering audio languages.',
             'audio_languages.min' => 'Select at least one language when filtering audio languages.',

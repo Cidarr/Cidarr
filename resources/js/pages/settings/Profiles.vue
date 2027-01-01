@@ -89,6 +89,8 @@ type ProfileItem = {
     videoCrf: number;
     smartQuality: boolean;
     smartQualityTarget: number;
+    smartQualityMinCrf: number | null;
+    smartQualityMaxCrf: number | null;
     perSceneQuality: boolean;
     targetBitrate: boolean;
     limitMaxBitrate: boolean;
@@ -242,6 +244,8 @@ const videoErrorFields = [
     'video_crf',
     'smart_quality',
     'smart_quality_target',
+    'smart_quality_min_crf',
+    'smart_quality_max_crf',
     'per_scene_quality',
     'target_bitrate',
     'video_preset',
@@ -273,6 +277,8 @@ const subtitleErrorFields = [
 const advancedErrorFields = [
     'fix_language_tags',
     'convert_dv_profile_5',
+    'smart_quality_min_crf',
+    'smart_quality_max_crf',
     'hardware_encoder',
     'limit_max_bitrate',
     'enforce_max_bitrate',
@@ -311,6 +317,8 @@ const form = useForm({
     video_crf: 22,
     smart_quality: false,
     smart_quality_target: 95,
+    smart_quality_min_crf: '' as number | '',
+    smart_quality_max_crf: '' as number | '',
     per_scene_quality: false,
     target_bitrate: false,
     limit_max_bitrate: false,
@@ -613,6 +621,38 @@ const crfWarning = computed(() => {
     }
 
     return null;
+});
+
+const offersCrfRange = computed(
+    () =>
+        !usesPerSceneQuality.value &&
+        (showAdvancedSettings.value ||
+            Boolean(form.smart_quality_min_crf) ||
+            Boolean(form.smart_quality_max_crf)),
+);
+
+const crfRangeWarnings = computed(() => {
+    const warnings: string[] = [];
+
+    if (
+        form.smart_quality_min_crf &&
+        form.smart_quality_min_crf < lowestAutomaticCrf.value
+    ) {
+        warnings.push(
+            `With a minimum below ${lowestAutomaticCrf.value}, a video that can't reach your target can become much larger than the original.`,
+        );
+    }
+
+    if (
+        form.smart_quality_max_crf &&
+        form.smart_quality_max_crf > crfGuide.value.high + 2
+    ) {
+        warnings.push(
+            `A maximum above ${crfGuide.value.high + 2} is high for ${crfGuide.value.codec}. The samples can reach your target while dark or fast-moving scenes elsewhere show visible blocks or banding.`,
+        );
+    }
+
+    return warnings;
 });
 
 const presetWarning = computed(() => {
@@ -1063,6 +1103,8 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.video_crf = profile.videoCrf;
     form.smart_quality = profile.smartQuality;
     form.smart_quality_target = profile.smartQualityTarget;
+    form.smart_quality_min_crf = profile.smartQualityMinCrf ?? '';
+    form.smart_quality_max_crf = profile.smartQualityMaxCrf ?? '';
     form.per_scene_quality = profile.perSceneQuality;
     form.target_bitrate = profile.targetBitrate;
     form.limit_max_bitrate = profile.limitMaxBitrate;
@@ -1108,6 +1150,8 @@ function openAdd(): void {
     form.video_crf = 22;
     form.smart_quality = true;
     form.smart_quality_target = 95;
+    form.smart_quality_min_crf = '';
+    form.smart_quality_max_crf = '';
     form.per_scene_quality = false;
     form.target_bitrate = false;
     form.limit_max_bitrate = false;
@@ -2211,6 +2255,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     form.errors.video_crf ||
                                     form.errors.smart_quality ||
                                     form.errors.smart_quality_target ||
+                                    form.errors.smart_quality_min_crf ||
+                                    form.errors.smart_quality_max_crf ||
                                     form.errors.per_scene_quality ||
                                     form.errors.target_bitrate ||
                                     (usesTargetBitrate
@@ -2519,6 +2565,75 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         CRF {{ form.video_crf }} on clips under
                                         1 minute.
                                     </p>
+                                    <div
+                                        v-if="offersCrfRange"
+                                        class="space-y-1.5 pt-2"
+                                    >
+                                        <div class="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label
+                                                    for="profile_smart_quality_min_crf"
+                                                    class="mb-1 block text-xs font-medium text-muted-foreground"
+                                                >
+                                                    Minimum CRF
+                                                </label>
+                                                <Input
+                                                    id="profile_smart_quality_min_crf"
+                                                    v-model.number="
+                                                        form.smart_quality_min_crf
+                                                    "
+                                                    type="number"
+                                                    min="1"
+                                                    max="51"
+                                                    :placeholder="`Automatic (${lowestAutomaticCrf})`"
+                                                    data-test="profile-smart-quality-min-crf"
+                                                />
+                                            </div>
+                                            <div>
+                                                <label
+                                                    for="profile_smart_quality_max_crf"
+                                                    class="mb-1 block text-xs font-medium text-muted-foreground"
+                                                >
+                                                    Maximum CRF
+                                                </label>
+                                                <Input
+                                                    id="profile_smart_quality_max_crf"
+                                                    v-model.number="
+                                                        form.smart_quality_max_crf
+                                                    "
+                                                    type="number"
+                                                    min="1"
+                                                    max="51"
+                                                    :placeholder="`Automatic (${smartQualityCrfLimits.maximum})`"
+                                                    data-test="profile-smart-quality-max-crf"
+                                                />
+                                            </div>
+                                        </div>
+                                        <p
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            The CRF values Smart Quality can
+                                            choose from (1–51). Leave empty for
+                                            automatic. A lower minimum reaches
+                                            your target more often but makes
+                                            larger files. A wider range takes
+                                            longer to test.
+                                        </p>
+                                        <Alert
+                                            v-for="warning in crfRangeWarnings"
+                                            :key="warning"
+                                            class="border-warning/40 bg-warning/10 py-2 text-xs"
+                                            data-test="profile-crf-range-warning"
+                                        >
+                                            <FontAwesomeIcon
+                                                :icon="faTriangleExclamation"
+                                                class="text-warning"
+                                            />
+                                            <AlertDescription class="text-xs">
+                                                {{ warning }}
+                                            </AlertDescription>
+                                        </Alert>
+                                    </div>
                                 </div>
                             </FormGroup>
 

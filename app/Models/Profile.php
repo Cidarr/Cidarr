@@ -37,6 +37,8 @@ use Illuminate\Support\Str;
  * @property int $video_crf
  * @property bool $smart_quality
  * @property int $smart_quality_target
+ * @property int|null $smart_quality_min_crf
+ * @property int|null $smart_quality_max_crf
  * @property bool $per_scene_quality
  * @property bool $target_bitrate
  * @property bool $limit_max_bitrate
@@ -78,6 +80,8 @@ use Illuminate\Support\Str;
     'video_crf',
     'smart_quality',
     'smart_quality_target',
+    'smart_quality_min_crf',
+    'smart_quality_max_crf',
     'per_scene_quality',
     'target_bitrate',
     'limit_max_bitrate',
@@ -184,6 +188,8 @@ class Profile extends Model
      *     video_crf: int,
      *     smart_quality: bool,
      *     smart_quality_target: int,
+     *     smart_quality_min_crf: int|null,
+     *     smart_quality_max_crf: int|null,
      *     per_scene_quality: bool,
      *     target_bitrate: bool,
      *     limit_max_bitrate: bool,
@@ -231,6 +237,8 @@ class Profile extends Model
      *     video_crf: int,
      *     smart_quality: bool,
      *     smart_quality_target: int,
+     *     smart_quality_min_crf: int|null,
+     *     smart_quality_max_crf: int|null,
      *     per_scene_quality: bool,
      *     target_bitrate: bool,
      *     limit_max_bitrate: bool,
@@ -269,6 +277,8 @@ class Profile extends Model
             'video_crf' => $profile->videoCrf,
             'smart_quality' => $profile->smartQuality,
             'smart_quality_target' => $profile->smartQualityTarget,
+            'smart_quality_min_crf' => $profile->smartQualityMinCrf,
+            'smart_quality_max_crf' => $profile->smartQualityMaxCrf,
             'per_scene_quality' => $profile->perSceneQuality,
             'target_bitrate' => $profile->targetBitrate,
             'limit_max_bitrate' => $profile->limitMaxBitrate,
@@ -326,6 +336,8 @@ class Profile extends Model
      *     video_crf: int,
      *     smart_quality?: bool,
      *     smart_quality_target?: int,
+     *     smart_quality_min_crf?: int|null,
+     *     smart_quality_max_crf?: int|null,
      *     per_scene_quality?: bool,
      *     target_bitrate?: bool,
      *     limit_max_bitrate: bool,
@@ -428,6 +440,11 @@ class Profile extends Model
 
             if ((bool) ($rules['per_scene_quality'] ?? false)) {
                 $payload['per_scene_quality'] = true;
+            } else {
+                $payload = [
+                    ...$payload,
+                    ...collect($rules)->only(['smart_quality_min_crf', 'smart_quality_max_crf'])->whereNotNull(),
+                ];
             }
         }
 
@@ -539,6 +556,8 @@ class Profile extends Model
                 'video_crf' => $defaults['video_crf'],
                 'smart_quality' => $defaults['smart_quality'],
                 'smart_quality_target' => $defaults['smart_quality_target'],
+                'smart_quality_min_crf' => $defaults['smart_quality_min_crf'],
+                'smart_quality_max_crf' => $defaults['smart_quality_max_crf'],
                 'per_scene_quality' => $defaults['per_scene_quality'],
                 'target_bitrate' => $defaults['target_bitrate'],
                 'limit_max_bitrate' => $defaults['limit_max_bitrate'],
@@ -583,6 +602,8 @@ class Profile extends Model
             'video_crf' => $defaults['video_crf'],
             'smart_quality' => $defaults['smart_quality'],
             'smart_quality_target' => $defaults['smart_quality_target'],
+            'smart_quality_min_crf' => $defaults['smart_quality_min_crf'],
+            'smart_quality_max_crf' => $defaults['smart_quality_max_crf'],
             'per_scene_quality' => $defaults['per_scene_quality'],
             'target_bitrate' => $defaults['target_bitrate'],
             'limit_max_bitrate' => $defaults['limit_max_bitrate'],
@@ -679,6 +700,8 @@ class Profile extends Model
             enforceMaxBitrate: ($this->limit_max_bitrate || $this->aimsForTargetBitrate()) && (bool) $this->enforce_max_bitrate,
             smartQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality,
             smartQualityTarget: (int) ($this->smart_quality_target ?: 95),
+            smartQualityMinCrf: $this->per_scene_quality ? null : $this->smart_quality_min_crf,
+            smartQualityMaxCrf: $this->per_scene_quality ? null : $this->smart_quality_max_crf,
             perSceneQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality && (bool) $this->per_scene_quality,
             targetBitrate: $this->aimsForTargetBitrate(),
             hardwareEncoder: $this->hardware_encoder,
@@ -703,6 +726,8 @@ class Profile extends Model
      *     video_crf: int,
      *     smart_quality: bool,
      *     smart_quality_target: int,
+     *     smart_quality_min_crf: int|null,
+     *     smart_quality_max_crf: int|null,
      *     per_scene_quality: bool,
      *     target_bitrate: bool,
      *     limit_max_bitrate: bool,
@@ -739,6 +764,8 @@ class Profile extends Model
             'video_crf' => $this->video_crf,
             'smart_quality' => (bool) $this->smart_quality,
             'smart_quality_target' => (int) ($this->smart_quality_target ?: 95),
+            'smart_quality_min_crf' => $this->smart_quality_min_crf,
+            'smart_quality_max_crf' => $this->smart_quality_max_crf,
             'per_scene_quality' => (bool) $this->smart_quality && (bool) $this->per_scene_quality,
             'target_bitrate' => $this->aimsForTargetBitrate(),
             'limit_max_bitrate' => $this->limit_max_bitrate,
@@ -795,6 +822,8 @@ class Profile extends Model
             'video_crf' => 'integer',
             'smart_quality' => 'boolean',
             'smart_quality_target' => 'integer',
+            'smart_quality_min_crf' => 'integer',
+            'smart_quality_max_crf' => 'integer',
             'per_scene_quality' => 'boolean',
             'target_bitrate' => 'boolean',
             'limit_max_bitrate' => 'boolean',

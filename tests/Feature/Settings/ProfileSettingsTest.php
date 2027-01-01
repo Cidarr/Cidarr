@@ -77,7 +77,7 @@ test('validates profile fields and enforces unique names', function () {
         ->post(route('settings.profiles.store'), validProfilePayload([
             'name' => 'Universal',
             'video_preset' => 'turbo',
-            'video_crf' => 50,
+            'video_crf' => 52,
             'max_frame_rate' => 5,
             'max_bitrate_fhd' => 100,
         ]))
@@ -578,6 +578,44 @@ test('moves an unchanged YIFY profile to the target bitrate and leaves a changed
 })->with([
     'unchanged' => [[], true],
     'changed quality' => [['video_crf' => 23], false],
+]);
+
+test('saves the CRF range for smart quality, updates rules_hash, and resets built-ins', function () {
+    $universal = Profile::query()->where('builtin_key', 'universal')->firstOrFail();
+    $originalHash = $universal->rules_hash;
+    $save = fn (array $range) => $this->actingAs(User::factory()->create())->put(route('settings.profiles.update', $universal), validProfilePayload([
+        'name' => 'Universal',
+        'is_default' => true,
+        'smart_quality' => true,
+        'smart_quality_target' => 95,
+        ...$range,
+    ]));
+
+    $save(['smart_quality_min_crf' => 1, 'smart_quality_max_crf' => 51])->assertSessionHasNoErrors();
+
+    $profile = $universal->fresh()->toPlaybackProfile();
+
+    expect([$profile->smartQualityMinCrf, $profile->smartQualityMaxCrf])->toBe([1, 51])
+        ->and($universal->fresh()->rules_hash)->not->toBe($originalHash);
+
+    $save(['smart_quality_min_crf' => '', 'smart_quality_max_crf' => ''])->assertSessionHasNoErrors();
+
+    expect($universal->fresh()->smart_quality_min_crf)->toBeNull();
+
+    $universal->fresh()->update(['smart_quality_min_crf' => 12]);
+    $universal->fresh()->resetToDefaults();
+
+    expect($universal->fresh()->rules_hash)->toBe($originalHash);
+});
+
+test('refuses a CRF range without any value in it', function (array $range, string $field) {
+    $this->actingAs(User::factory()->create())
+        ->post(route('settings.profiles.store'), validProfilePayload(['name' => 'Range', 'smart_quality' => true, ...$range]))
+        ->assertSessionHasErrors($field);
+})->with([
+    'minimum above the maximum' => [['smart_quality_min_crf' => 25, 'smart_quality_max_crf' => 20], 'smart_quality_min_crf'],
+    'minimum above the automatic maximum' => [['smart_quality_min_crf' => 31], 'smart_quality_min_crf'],
+    'maximum below the automatic minimum' => [['smart_quality_max_crf' => 15], 'smart_quality_max_crf'],
 ]);
 
 test('turns smart quality off for a profile that keeps HDR', function () {

@@ -96,8 +96,8 @@ final class FindOptimalCrf
                 return new SmartQualityResult($profile->videoCrf, null, 0, usedFallback: true);
             }
 
-            $low = $command->hardware === null ? self::MIN_CRF : self::MIN_HARDWARE_CRF;
-            $high = self::MAX_CRF;
+            $low = $profile->smartQualityMinCrf ?? ($command->hardware === null ? self::MIN_CRF : self::MIN_HARDWARE_CRF);
+            $high = $profile->smartQualityMaxCrf ?? self::MAX_CRF;
             $maxPasses = (int) ceil(log($high - $low + 2, 2));
             $bestCrf = null;
             $bestScore = null;

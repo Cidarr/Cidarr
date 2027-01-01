@@ -92,6 +92,8 @@ final readonly class PlaybackProfile
         public bool $keepMainSubtitleOnly = false,
         public bool $targetBitrate = false,
         public ?string $hardwareEncoder = null,
+        public ?int $smartQualityMinCrf = null,
+        public ?int $smartQualityMaxCrf = null,
     ) {}
 
     public static function universal(): self
