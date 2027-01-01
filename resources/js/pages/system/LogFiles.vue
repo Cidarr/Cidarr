@@ -219,8 +219,7 @@ const { formatDateCell, formatDateTime } = useDateFormat();
                         The log level defaults to 'Debug' (currently
                         <span class="font-medium text-foreground">{{
                             logLevel
-                        }}</span
-                        >) and can be changed in
+                        }}</span>) and can be changed in
                         <Link
                             :href="editGeneral()"
                             class="text-link hover:text-link-hover hover:underline"

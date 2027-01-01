@@ -160,8 +160,7 @@ function checkForUpdates(): void {
                     <div class="text-lg leading-7">
                         Running development build (<code>{{
                             currentVersion
-                        }}</code
-                        >).
+                        }}</code>).
                     </div>
                     <div
                         v-if="checkedAt"
