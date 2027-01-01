@@ -147,14 +147,15 @@ const containerOptions: {
         value: 'mp4',
         title: 'MP4',
         useCase: 'Best for browsers, phones & Apple TV',
-        description: 'Text subtitles only; image subtitles are dropped.',
+        description:
+            'Text subtitles only; image subtitles (PGS/VobSub) are dropped.',
     },
     {
         value: 'mkv',
         title: 'MKV',
         useCase: 'Best for smart TVs, Shield & native apps',
         description:
-            'Keeps PGS/VobSub & styled ASS subtitles, and lossless audio.',
+            'Keeps image subtitles (PGS/VobSub), styled ASS subtitles and lossless audio.',
     },
 ];
 
@@ -359,8 +360,8 @@ const subtitleModeOptions = computed<
         useCase: 'Best for single-file libraries',
         description:
             form.container === 'mkv'
-                ? 'Keeps all subtitles inside the MKV — including PGS/VobSub picture subtitles and styled ASS.'
-                : 'Keeps text subtitles inside the MP4 as plain text. Picture subtitles (PGS/VobSub) cannot fit in MP4.',
+                ? 'Keeps all subtitles inside the MKV, including image subtitles (PGS/VobSub) and styled ASS.'
+                : 'Keeps text subtitles inside the MP4 as plain text.',
     },
     {
         value: 'external',
@@ -405,9 +406,79 @@ const offersPerSceneQuality = computed(
     () => showAdvancedSettings.value || usesPerSceneQuality.value,
 );
 
-function chooseQualityMode(
-    mode: 'fixed' | 'smart' | 'bitrate' | 'scene',
-): void {
+type QualityMode = 'smart' | 'fixed' | 'bitrate' | 'scene';
+
+const qualityMode = computed<QualityMode>(() => {
+    if (usesTargetBitrate.value) {
+        return 'bitrate';
+    }
+
+    if (usesPerSceneQuality.value) {
+        return 'scene';
+    }
+
+    return usesSmartQuality.value ? 'smart' : 'fixed';
+});
+
+const qualityModeOptions = computed(() => {
+    const hdrReason = keepsHdr.value
+        ? "Not available while this profile keeps HDR, because quality can't be measured reliably on HDR video."
+        : null;
+
+    const options: {
+        value: QualityMode;
+        title: string;
+        useCase: string;
+        description: string;
+        unavailable: string | null;
+        isAdvanced: boolean;
+        offered: boolean;
+    }[] = [
+        {
+            value: 'smart',
+            title: 'Smart Quality (recommended)',
+            useCase: 'Best for most libraries',
+            description:
+                'Tests short samples of each video and picks the smallest file that still looks good.',
+            unavailable: hdrReason,
+            isAdvanced: false,
+            offered: true,
+        },
+        {
+            value: 'fixed',
+            title: 'Fixed CRF',
+            useCase: 'Best if you know which CRF you want',
+            description: 'Uses the same number for every video.',
+            unavailable: null,
+            isAdvanced: false,
+            offered: true,
+        },
+        {
+            value: 'bitrate',
+            title: 'Target Bitrate',
+            useCase: 'Best for predictable file sizes',
+            description: 'Aims for the same average bitrate in every video.',
+            unavailable: allowsHevc.value
+                ? 'Only available when the video codec is H.264.'
+                : null,
+            isAdvanced: true,
+            offered: offersTargetBitrate.value,
+        },
+        {
+            value: 'scene',
+            title: 'Per-Scene (experimental)',
+            useCase: "Best quality, if time doesn't matter",
+            description: 'Tests every scene separately. Very slow.',
+            unavailable: hdrReason,
+            isAdvanced: true,
+            offered: offersPerSceneQuality.value,
+        },
+    ];
+
+    return options.filter((option) => option.offered);
+});
+
+function chooseQualityMode(mode: QualityMode): void {
     form.smart_quality = mode === 'smart' || mode === 'scene';
     form.per_scene_quality = mode === 'scene';
     form.target_bitrate = mode === 'bitrate';
@@ -532,7 +603,7 @@ function hardwareEncoderLabel(value: string): string {
 
 const presetHelpText = computed(() => {
     if (effectiveHardwareEncoder.value.startsWith('vaapi:')) {
-        return 'VAAPI has no speed setting, so this only counts when Cidarr uses the processor.';
+        return 'Your graphics card has no speed setting. This only counts when Cidarr uses the processor.';
     }
 
     if (encodesOnCard.value) {
@@ -792,6 +863,58 @@ const computedLevel = computed(() => {
     return exceeds30Fps ? '4.2' : '4.1';
 });
 
+const resolutionHelpText = computed(() =>
+    showAdvancedSettings.value
+        ? `Videos above this size are scaled down. Resulting ${allowsHevc.value ? 'H.265 / H.264' : 'H.264'} ceiling: Level ${computedLevel.value}.`
+        : 'Videos above this size are scaled down.',
+);
+
+const enforcesBitrate = computed(
+    () =>
+        form.enforce_max_bitrate &&
+        (usesTargetBitrate.value || form.limit_max_bitrate),
+);
+
+const videoOutcomePreview = computed(() => {
+    const keptCodecs = {
+        h264: 'H.264',
+        hevc: 'H.265',
+        h264_hevc: 'H.264 and H.265',
+    }[form.video_codec];
+    const [highestTier] = targetBitrateTiers.value;
+    const size =
+        form.max_long_side === null || form.max_short_side === null
+            ? null
+            : highestTier.label;
+    const frameRate =
+        form.max_frame_rate === null ? null : `${form.max_frame_rate} fps`;
+    const limits = [size, frameRate].filter(Boolean).join(' and ');
+    const bitrateName = usesTargetBitrate.value
+        ? 'target bitrate'
+        : 'peak bitrate limit';
+    const highestBitrate = Number(form[highestTier.field]);
+    const bitrateCondition = enforcesBitrate.value
+        ? `, and only below your ${bitrateName}${highestBitrate > 0 ? ` (${highestBitrate.toLocaleString('en-US')} kb/s for ${highestTier.label})` : ''}`
+        : '';
+    const quality = {
+        smart: 'with Smart Quality',
+        scene: 'with Per-Scene quality',
+        bitrate: 'at your target bitrate',
+        fixed: `at CRF ${form.video_crf}`,
+    }[qualityMode.value];
+    const peakLimit =
+        form.limit_max_bitrate &&
+        !usesTargetBitrate.value &&
+        !enforcesBitrate.value
+            ? ' and within your peak bitrate limit'
+            : '';
+    const hdr = !keepsHdr.value
+        ? 'HDR and Dolby Vision become SDR.'
+        : `HDR is kept. Dolby Vision is kept too, but becomes HDR10 when the video has to be converted.${form.convert_dv_profile_5 ? ' Dolby Vision Profile 5 always becomes SDR.' : ''}`;
+
+    return `Result: Only ${keptCodecs} videos${limits ? ` up to ${limits}` : ''} stay as they are${bitrateCondition}. Everything else is converted to ${allowsHevc.value ? 'H.265' : 'H.264'} ${quality}${peakLimit}. ${hdr}`;
+});
+
 const liveSummary = computed(() => {
     const res =
         form.max_long_side === null || form.max_short_side === null
@@ -916,105 +1039,92 @@ const liveSummary = computed(() => {
     return summaryParts.join(' · ');
 });
 
+function describeLanguages(
+    mode: AudioLanguageModeValue | SubtitleLanguageModeValue,
+    codes: string[],
+): string {
+    if (mode === 'all' || codes.length === 0) {
+        return 'every language';
+    }
+
+    const languages = new Intl.ListFormat('en-GB').format(
+        codes.map((code) => formatLanguages([code])),
+    );
+
+    return mode === 'keep' ? languages : `every language except ${languages}`;
+}
+
 const subtitleOutcomePreview = computed(() => {
     if (form.subtitle_mode === 'remove') {
-        return 'Result: All embedded subtitles are removed from the file.';
+        return 'Result: Removes all subtitles from the file.';
     }
 
-    const langCount = form.subtitle_languages.length;
-    const languageClause =
-        form.subtitle_language_mode === 'keep' && langCount > 0
-            ? `in ${formatLanguages(form.subtitle_languages)}`
-            : form.subtitle_language_mode === 'skip' && langCount > 0
-              ? `except ${formatLanguages(form.subtitle_languages)}`
-              : 'in all languages';
-    const mainOnlyClause = form.keep_main_subtitle_only
-        ? ' Only the main track per language is kept, plus forced tracks.'
-        : '';
+    const languages = describeLanguages(
+        form.subtitle_language_mode,
+        form.subtitle_languages,
+    );
+    const container = form.container.toUpperCase();
+
+    if (form.subtitle_mode === 'embedded' && form.container === 'mkv') {
+        return form.keep_main_subtitle_only
+            ? `Result: Keeps only the main subtitle track for ${languages} inside the MKV, plus forced subtitles.`
+            : `Result: Keeps all subtitles for ${languages} inside the MKV.`;
+    }
+
+    const textSubtitles = form.keep_main_subtitle_only
+        ? `only the main text subtitle for ${languages}, plus forced subtitles,`
+        : `text subtitles for ${languages}`;
+    const burnedSubtitles =
+        'If the video has to be converted, a forced image subtitle is burned into the picture. Other image subtitles are dropped.';
 
     if (form.subtitle_mode === 'external') {
-        const imageClause = form.burn_forced_image_subtitles
-            ? 'Forced picture subtitles are burned in when video re-encodes; other picture subtitles are dropped.'
-            : 'Picture subtitles (PGS/VobSub) are dropped.';
-
-        return `Result: Text subtitles (${languageClause}) are saved as separate .srt/.ass/.vtt files next to the video and omitted from the ${form.container.toUpperCase()}. ${imageClause}${mainOnlyClause}`;
+        return `Result: Saves ${textSubtitles} as separate files next to the video. No subtitles stay inside the ${container}. ${form.burn_forced_image_subtitles ? burnedSubtitles : 'Image subtitles are dropped.'}`;
     }
 
-    if (form.container === 'mkv' && form.keep_main_subtitle_only) {
-        return `Result: 1 main subtitle track per language (${languageClause}), plus forced tracks, is kept embedded in the MKV.`;
-    }
+    const otherSubtitles = form.burn_forced_image_subtitles
+        ? `${form.drop_ass_subtitles ? 'ASS/SSA subtitles are dropped.' : 'ASS/SSA subtitles lose their styling.'} ${burnedSubtitles}`
+        : form.drop_ass_subtitles
+          ? 'ASS/SSA and image subtitles are dropped.'
+          : 'ASS/SSA subtitles lose their styling, and image subtitles are dropped.';
 
-    if (form.container === 'mkv') {
-        return `Result: All subtitles (${languageClause}) — text, styled ASS, and PGS/VobSub — are kept embedded in the MKV.`;
-    }
-
-    const assClause = form.drop_ass_subtitles
-        ? 'Styled ASS/SSA subtitles are dropped; other text subtitles'
-        : 'Text subtitles (including unstyled ASS/SSA)';
-    const imageClause = form.burn_forced_image_subtitles
-        ? 'Forced picture subtitles are burned in when video re-encodes; other picture subtitles are dropped.'
-        : 'Picture subtitles (PGS/VobSub) are dropped.';
-
-    return `Result: ${assClause} (${languageClause}) are kept inside the MP4 as plain text. ${imageClause}${mainOnlyClause}`;
+    return `Result: Keeps ${textSubtitles} inside the MP4 as plain text. ${otherSubtitles}`;
 });
 
 const audioOutcomePreview = computed(() => {
-    const langCount = form.audio_languages.length;
-    const singleKeptLanguage =
-        form.audio_language_mode === 'keep' && langCount === 1
-            ? formatLanguages(form.audio_languages)
-            : null;
+    const languages = describeLanguages(
+        form.audio_language_mode,
+        form.audio_languages,
+    );
+    const mainOnly = form.keep_main_audio_only;
+    const each =
+        form.audio_language_mode === 'keep' && form.audio_languages.length > 1
+            ? ' each'
+            : '';
+    const surround =
+        'Surround in formats like DTS and TrueHD is converted to AC-3.';
 
-    const languageClause =
-        form.audio_language_mode === 'keep' && langCount > 0
-            ? `for ${formatLanguages(form.audio_languages)}`
-            : form.audio_language_mode === 'skip' && langCount > 0
-              ? `for all languages except ${formatLanguages(form.audio_languages)}`
-              : 'for every language in the file';
+    const kept = {
+        universal: mainOnly
+            ? `Keeps only the main audio track for ${languages}, plus an AAC stereo version of it. ${surround}`
+            : `Keeps the audio for ${languages}, and adds an AAC stereo track where there is none. ${surround}`,
+        stereo_only: mainOnly
+            ? `Keeps only one AAC stereo track${each} for ${languages}.`
+            : `Keeps only stereo audio for ${languages}, and makes an AAC stereo track where there is none.`,
+        copy: `Copies ${mainOnly ? 'only the main audio track' : 'all audio'} for ${languages} unchanged.${form.container === 'mp4' ? " Formats that don't fit in MP4, like DTS and TrueHD, are converted." : ''}`,
+    }[form.audio_mode];
 
-    if (form.keep_main_audio_only) {
-        if (form.audio_mode === 'stereo_only') {
-            return singleKeptLanguage
-                ? `Result: 1 audio track (${singleKeptLanguage} AAC stereo), or the file's original language if ${singleKeptLanguage} is missing.`
-                : `Result: strictly 1 AAC stereo track per language (${languageClause}).`;
-        }
+    const dropped = [
+        form.audio_mode === 'stereo_only' ? 'surround' : null,
+        mainOnly || form.drop_commentary ? 'commentary' : null,
+        mainOnly || form.drop_accessibility ? 'accessibility' : null,
+        mainOnly ? 'duplicate' : null,
+    ].filter((kind) => kind !== null);
+    const droppedTracks =
+        dropped.length > 0
+            ? ` Drops ${new Intl.ListFormat('en-GB').format(dropped)} tracks.`
+            : '';
 
-        if (form.audio_mode === 'copy') {
-            return singleKeptLanguage
-                ? `Result: 1 original audio track (${singleKeptLanguage}), dropping commentary, accessibility and extra tracks.`
-                : `Result: strictly 1 original audio track per language (${languageClause}).`;
-        }
-
-        return `Result: 1 main track + its AAC stereo pair per language (${languageClause}), dropping duplicates, commentary and accessibility tracks.`;
-    }
-
-    const removed: string[] = [];
-
-    if (form.audio_mode === 'stereo_only') {
-        removed.push('surround');
-    }
-
-    if (form.drop_commentary) {
-        removed.push('commentary');
-    }
-
-    if (form.drop_accessibility) {
-        removed.push('accessibility');
-    }
-
-    const modePhrase =
-        form.audio_mode === 'copy'
-            ? form.container === 'mkv'
-                ? 'Copies original audio tracks untouched'
-                : 'Copies MP4-compatible audio tracks untouched'
-            : form.audio_mode === 'stereo_only'
-              ? 'Outputs AAC stereo and other stereo tracks'
-              : 'Outputs a default AAC stereo track plus surround';
-
-    const dropPhrase =
-        removed.length > 0 ? `, dropping ${removed.join(', ')}` : '';
-
-    return `Result: ${modePhrase} ${languageClause}${dropPhrase}.`;
+    return `Result: ${kept}${droppedTracks}`;
 });
 
 const tabHasErrors = computed<Record<ModalTab, boolean>>(() => {
@@ -1331,7 +1441,7 @@ const builtInDescriptions: Record<string, string> = {
     universal:
         'Plays on almost every device, browser, phone and older TV — H.264 MP4 up to 1080p SDR with Smart Quality (95/100 auto-CRF) and a default AAC stereo track.',
     modern_tv:
-        'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV, and re-encodes at CRF 22 only when needed.',
+        'For 4K smart TVs, Android TV, Shield and modern receivers — keeps 4K, 60 fps, H.265, HDR / Dolby Vision, lossless audio and Blu-ray / ASS subtitles untouched in MKV, and re-encodes at CRF 24 only when needed.',
     space_saver:
         'Shrinks library size with H.265 (converting H.264 too), Smart Quality (93/100 auto-CRF, slow preset) and a single stereo track per language.',
     yify: 'Classic compact YIFY / YTS style — H.264 MP4 at about 2.25 Mb/s (1080p) / 1.15 Mb/s (720p), 128 kb/s stereo audio and no subtitles. Shrinks bloated files too.',
@@ -1772,22 +1882,41 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
 
                             <FormGroup
                                 label="Default Profile"
-                                for="profile_is_default"
-                                :help-text="
-                                    editing?.isDefault
-                                        ? 'This is currently the default profile. Mark another profile as default to switch.'
-                                        : 'Use this profile when checking and converting library files.'
-                                "
                                 :error="form.errors.is_default"
                             >
-                                <div class="pt-1.5">
+                                <label
+                                    for="profile_is_default"
+                                    class="flex items-start gap-2.5 pt-1"
+                                    :class="
+                                        editing?.isDefault
+                                            ? 'cursor-not-allowed'
+                                            : 'cursor-pointer'
+                                    "
+                                >
                                     <Checkbox
                                         id="profile_is_default"
                                         v-model="form.is_default"
                                         :disabled="Boolean(editing?.isDefault)"
+                                        class="mt-0.5"
                                         data-test="profile-default-checkbox"
                                     />
-                                </div>
+                                    <span class="flex flex-col">
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            Use as the default profile
+                                        </span>
+                                        <span
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            {{
+                                                editing?.isDefault
+                                                    ? 'This is the default now. To switch, mark another profile as default.'
+                                                    : 'For all movies and series that have no other profile.'
+                                            }}
+                                        </span>
+                                    </span>
+                                </label>
                             </FormGroup>
 
                             <FormGroup
@@ -1871,6 +2000,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 v-if="showAdvancedSettings"
                                 label="Language Tags"
+                                is-advanced
                                 :error="form.errors.fix_language_tags"
                             >
                                 <label
@@ -1892,11 +2022,11 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         <span
                                             class="text-xs text-muted-foreground"
                                         >
-                                            Flag files with messy or old track
+                                            Marks files with old or unusual
                                             language codes (like dut, fre, or en
                                             instead of nld, fra, or eng) as
-                                            Needs Work so Cidarr remuxes them to
-                                            clean standard codes.
+                                            Needs Work, so Cidarr can correct
+                                            them without converting the video.
                                         </span>
                                     </span>
                                 </label>
@@ -2054,8 +2184,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         <span
                                             class="text-xs leading-snug text-muted-foreground"
                                         >
-                                            Tonemaps HDR10, HDR10+, HLG, and
-                                            Dolby Vision to 8-bit SDR.
+                                            Converts all HDR and Dolby Vision
+                                            video to normal colors (SDR).
                                         </span>
                                     </button>
 
@@ -2118,7 +2248,10 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 </p>
 
                                 <Alert
-                                    v-else-if="form.hdr_mode === 'keep'"
+                                    v-else-if="
+                                        form.hdr_mode === 'keep' &&
+                                        form.container === 'mp4'
+                                    "
                                     class="mt-3 border-info/30 bg-info/10"
                                     data-test="hdr-keep-container-note"
                                 >
@@ -2127,11 +2260,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         class="text-info"
                                     />
                                     <AlertDescription class="inline text-xs">
-                                        {{
-                                            form.container === 'mp4'
-                                                ? 'MP4 uses Apple/TV-compatible hvc1 tags for HEVC and dvh1 tags for Dolby Vision.'
-                                                : 'MKV keeps HDR10, HDR10+, HLG, and Dolby Vision untouched inside the file.'
-                                        }}
+                                        MP4 uses Apple/TV-compatible hvc1 tags
+                                        for HEVC and dvh1 tags for Dolby Vision.
                                     </AlertDescription>
                                 </Alert>
 
@@ -2155,7 +2285,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         />
                                         <span class="flex flex-col">
                                             <span
-                                                class="text-sm font-medium text-foreground"
+                                                class="text-sm font-medium text-warning"
                                             >
                                                 Convert Dolby Vision Profile 5
                                                 to SDR
@@ -2178,7 +2308,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 label="Maximum Resolution"
                                 for="profile_resolution"
-                                :help-text="`Videos above this size are scaled down. Resulting ${allowsHevc ? 'H.265 / H.264' : 'H.264'} ceiling: Level ${computedLevel}.`"
+                                :help-text="resolutionHelpText"
                                 :error="
                                     form.errors.max_long_side ||
                                     form.errors.max_short_side
@@ -2213,7 +2343,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             <FormGroup
                                 label="Maximum Frame Rate"
                                 for="profile_frame_rate"
-                                help-text="Videos above this frame rate are reduced cleanly by an integer divisor."
+                                help-text="Videos above this are reduced evenly, for example from 60 to 30 fps."
                                 :error="form.errors.max_frame_rate"
                             >
                                 <Select
@@ -2269,104 +2399,63 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 "
                             >
                                 <div
-                                    class="flex flex-col rounded-md border border-border p-0.5 sm:inline-flex sm:flex-row"
+                                    class="space-y-2"
                                     role="radiogroup"
                                     aria-label="Quality mode"
                                 >
                                     <button
-                                        type="button"
-                                        role="radio"
-                                        :aria-checked="usesFixedCrf"
-                                        data-test="profile-quality-mode-fixed"
-                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                        :class="
-                                            usesFixedCrf
-                                                ? 'bg-primary text-primary-foreground'
-                                                : 'text-muted-foreground hover:text-foreground'
-                                        "
-                                        @click="chooseQualityMode('fixed')"
-                                    >
-                                        Fixed CRF
-                                    </button>
-                                    <button
+                                        v-for="option in qualityModeOptions"
+                                        :key="option.value"
                                         type="button"
                                         role="radio"
                                         :aria-checked="
-                                            usesSmartQuality &&
-                                            !usesPerSceneQuality
+                                            qualityMode === option.value
                                         "
-                                        :disabled="keepsHdr"
-                                        data-test="profile-quality-mode-smart"
-                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :disabled="option.unavailable !== null"
+                                        :data-test="`profile-quality-mode-${option.value}`"
+                                        class="flex w-full flex-col gap-0.5 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         :class="
-                                            keepsHdr
-                                                ? 'cursor-not-allowed text-muted-foreground opacity-60'
-                                                : usesSmartQuality &&
-                                                    !usesPerSceneQuality
-                                                  ? 'bg-primary text-primary-foreground'
-                                                  : 'text-muted-foreground hover:text-foreground'
+                                            option.unavailable !== null
+                                                ? 'cursor-not-allowed border-border'
+                                                : qualityMode === option.value
+                                                  ? 'border-primary bg-primary/5'
+                                                  : 'border-border hover:border-foreground/30'
                                         "
-                                        @click="chooseQualityMode('smart')"
+                                        @click="chooseQualityMode(option.value)"
                                     >
-                                        Smart Quality (auto-CRF)
-                                    </button>
-                                    <button
-                                        v-if="offersTargetBitrate"
-                                        type="button"
-                                        role="radio"
-                                        :aria-checked="usesTargetBitrate"
-                                        :disabled="allowsHevc"
-                                        data-test="profile-quality-mode-bitrate"
-                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                        :class="
-                                            allowsHevc
-                                                ? 'cursor-not-allowed text-muted-foreground opacity-60'
-                                                : usesTargetBitrate
-                                                  ? 'bg-primary text-primary-foreground'
-                                                  : 'text-muted-foreground hover:text-foreground'
-                                        "
-                                        @click="chooseQualityMode('bitrate')"
-                                    >
-                                        Target Bitrate
-                                    </button>
-                                    <button
-                                        v-if="offersPerSceneQuality"
-                                        type="button"
-                                        role="radio"
-                                        :aria-checked="usesPerSceneQuality"
-                                        :disabled="keepsHdr"
-                                        data-test="profile-quality-mode-scene"
-                                        class="rounded-sm px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                        :class="
-                                            keepsHdr
-                                                ? 'cursor-not-allowed text-muted-foreground opacity-60'
-                                                : usesPerSceneQuality
-                                                  ? 'bg-primary text-primary-foreground'
-                                                  : 'text-warning hover:text-foreground'
-                                        "
-                                        @click="chooseQualityMode('scene')"
-                                    >
-                                        Per-Scene (experimental)
+                                        <div
+                                            class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5"
+                                            :class="{
+                                                'opacity-60':
+                                                    option.unavailable !== null,
+                                            }"
+                                        >
+                                            <span
+                                                class="text-sm font-medium"
+                                                :class="
+                                                    option.isAdvanced
+                                                        ? 'text-warning'
+                                                        : 'text-foreground'
+                                                "
+                                            >
+                                                {{ option.title }}
+                                            </span>
+                                            <span
+                                                class="text-[11px] text-muted-foreground"
+                                            >
+                                                {{ option.useCase }}
+                                            </span>
+                                        </div>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            {{
+                                                option.unavailable ??
+                                                option.description
+                                            }}
+                                        </span>
                                     </button>
                                 </div>
-
-                                <p
-                                    v-if="keepsHdr"
-                                    class="mt-2 text-xs text-muted-foreground"
-                                    data-test="smart-quality-hdr-note"
-                                >
-                                    Smart Quality isn't available while this
-                                    profile keeps HDR, because it can't score
-                                    HDR video reliably.
-                                </p>
-
-                                <p
-                                    v-if="offersTargetBitrate && allowsHevc"
-                                    class="mt-2 text-xs text-muted-foreground"
-                                    data-test="target-bitrate-codec-note"
-                                >
-                                    Target Bitrate is only available for H.264.
-                                </p>
 
                                 <div
                                     v-if="usesTargetBitrate"
@@ -2421,9 +2510,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         </div>
                                     </div>
                                     <p class="text-xs text-muted-foreground">
-                                        Aims for this average bitrate in every
-                                        video, so you know how big files will
-                                        be. Difficult movies can look worse than
+                                        Difficult movies can look worse than
                                         with Smart Quality. Videos that already
                                         use less are not made bigger.
                                     </p>
@@ -2459,6 +2546,12 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     v-else-if="usesFixedCrf"
                                     class="mt-3 space-y-1.5"
                                 >
+                                    <label
+                                        for="profile_crf"
+                                        class="block text-xs font-medium text-muted-foreground"
+                                    >
+                                        CRF
+                                    </label>
                                     <Input
                                         id="profile_crf"
                                         v-model.number="form.video_crf"
@@ -2487,6 +2580,12 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 </div>
 
                                 <div v-else class="mt-3 space-y-1.5">
+                                    <label
+                                        for="profile_smart_quality_target"
+                                        class="block text-xs font-medium text-muted-foreground"
+                                    >
+                                        Quality target
+                                    </label>
                                     <Select
                                         :model-value="
                                             String(form.smart_quality_target)
@@ -2573,7 +2672,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             <div>
                                                 <label
                                                     for="profile_smart_quality_min_crf"
-                                                    class="mb-1 block text-xs font-medium text-muted-foreground"
+                                                    class="mb-1 block text-xs font-medium text-warning"
                                                 >
                                                     Minimum CRF
                                                 </label>
@@ -2592,7 +2691,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             <div>
                                                 <label
                                                     for="profile_smart_quality_max_crf"
-                                                    class="mb-1 block text-xs font-medium text-muted-foreground"
+                                                    class="mb-1 block text-xs font-medium text-warning"
                                                 >
                                                     Maximum CRF
                                                 </label>
@@ -2638,8 +2737,12 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                             </FormGroup>
 
                             <FormGroup
-                                v-if="showAdvancedSettings"
+                                v-if="
+                                    showAdvancedSettings &&
+                                    hardwareEncoders.length > 0
+                                "
                                 label="Hardware Encoding"
+                                is-advanced
                                 for="profile_hardware_encoder"
                                 help-text="Choose a different card, or the processor, for this profile. Files from the processor are usually smaller at the same quality."
                                 :error="form.errors.hardware_encoder"
@@ -2656,7 +2759,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                                     form.hardware_encoder ===
                                                     null
                                                 "
-                                                class="truncate"
+                                                class="sm:truncate"
                                             >
                                                 Use global setting
                                                 <span
@@ -2771,17 +2874,34 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     showAdvancedSettings && !usesTargetBitrate
                                 "
                                 label="Limit Peak Bitrate"
-                                for="profile_limit_max_bitrate"
-                                help-text="Limits how high the bitrate can go in busy scenes, so remote streams and slow Wi-Fi don't buffer. Those scenes can lose some detail."
+                                is-advanced
                                 :error="form.errors.limit_max_bitrate"
                             >
-                                <div class="pt-1.5">
+                                <label
+                                    for="profile_limit_max_bitrate"
+                                    class="flex cursor-pointer items-start gap-2.5 pt-1"
+                                >
                                     <Checkbox
                                         id="profile_limit_max_bitrate"
                                         v-model="form.limit_max_bitrate"
+                                        class="mt-0.5"
                                         data-test="profile-limit-bitrate-checkbox"
                                     />
-                                </div>
+                                    <span class="flex flex-col">
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            Limit the bitrate in busy scenes
+                                        </span>
+                                        <span
+                                            class="text-xs text-muted-foreground"
+                                        >
+                                            Keeps remote streams and slow Wi-Fi
+                                            from buffering. Those scenes can
+                                            lose some detail.
+                                        </span>
+                                    </span>
+                                </label>
                             </FormGroup>
 
                             <FormGroup
@@ -2791,6 +2911,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     form.limit_max_bitrate
                                 "
                                 label="Peak Bitrate"
+                                is-advanced
                                 :error="
                                     form.errors.max_bitrate_uhd ||
                                     form.errors.max_bitrate_fhd ||
@@ -2864,6 +2985,13 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     </label>
                                 </div>
                             </FormGroup>
+
+                            <div
+                                class="rounded-md bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                                data-test="video-outcome-preview"
+                            >
+                                {{ videoOutcomePreview }}
+                            </div>
                         </template>
 
                         <template v-else-if="activeTab === 'audio'">
@@ -2969,6 +3097,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     form.audio_mode !== 'copy'
                                 "
                                 label="Stereo Bitrate"
+                                is-advanced
                                 for="profile_stereo_bitrate"
                                 help-text="Bitrate used when encoding AAC stereo tracks. 160 kb/s is transparent; 96–128 kb/s saves space (YIFY style)."
                                 :error="form.errors.stereo_bitrate"
@@ -3276,13 +3405,13 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             v-if="form.drop_ass_subtitles"
                                         >
                                             MP4 can't keep styled ASS/SSA or
-                                            PGS/VobSub picture subtitles, so
+                                            image subtitles (PGS/VobSub), so
                                             they will be dropped.
                                         </template>
                                         <template v-else>
-                                            MP4 only holds plain text subtitles
-                                            — styled ASS/SSA loses formatting
-                                            and PGS/VobSub picture subtitles are
+                                            MP4 only holds plain text subtitles.
+                                            Styled ASS/SSA loses its formatting
+                                            and image subtitles (PGS/VobSub) are
                                             dropped.
                                         </template>
                                         <button
@@ -3294,25 +3423,6 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             Switch container to MKV
                                         </button>
                                         to keep all subtitle types intact.
-                                    </AlertDescription>
-                                </Alert>
-
-                                <Alert
-                                    v-else-if="
-                                        form.subtitle_mode === 'embedded' &&
-                                        form.container === 'mkv'
-                                    "
-                                    class="mt-3 border-info/30 bg-info/10"
-                                    data-test="subtitle-embedded-mkv-note"
-                                >
-                                    <FontAwesomeIcon
-                                        :icon="faCircleInfo"
-                                        class="text-info"
-                                    />
-                                    <AlertDescription class="inline text-xs">
-                                        MKV keeps SRT, styled ASS, and
-                                        PGS/VobSub picture subtitles intact
-                                        inside the file.
                                     </AlertDescription>
                                 </Alert>
 
@@ -3333,17 +3443,14 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                                 form.burn_forced_image_subtitles
                                             "
                                         >
-                                            Styled ASS is preserved and forced
-                                            PGS/VobSub tracks are burned in when
-                                            re-encoding, but regular picture
-                                            subtitles (PGS/VobSub) can't be
-                                            saved as text files and will still
-                                            be dropped.
+                                            Image subtitles (PGS/VobSub) can't
+                                            be saved as text files. Forced ones
+                                            are burned in when re-encoding, and
+                                            the others are dropped.
                                         </template>
                                         <template v-else>
-                                            Styled ASS is preserved, but picture
-                                            subtitles (PGS/VobSub) can't be
-                                            saved as text files and will still
+                                            Image subtitles (PGS/VobSub) can't
+                                            be saved as text files, so they will
                                             be dropped.
                                         </template>
                                         <button
@@ -3402,7 +3509,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
 
                             <FormGroup
                                 v-if="form.subtitle_mode !== 'remove'"
-                                label="Picture Subtitles"
+                                label="Image Subtitles"
                                 :error="form.errors.burn_forced_image_subtitles"
                             >
                                 <label
@@ -3436,18 +3543,19 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             data-test="burn-in-mkv-note"
                                         >
                                             Not needed for MKV with embedded
-                                            subtitles — MKV already keeps PGS
-                                            and VobSub tracks natively.
+                                            subtitles. MKV already keeps image
+                                            subtitles (PGS/VobSub).
                                         </span>
                                         <span
                                             v-else
                                             class="text-xs text-muted-foreground"
                                         >
                                             When Cidarr is already re-encoding
-                                            the video, draws forced PGS/VobSub
-                                            translations onto the picture
-                                            instead of dropping them. Never
-                                            re-encodes video just for subtitles.
+                                            the video, draws forced image
+                                            subtitles (PGS/VobSub) onto the
+                                            picture instead of dropping them.
+                                            Never re-encodes video just for
+                                            subtitles.
                                         </span>
                                     </span>
                                 </label>
