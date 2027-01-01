@@ -123,7 +123,7 @@ final class PlanVideoTrack
 
         $filterComplex = $burnSubtitle !== null
             // overlay runs after scale and tonemap so SDR bitmap subtitles are sized to the output frame and never HDR-tonemapped
-            ? "[0:{$video->index}]{$filters->join(',')}[vbase];[0:{$burnSubtitle->index}]scale={$width}:{$height}[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]"
+            ? "[0:{$video->index}]{$filters->join(',')}[vbase];[0:{$burnSubtitle->index}]{$this->subtitleFilter($burnSubtitle, $width, $height)}[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]"
             : null;
 
         if ($encodeHevc) {
@@ -173,6 +173,17 @@ final class PlanVideoTrack
             filterComplex: $filterComplex,
             twoPass: $profile->targetBitrate,
         );
+    }
+
+    private function subtitleFilter(SubtitleStream $subtitle, int $width, int $height): string
+    {
+        if ($subtitle->codec !== 'hdmv_pgs_subtitle') {
+            return "scale={$width}:{$height}";
+        }
+
+        $screenWidth = (int) round($height * 16 / 9 / 2) * 2; // Blu-ray subtitles are made for a 16:9 screen, also when the black bars of the video were cropped off
+
+        return "scale={$screenWidth}:{$height},pad=max({$width}\\,iw):{$height}:(ow-iw)/2:0:black@0,crop={$width}:{$height}";
     }
 
     private function averageBitrate(VideoStream $video, ?int $sourceBitRate, int $target): int

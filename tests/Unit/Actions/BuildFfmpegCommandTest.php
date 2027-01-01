@@ -618,7 +618,7 @@ test('burns forced image subtitle after tonemapping when re-encoding, but never 
 
     $filterComplex = option($burned, '-filter_complex');
 
-    expect($filterComplex)->toBe('[0:0]scale=1920:1080,tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format=yuv420p[vbase];[0:2]scale=1920:1080[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]')
+    expect($filterComplex)->toBe('[0:0]scale=1920:1080,tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format=yuv420p[vbase];[0:2]scale=1920:1080,pad=max(1920\\,iw):1080:(ow-iw)/2:0:black@0,crop=1920:1080[sub];[vbase][sub]overlay=eof_action=pass:repeatlast=0[vout]')
         ->and($burned->arguments->contains('[vout]'))->toBeTrue()
         ->and($burned->arguments->contains('-filter:v:0'))->toBeFalse()
         ->and($burned->trackCount('s'))->toBe(0)
@@ -830,3 +830,18 @@ test('lets peaks go to twice the target bitrate when the target is high, within 
     '4K' => [['width' => 3840, 'height' => 2160], '40000k', '80000k'],
     '1080p, limited by Level 4.1' => [[], '40000k', '62500k'],
 ]);
+
+test('keeps the proportions of a burned-in subtitle when the black bars are cropped off', function () {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([
+                compliantVideo(['codec_name' => 'vp9', 'width' => 1920, 'height' => 800]),
+                audioTrack('aac', 2, tags: ['language' => 'eng'], disposition: ['default' => 1]),
+                ['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'disposition' => ['forced' => 1], 'tags' => ['language' => 'eng']],
+            ]),
+            new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::universal()), ['burnForcedImageSubtitles' => true])),
+            'in.mkv', 'out.mp4',
+        );
+
+    expect(option($command, '-filter_complex'))->toContain('[0:2]scale=1422:800,pad=max(1920\\,iw):800:(ow-iw)/2:0:black@0,crop=1920:800[sub]');
+});
