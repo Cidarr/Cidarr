@@ -52,7 +52,7 @@ final readonly class EncodeCloudScene
         $transfer->receive('source', $instructions->integer('parts'), $input);
 
         $startedAt = CarbonImmutable::now();
-        $search = new CrfSearch($instructions->float('target'));
+        $search = new CrfSearch($instructions->float('target'), maxCrf: $instructions->float('maxCrf'));
         $frameCount = $instructions->integer('frameCount');
         $pathFor = fn (float $crf): string => "{$directory}/{$crf}.mp4";
         $measurement = null;
@@ -97,6 +97,6 @@ final readonly class EncodeCloudScene
      */
     private function fill(Collection $arguments, array $values): array
     {
-        return $arguments->map(fn (string $argument): string => $values[$argument] ?? $argument)->values()->all();
+        return $arguments->map(fn (string $argument): string => Str::replace(array_keys($values), array_values($values), $argument))->values()->all();
     }
 }

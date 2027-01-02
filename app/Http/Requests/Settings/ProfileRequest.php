@@ -67,6 +67,9 @@ class ProfileRequest extends FormRequest
         $profile = $this->route('profile');
         $profileId = $profile instanceof Profile ? $profile->id : null;
         $excludeBitrates = Rule::excludeIf(! $this->boolean('limit_max_bitrate') && ! $this->boolean('target_bitrate'));
+        $encodesAv1 = VideoCodec::tryFrom($this->string('video_codec')->toString())?->targetCodec() === 'av1';
+        $highestCrf = $encodesAv1 ? 63 : 51;
+        $highestAutomaticCrf = $encodesAv1 ? FindOptimalCrf::MAX_AV1_CRF : FindOptimalCrf::MAX_CRF;
         $languageMode = $this->string('audio_language_mode', AudioLanguageMode::All->value)->toString();
         $requiresLanguages = in_array($languageMode, [AudioLanguageMode::Keep->value, AudioLanguageMode::Skip->value], true);
         $subtitleMode = $this->string('subtitle_mode', SubtitleMode::Embedded->value)->toString();
@@ -100,7 +103,7 @@ class ProfileRequest extends FormRequest
                     $codec = $this->string('video_codec', VideoCodec::H264->value)->toString();
 
                     if ($value === HdrMode::Keep->value && $codec === VideoCodec::H264->value) {
-                        $fail('Keeping HDR & Dolby Vision requires H.265 / HEVC.');
+                        $fail('Keeping HDR & Dolby Vision requires H.265 or AV1.');
                     }
                 },
             ],
@@ -109,11 +112,11 @@ class ProfileRequest extends FormRequest
             'max_short_side' => ['nullable', 'integer', 'min:240', 'max:4320', 'required_with:max_long_side', 'lte:max_long_side'],
             'max_frame_rate' => ['nullable', 'numeric', 'min:15', 'max:240'],
             'video_preset' => ['required', 'string', Rule::in(PlaybackProfile::VIDEO_PRESETS)],
-            'video_crf' => ['required', 'integer', 'min:1', 'max:51'],
+            'video_crf' => ['required', 'integer', 'min:1', "max:{$highestCrf}"],
             'smart_quality' => ['sometimes', 'boolean'],
             'smart_quality_target' => ['sometimes', 'required', 'integer', 'min:80', 'max:99'],
-            'smart_quality_min_crf' => ['nullable', 'integer', 'min:1', 'max:'.($this->integer('smart_quality_max_crf') ?: FindOptimalCrf::MAX_CRF)],
-            'smart_quality_max_crf' => ['nullable', 'integer', 'min:'.($this->integer('smart_quality_min_crf') ?: FindOptimalCrf::MIN_CRF), 'max:51'],
+            'smart_quality_min_crf' => ['nullable', 'integer', 'min:1', 'max:'.($this->integer('smart_quality_max_crf') ?: $highestAutomaticCrf)],
+            'smart_quality_max_crf' => ['nullable', 'integer', 'min:'.($this->integer('smart_quality_min_crf') ?: FindOptimalCrf::MIN_CRF), "max:{$highestCrf}"],
             'per_scene_quality' => ['sometimes', 'boolean'],
             'cloud_encoding' => ['sometimes', 'boolean'],
             'target_bitrate' => ['sometimes', 'boolean'],

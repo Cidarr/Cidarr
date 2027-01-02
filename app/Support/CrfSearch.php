@@ -10,7 +10,7 @@ final class CrfSearch
 
     public const float MAX_CRF = 35.0;
 
-    public const float FIRST_GUESS = (self::MIN_CRF + self::MAX_CRF) / 2;
+    public const float MAX_AV1_CRF = 55.0;
 
     private const int MAX_TESTS = 4;
 
@@ -19,9 +19,14 @@ final class CrfSearch
     /** @var Collection<int, array{crf: float, score: float}> */
     private Collection $tests;
 
-    public function __construct(private readonly float $target, private readonly float $step = 0.25)
+    public function __construct(private readonly float $target, private readonly float $step = 0.25, private readonly float $maxCrf = self::MAX_CRF)
     {
         $this->tests = collect();
+    }
+
+    public static function firstGuess(float $maxCrf): float
+    {
+        return (self::MIN_CRF + $maxCrf) / 2;
     }
 
     public function record(float $crf, float $score): void
@@ -44,10 +49,10 @@ final class CrfSearch
         }
 
         $low = $this->tests->where('score', '>', $this->target)->sortBy('score')->first()['crf'] ?? self::MIN_CRF;
-        $high = $this->tests->where('score', '<', $this->target)->sortByDesc('score')->first()['crf'] ?? self::MAX_CRF;
+        $high = $this->tests->where('score', '<', $this->target)->sortByDesc('score')->first()['crf'] ?? $this->maxCrf;
 
         if ($low > $high) {
-            [$low, $high] = [self::MIN_CRF, self::MAX_CRF];
+            [$low, $high] = [self::MIN_CRF, $this->maxCrf];
         }
 
         $middle = ($low + $high) / 2;

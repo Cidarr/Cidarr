@@ -11,6 +11,7 @@ use App\Data\QueueSettings;
 use App\Data\Scene;
 use App\Data\SceneEncodeResult;
 use App\Enums\ConversionStatus;
+use App\Enums\VideoCodec;
 use App\Exceptions\ConversionCancelled;
 use App\Exceptions\ConversionFailed;
 use App\Models\Conversion;
@@ -53,9 +54,10 @@ function videoWithThreeScenes(string $rate, string ...$options): string
 
 function perSceneProfile(string $builtIn = 'universal'): PlaybackProfile
 {
-    return new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::{$builtIn}()), [
+    return new PlaybackProfile(...array_replace(get_object_vars($builtIn === 'av1' ? PlaybackProfile::universal() : PlaybackProfile::{$builtIn}()), [
         'videoPreset' => 'ultrafast',
         'perSceneQuality' => true,
+        ...($builtIn === 'av1' ? ['videoCodec' => VideoCodec::Av1] : []),
     ]));
 }
 
@@ -101,6 +103,7 @@ test('joins separately encoded scenes into one video with every frame in place',
 })->with([
     'H.264' => ['universal', '24000/1001', [], '', 87, 'h264'],
     'H.265' => ['spaceSaver', '24000/1001', [], '', 87, 'hevc'],
+    'AV1' => ['av1', '24000/1001', [], '', 87, 'av1'],
     'halved frame rate' => ['universal', '50', [], "select='not(mod(n,2))',", 90, 'h264'],
     'video that starts after the audio' => ['universal', '25', ['-bsf:v', 'setts=ts=TS+500'], '', 90, 'h264'],
 ]);

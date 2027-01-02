@@ -106,6 +106,7 @@ final class RunFfmpeg
     {
         return Str::of($result->errorOutput())
             ->replaceMatches('/^x265 \[error\]: unable to set thread affinity for NUMA node mask\R?/m', '') // x265 prints this for every thread in a Docker container, and the encode is fine without it
+            ->replaceMatches('/^Svt\[info\].*\R?/m', '') // SVT-AV1 always prints its version and settings
             ->trim()
             ->toString();
     }

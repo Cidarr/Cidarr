@@ -57,6 +57,7 @@ final readonly class VideoStream
         return match ($this->codec) {
             'h264' => $this->level / 10,
             'hevc' => $this->level / 30,
+            'av1' => 2 + intdiv($this->level, 4) + ($this->level % 4) / 10, // AV1 numbers its levels 2.0, 2.1, 2.2, 2.3, 3.0 and so on from 0
             default => null,
         };
     }

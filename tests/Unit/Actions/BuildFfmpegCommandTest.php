@@ -820,6 +820,28 @@ test('keeps H.265 peaks within its level when the profile has no bitrate limit',
     '4K' => [['width' => 3840, 'height' => 2160], ['maxLongSide' => null, 'maxShortSide' => null], 'level-idc=51:high-tier=0:vbv-maxrate=40000:vbv-bufsize=40000'],
 ]);
 
+test('encodes to AV1 in 10-bit with the speed and bitrate limit of the profile', function (array $video, array $profile, string $filter, string $options) {
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(
+            mediaInfoWithStreams([compliantVideo(['codec_name' => 'vp9', ...$video]), audioTrack('aac', 2)]),
+            new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::universal()), ['videoCodec' => VideoCodec::H264OrHevcOrAv1, 'videoCrf' => 30, ...$profile])),
+            'in.mkv', 'out.mp4',
+        );
+
+    expect(option($command, '-filter:v:0'))->toBe($filter)
+        ->and($command->arguments->join(' '))->toContain("-c:v:0 libsvtav1 {$options} -c:a:0");
+})->with(function (): array {
+    $hdr = ['pix_fmt' => 'yuv420p10le', 'color_transfer' => 'smpte2084', 'color_primaries' => 'bt2020', 'color_space' => 'bt2020nc'];
+
+    return [
+        'SDR' => [[], [], 'format=yuv420p10le', '-preset:v:0 6 -crf:v:0 30'],
+        'slower' => [[], ['videoPreset' => 'slower'], 'format=yuv420p10le', '-preset:v:0 4 -crf:v:0 30'],
+        'bitrate limit' => [[], ['limitMaxBitrate' => true], 'format=yuv420p10le', '-preset:v:0 6 -crf:v:0 30 -maxrate:v:0 6000k -bufsize:v:0 12000k -svtav1-params:v:0 mbr-overshoot-pct=0'],
+        'HDR kept' => [$hdr, ['hdrMode' => HdrMode::Keep], 'format=yuv420p10le', '-preset:v:0 6 -crf:v:0 30 -dolbyvision:v:0 0 -color_primaries:v:0 bt2020 -color_trc:v:0 smpte2084 -colorspace:v:0 bt2020nc'],
+        'HDR to SDR' => [$hdr, [], 'tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format=yuv420p10le', '-preset:v:0 6 -crf:v:0 30'],
+    ];
+});
+
 test('aims for the bitrate of the output size in two passes, without going above what the source needs', function (array $video, ?string $containerBitRate, string $bitrate, string $peak, string $level) {
     $info = new ParseFfprobeOutput()->handle([
         'format' => ['filename' => 'in.mkv', 'format_name' => 'matroska,webm', ...($containerBitRate !== null ? ['bit_rate' => $containerBitRate] : [])],
@@ -888,10 +910,12 @@ test('encodes on the graphics card with the options of that card', function (str
         ->and($command->arguments->join(' '))->toContain(...$expected)
         ->and($command->arguments->contains('-crf:v:0'))->toBeFalse()
         ->and($command->isTwoPass())->toBeFalse()
-        ->and($command->fallback?->arguments->join(' '))->toContain('libx26')->not->toContain('-init_hw_device');
+        ->and(option($command->fallback, '-c:v:0'))->toBeIn(['libx264', 'libx265', 'libsvtav1'])
+        ->and($command->fallback->arguments->contains('-init_hw_device'))->toBeFalse();
 })->with(function (): array {
     $profile = fn (string $builtIn, array $changes = []): PlaybackProfile => new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::{$builtIn}()), $changes));
     $limited = ['limitMaxBitrate' => true];
+    $av1 = ['videoCodec' => VideoCodec::Av1, 'videoCrf' => 30];
 
     return [
         'VAAPI' => ['vaapi:/dev/dri/renderD129', $profile('universal'), 'h264_vaapi', ['vaapi=gpu:/dev/dri/renderD129', 'format=nv12,hwupload', '-rc_mode:v:0 CQP -qp:v:0 22']],
@@ -899,6 +923,9 @@ test('encodes on the graphics card with the options of that card', function (str
         'VAAPI with a target bitrate' => ['vaapi:/dev/dri/renderD128', $profile('yify'), 'h264_vaapi', ['-rc_mode:v:0 VBR -b:v:0 2250k']],
         'Quick Sync' => ['qsv:/dev/dri/renderD128', $profile('spaceSaver'), 'hevc_qsv', ['vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=gpu@va', '-preset:v:0 slow -profile:v:0 main -global_quality:v:0 24', '-tag:v:0 hvc1']],
         'Quick Sync with a bitrate limit' => ['qsv:/dev/dri/renderD128', $profile('universal', $limited), 'h264_qsv', ['-level:v:0 40 -global_quality:v:0 22 -b:v:0 5999k -maxrate:v:0 6000k']],
+        'VAAPI to AV1' => ['vaapi:/dev/dri/renderD128', $profile('universal', $av1), 'av1_vaapi', ['format=p010,hwupload', '-profile:v:0 main -rc_mode:v:0 CQP -qp:v:0 120']],
+        'Quick Sync to AV1' => ['qsv:/dev/dri/renderD128', $profile('universal', $av1), 'av1_qsv', ['format=p010', '-preset:v:0 medium -profile:v:0 main -global_quality:v:0 30']],
+        'NVENC to AV1' => ['nvenc:0', $profile('universal', $av1), 'av1_nvenc', ['format=p010', '-preset:v:0 p4 -rc:v:0 vbr -cq:v:0 30 -b:v:0 0']],
         'NVENC' => ['nvenc:0', $profile('universal'), 'h264_nvenc', ['cuda=gpu:0', '-preset:v:0 p4', '-level:v:0 4 -rc:v:0 vbr -cq:v:0 22 -b:v:0 0']],
         'NVENC with a target bitrate' => ['nvenc:0', $profile('yify'), 'h264_nvenc', ['-rc:v:0 vbr -multipass:v:0 fullres -b:v:0 2250k']],
     ];

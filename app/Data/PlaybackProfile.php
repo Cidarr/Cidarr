@@ -28,6 +28,21 @@ final readonly class PlaybackProfile
     ];
 
     /**
+     * @var array<string, int>
+     */
+    public const array SVT_AV1_PRESETS = [
+        'ultrafast' => 11,
+        'superfast' => 10,
+        'veryfast' => 9,
+        'faster' => 8,
+        'fast' => 7,
+        'medium' => 6,
+        'slow' => 5,
+        'slower' => 4,
+        'veryslow' => 3,
+    ];
+
+    /**
      * @var array<int, int>
      */
     public const array STEREO_BITRATE_OPTIONS = [

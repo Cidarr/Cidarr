@@ -90,13 +90,14 @@ final class PlanVideoTrack
         $rung = $this->ladderRung($width, $height, $profile);
         $deinterlace = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
         $resize = $width !== $upright->width || $height !== $upright->height || $video->isAnamorphic();
-        $encodeHevc = $profile->videoCodec->allowsHevc();
+        $codec = $profile->videoCodec->targetCodec();
         $preserveHdr = $this->keepsHdr($video, $profile);
+        $tenBit = $preserveHdr || $codec === 'av1';
+        $pixelFormat = $tenBit ? 'yuv420p10le' : 'yuv420p';
 
         $colorFilter = match (true) {
-            $preserveHdr => 'format=yuv420p10le',
-            $video->dynamicRange->isHdr() => 'tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format=yuv420p',
-            default => 'format=yuv420p',
+            ! $preserveHdr && $video->dynamicRange->isHdr() => "tonemapx=tonemap=bt2390:t=bt709:m=bt709:p=bt709:format={$pixelFormat}",
+            default => "format={$pixelFormat}",
         };
 
         $hardwareFilters = fn (bool $forOverlay): string => (string) $hardware?->pictureFilters(
@@ -105,7 +106,7 @@ final class PlanVideoTrack
             squarePixels: $video->isAnamorphic(),
             frameRate: $frameRate?->toString('/'),
             tonemap: ! $preserveHdr && $video->dynamicRange->isHdr(),
-            tenBit: $preserveHdr,
+            tenBit: $tenBit,
             forOverlay: $forOverlay,
         );
 
@@ -114,7 +115,7 @@ final class PlanVideoTrack
             $resize ? "scale={$width}:{$height}".($video->isAnamorphic() ? ',setsar=1' : '') : null,
             $frameRate !== null ? "fps={$frameRate->toString('/')}" : null,
             $colorFilter,
-            $burnSubtitle === null ? $hardware?->uploadFilter($preserveHdr) : null,
+            $burnSubtitle === null ? $hardware?->uploadFilter($tenBit) : null,
         ])->filter();
 
         $changes = collect([
@@ -123,7 +124,7 @@ final class PlanVideoTrack
             $frameRate !== null ? 'reduce to '.Number::format($frameRate->value(), maxPrecision: 3).' fps' : null,
             $preserveHdr && $video->dynamicRange === DynamicRange::DolbyVision ? 'keep HDR10 base layer' : null,
             ! $preserveHdr && $video->dynamicRange->isHdr() ? "tonemap {$video->dynamicRange->value} to SDR" : null,
-            $video->hasClosedCaptions && ! $encodeHevc ? 'strip embedded closed captions' : null,
+            $video->hasClosedCaptions && $codec === 'h264' ? 'strip embedded closed captions' : null,
             $burnSubtitle !== null ? "burn forced subtitle #{$burnSubtitle->index}" : null,
         ])->filter();
 
@@ -150,7 +151,7 @@ final class PlanVideoTrack
             default => [
                 'picture' => $filters->join(','),
                 'subtitle' => $this->subtitleFilter($burnSubtitle, $width, $height),
-                'overlay' => collect(['overlay=eof_action=pass:repeatlast=0', $hardware?->uploadFilter($preserveHdr)])->filter()->join(','),
+                'overlay' => collect(['overlay=eof_action=pass:repeatlast=0', $hardware?->uploadFilter($tenBit)])->filter()->join(','),
             ],
         };
         $filterComplex = $burnFilters !== null
@@ -158,7 +159,23 @@ final class PlanVideoTrack
             ? "[0:{$video->index}]{$burnFilters['picture']}[vbase];[0:{$burnSubtitle->index}]{$burnFilters['subtitle']}[sub];[vbase][sub]{$burnFilters['overlay']}[vout]"
             : null;
 
-        if ($encodeHevc) {
+        if ($codec === 'av1') {
+            return $this->encodeAv1Track(
+                $video,
+                $profile,
+                $width,
+                $height,
+                $rung,
+                $filters->join(','),
+                $filterComplex,
+                $preserveHdr,
+                $qualitySummary,
+                $changes->all(),
+                $hardware,
+            );
+        }
+
+        if ($codec === 'hevc') {
             return $this->encodeHevcTrack(
                 $video,
                 $profile,
@@ -201,7 +218,7 @@ final class PlanVideoTrack
             source: $video->index,
             options: [
                 ...($filterComplex === null ? ['-filter:{track}', $filters->join(',')] : []),
-                '-c:{track}', $hardware?->codec(hevc: false) ?? 'libx264',
+                '-c:{track}', $hardware?->codec('h264') ?? 'libx264',
                 ...($hardware?->presetOptions($profile->videoPreset) ?? ['-preset:{track}', $profile->videoPreset]),
                 '-profile:{track}', 'high',
                 ...($hardware?->h264LevelOptions($level) ?? ['-level:{track}', (string) ($level / 10)]),
@@ -290,22 +307,13 @@ final class PlanVideoTrack
         ?int $processorThreads,
     ): PlannedTrack {
         $x265Params = collect();
-        $colorOptions = [];
 
         if ($preserveHdr) {
-            $isHlg = $video->dynamicRange === DynamicRange::Hlg;
-            $transfer = $isHlg ? 'arib-std-b67' : 'smpte2084';
-
-            if (! $isHlg) {
+            if ($video->dynamicRange !== DynamicRange::Hlg) {
                 $x265Params->push('hdr10=1');
             }
 
-            $x265Params->push('colorprim=bt2020', "transfer={$transfer}", 'colormatrix=bt2020nc');
-            $colorOptions = [
-                '-color_primaries:{track}', 'bt2020',
-                '-color_trc:{track}', $transfer,
-                '-colorspace:{track}', 'bt2020nc',
-            ];
+            $x265Params->push('colorprim=bt2020', "transfer={$this->hdrTransfer($video)}", 'colormatrix=bt2020nc');
         }
 
         if ($profile->limitMaxBitrate) {
@@ -334,7 +342,7 @@ final class PlanVideoTrack
             source: $video->index,
             options: [
                 ...($filterComplex === null ? ['-filter:{track}', $videoFilter] : []),
-                '-c:{track}', $hardware?->codec(hevc: true) ?? 'libx265',
+                '-c:{track}', $hardware?->codec('hevc') ?? 'libx265',
                 ...($hardware !== null ? [
                     ...$hardware->presetOptions($profile->videoPreset),
                     '-profile:{track}', $preserveHdr ? 'main10' : 'main',
@@ -344,7 +352,7 @@ final class PlanVideoTrack
                     '-crf:{track}', (string) $profile->videoCrf,
                     ...($x265Params->isNotEmpty() ? ['-x265-params:{track}', $x265Params->join(':')] : []),
                 ]),
-                ...$colorOptions,
+                ...($preserveHdr ? $this->hdrColorOptions($video) : []),
                 ...($profile->container === ContainerFormat::Mp4 ? ['-tag:{track}', 'hvc1'] : []), // Apple devices refuse the default hev1 tag in MP4
             ],
             step: "Encode video #{$video->index} to H.265 {$width}×{$height}{$this->encoderLabel($hardware)} ({$qualitySummary})"
@@ -355,9 +363,76 @@ final class PlanVideoTrack
         );
     }
 
+    /**
+     * @param  array{aboveWidth: int, aboveHeight: int, maxBitrate: int, level: int}  $rung
+     * @param  array<int, string>  $changes
+     */
+    private function encodeAv1Track(
+        VideoStream $video,
+        PlaybackProfile $profile,
+        int $width,
+        int $height,
+        array $rung,
+        string $videoFilter,
+        ?string $filterComplex,
+        bool $preserveHdr,
+        string $qualitySummary,
+        array $changes,
+        ?HardwareEncoder $hardware,
+    ): PlannedTrack {
+        $maxBitrate = $profile->limitMaxBitrate ? $rung['maxBitrate'] : null;
+        $changesCollection = collect($changes);
+
+        return new PlannedTrack(
+            type: 'v',
+            source: $video->index,
+            options: [
+                ...($filterComplex === null ? ['-filter:{track}', $videoFilter] : []),
+                '-c:{track}', $hardware?->codec('av1') ?? 'libsvtav1',
+                ...($hardware !== null ? [
+                    ...$hardware->presetOptions($profile->videoPreset),
+                    ...$hardware->av1ProfileOptions(),
+                    ...$hardware->qualityOptions($profile->videoCrf, $maxBitrate, av1: true),
+                ] : [
+                    '-preset:{track}', (string) PlaybackProfile::SVT_AV1_PRESETS[$profile->videoPreset],
+                    '-crf:{track}', (string) $profile->videoCrf,
+                    ...($maxBitrate !== null ? [
+                        '-maxrate:{track}', "{$maxBitrate}k",
+                        '-bufsize:{track}', ($maxBitrate * 2).'k',
+                        '-svtav1-params:{track}', 'mbr-overshoot-pct=0', // SVT-AV1 otherwise goes up to 50% over the limit
+                    ] : []),
+                    ...($preserveHdr ? ['-dolbyvision:{track}', '0'] : []), // ffmpeg otherwise adds the Dolby Vision metadata of the original to the video
+                ]),
+                ...($preserveHdr ? $this->hdrColorOptions($video) : []),
+            ],
+            step: "Encode video #{$video->index} to AV1 {$width}×{$height}{$this->encoderLabel($hardware)} ({$qualitySummary})"
+                .($changesCollection->isEmpty() ? '' : ': '.$changesCollection->join(', ', ' and ')).'.',
+            mapSource: $filterComplex !== null ? '[vout]' : null,
+            filterComplex: $filterComplex,
+            filterBeforeOverlay: $filterComplex !== null ? $videoFilter : null,
+        );
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function hdrColorOptions(VideoStream $video): array
+    {
+        return [
+            '-color_primaries:{track}', 'bt2020',
+            '-color_trc:{track}', $this->hdrTransfer($video),
+            '-colorspace:{track}', 'bt2020nc',
+        ];
+    }
+
+    private function hdrTransfer(VideoStream $video): string
+    {
+        return $video->dynamicRange === DynamicRange::Hlg ? 'arib-std-b67' : 'smpte2084';
+    }
+
     public function keepsHdr(VideoStream $video, PlaybackProfile $profile): bool
     {
-        return $profile->videoCodec->allowsHevc()
+        return $profile->videoCodec->allowsHdr()
             && $profile->hdrMode === HdrMode::Keep
             && $video->dynamicRange->isHdr()
             && ! ($video->dynamicRange === DynamicRange::DolbyVision && $video->dolbyVisionProfile === 5);

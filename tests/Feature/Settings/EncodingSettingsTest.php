@@ -80,9 +80,10 @@ test('tests which formats a card can encode', function (array $unsupported, stri
 
     expect($response->json('formats.*.problem'))->toBe($problems);
 })->with([
-    'everything' => [[], 'success', [null, null, null]],
-    'no 10-bit' => [['main10'], 'warning', [null, null, 'No usable encoding profile found.']],
-    'nothing' => [['h264_vaapi', 'hevc_vaapi'], 'error', array_fill(0, 3, 'No usable encoding profile found.')],
+    'everything' => [[], 'success', [null, null, null, null]],
+    'no 10-bit' => [['main10'], 'warning', [null, null, 'No usable encoding profile found.', null]],
+    'no AV1' => [['av1_vaapi'], 'warning', [null, null, null, 'No usable encoding profile found.']],
+    'nothing' => [['h264_vaapi', 'hevc_vaapi', 'av1_vaapi'], 'error', array_fill(0, 4, 'No usable encoding profile found.')],
 ]);
 
 test('picks the filters that fit the brand of the card, and only when it also decodes', function (string $vendor, bool $decoding, ?HardwareFilters $filters) {
@@ -105,7 +106,7 @@ test('also tests the filters of a card when they are on', function () {
 
     $this->postJson(route('settings.encoding.test'), ['hardware_encoder' => "vaapi:{$card}", 'hardware_decoding' => true, 'hardware_filters' => true])
         ->assertJsonPath('status', 'warning')
-        ->assertJsonPath('formats.3', ['label' => 'Hardware filters', 'problem' => 'No Vulkan devices found.']);
+        ->assertJsonPath('formats.4', ['label' => 'Hardware filters', 'problem' => 'No Vulkan devices found.']);
 });
 
 test('explains why a card cannot be used at all', function () {

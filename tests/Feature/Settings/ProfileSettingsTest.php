@@ -608,6 +608,28 @@ test('saves the CRF range for smart quality, updates rules_hash, and resets buil
     expect($universal->fresh()->rules_hash)->toBe($originalHash);
 });
 
+test('saves an AV1 profile, and only then accepts a CRF above 51', function (string $videoCodec, bool $accepted) {
+    $response = $this->actingAs(User::factory()->create())
+        ->post(route('settings.profiles.store'), validProfilePayload(['name' => 'Small', 'video_codec' => $videoCodec, 'hdr_mode' => 'keep', 'video_crf' => 55]));
+
+    if (! $accepted) {
+        $response->assertSessionHasErrors('video_crf');
+
+        return;
+    }
+
+    $response->assertSessionHasNoErrors();
+    $profile = Profile::query()->where('name', 'Small')->firstOrFail()->toPlaybackProfile();
+
+    expect($profile->videoCodec->value)->toBe($videoCodec)
+        ->and($profile->videoCrf)->toBe(55)
+        ->and($profile->hdrMode)->toBe(HdrMode::Keep);
+})->with([
+    'AV1' => ['h264_hevc_av1', true],
+    'AV1 only' => ['av1', true],
+    'H.265' => ['h264_hevc', false],
+]);
+
 test('refuses a CRF range without any value in it', function (array $range, string $field) {
     $this->actingAs(User::factory()->create())
         ->post(route('settings.profiles.store'), validProfilePayload(['name' => 'Range', 'smart_quality' => true, ...$range]))

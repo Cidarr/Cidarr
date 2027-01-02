@@ -124,8 +124,9 @@ final readonly class EncodeScenes
             $report();
 
             $example = $waiting->firstOrFail();
+            $exampleCrf = CrfSearch::firstGuess($this->maxCrf($command));
             Log::debug('Every scene is encoded like this: '.CommandLine::format(
-                $this->encodeArguments($example, $command, $this->sourceArguments($example, $command, $video), CrfSearch::FIRST_GUESS, $this->testPath($directory, $example, CrfSearch::FIRST_GUESS)),
+                $this->encodeArguments($example, $command, $this->sourceArguments($example, $command, $video), $exampleCrf, $this->testPath($directory, $example, $exampleCrf)),
             ));
 
             $encodedVideo = null;
@@ -225,6 +226,7 @@ final readonly class EncodeScenes
             instructions: [
                 'frameCount' => $scene->frameCount,
                 'target' => $profile->smartQualityTarget,
+                'maxCrf' => $this->maxCrf($command),
                 'encode' => collect($this->encodeArguments($scene, $command, [...$source, '-map', '0:0'], '{crf}', '{output}'))
                     ->skip(1)
                     ->map(fn (string $argument): string => Str::replaceMatches('/(^|:)pools=\d+/', "\$1pools={$threads}", $argument))
@@ -268,7 +270,7 @@ final readonly class EncodeScenes
 
         $workers = $this->benchmarkSceneWorkers->handle(
             $directory,
-            fn (string $path): Generator => $this->withRetries($clip, fn (): Generator => $this->encode($clip, $this->encodeArguments($clip, $command, $this->sourceArguments($clip, $command, $video), CrfSearch::FIRST_GUESS, $path)), fn () => $report(1)),
+            fn (string $path): Generator => $this->withRetries($clip, fn (): Generator => $this->encode($clip, $this->encodeArguments($clip, $command, $this->sourceArguments($clip, $command, $video), CrfSearch::firstGuess($this->maxCrf($command)), $path)), fn () => $report(1)),
             $report,
             $onStart,
             $control,
@@ -427,7 +429,11 @@ final readonly class EncodeScenes
      */
     private function findBestTest(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, string $directory, int $scoreThreads, ?VideoStream &$encodedVideo, SceneProgress $progress, ProcessPool $pool): Generator
     {
-        $search = new CrfSearch((float) $profile->smartQualityTarget, ...($command->hardware !== null ? [$command->hardware->qualityStep()] : []));
+        $search = new CrfSearch(
+            (float) $profile->smartQualityTarget,
+            $command->hardware?->qualityStep((string) $command->qualityOption(), $command->encodesAv1()) ?? 0.25,
+            $this->maxCrf($command),
+        );
         $pathFor = fn (float $crf): string => $this->testPath($directory, $scene, $crf);
         $tested = collect();
         $encodeSeconds = 0.0;
@@ -457,6 +463,11 @@ final readonly class EncodeScenes
         $this->logScene($scene, $search, $best['crf'], $path, $progress->sceneCount(), $encodeSeconds, $scoreSeconds);
 
         return ['path' => $path, ...$best];
+    }
+
+    private function maxCrf(FfmpegCommand $command): float
+    {
+        return $command->encodesAv1() ? CrfSearch::MAX_AV1_CRF : CrfSearch::MAX_CRF;
     }
 
     private function logScene(Scene $scene, CrfSearch $search, float $crf, string $path, int $sceneCount, float $encodeSeconds, float $scoreSeconds): void
@@ -577,15 +588,19 @@ final readonly class EncodeScenes
         $options = $command->videoEncoderOptions();
         $filter = $this->sceneFilter($scene, $command->pictureFilter());
         $qualityOption = $command->qualityOption() ?? '-crf:v:0';
+        $encoder = $command->optionValue('-c:v:0');
+        $quality = [$qualityOption, (string) $crf];
 
         if ($command->hardware !== null) {
-            ['filter' => $sceneFilter, 'quality' => $crf] = $command->hardware->sceneQuality($qualityOption, (float) $crf, $command->encodesTenBit());
+            ['filter' => $sceneFilter, 'quality' => $sceneQuality] = $command->hardware->sceneQuality($qualityOption, (float) $command->qualityValue((float) $crf), $command->encodesTenBit(), $command->encodesAv1());
+            $quality = [$qualityOption, (string) $sceneQuality];
             $filter = collect([$filter, $sceneFilter])->filter()->join(',');
             $options->push('-g:v:0', (string) $scene->frameCount); // leaves one keyframe, at the start of the scene
-        } elseif ($command->optionValue('-c:v:0') === 'libx265') {
-            $x265Params = collect([$command->optionValue('-x265-params:v:0'), 'keyint=-1:scenecut=0:log-level=error'])->filter()->join(':'); // keyint=-1 and scenecut=0 leave one keyframe, at the start of the scene
-            $position = $options->search('-x265-params:v:0', true);
-            $options = ($position === false ? $options : $options->forget([$position, $position + 1])->values())->push('-x265-params:v:0', $x265Params);
+        } elseif ($encoder === 'libx265') {
+            $options = $this->withEncoderParams($options, '-x265-params:v:0', 'keyint=-1:scenecut=0:log-level=error'); // keyint=-1 and scenecut=0 leave one keyframe, at the start of the scene
+        } elseif ($encoder === 'libsvtav1') {
+            $options = $this->withEncoderParams($options, '-svtav1-params:v:0', "keyint=-1:scd=0:crf={$crf}"); // keyint=-1 and scd=0 leave one keyframe, at the start of the scene, and ffmpeg's own -crf rounds to whole numbers for SVT-AV1
+            $quality = [];
         } else {
             $options->push('-x264-params:v:0', 'stitchable=1:keyint=infinite:scenecut=0'); // stitchable keeps the stream headers independent of the CRF, so scenes can be joined; the other two leave one keyframe, at the start of the scene
         }
@@ -601,10 +616,23 @@ final readonly class EncodeScenes
             ...$sourceArguments,
             '-filter:v:0', $filter,
             ...$options->all(),
-            $qualityOption, (string) $crf,
+            ...$quality,
             '-f', 'mp4',
             $path,
         ];
+    }
+
+    /**
+     * @param  Collection<int, string>  $options
+     * @return Collection<int, string>
+     */
+    private function withEncoderParams(Collection $options, string $option, string $params): Collection
+    {
+        $position = $options->search($option, true);
+
+        return $position === false
+            ? $options->push($option, $params)
+            : $options->put($position + 1, "{$options->get($position + 1)}:{$params}");
     }
 
     private function sceneFilter(Scene $scene, ?string $pictureFilter): string

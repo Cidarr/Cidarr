@@ -664,7 +664,7 @@ class Profile extends Model
     {
         $container = $this->container ?? ContainerFormat::Mp4;
         $videoCodec = $this->video_codec ?? VideoCodec::H264;
-        $hdrMode = $videoCodec->allowsHevc() ? ($this->hdr_mode ?? HdrMode::Tonemap) : HdrMode::Tonemap;
+        $hdrMode = $videoCodec->allowsHdr() ? ($this->hdr_mode ?? HdrMode::Tonemap) : HdrMode::Tonemap;
         $audioMode = $this->audio_mode ?? AudioMode::Universal;
         $audioLanguageMode = $this->audio_language_mode ?? AudioLanguageMode::All;
         $subtitleMode = $this->subtitle_mode ?? SubtitleMode::Embedded;

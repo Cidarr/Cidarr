@@ -57,7 +57,7 @@ type BitrateLimits = {
 };
 
 type ContainerValue = 'mp4' | 'mkv';
-type VideoCodecValue = 'h264' | 'h264_hevc' | 'hevc';
+type VideoCodecValue = 'h264' | 'h264_hevc' | 'hevc' | 'h264_hevc_av1' | 'av1';
 type HdrModeValue = 'tonemap' | 'keep';
 type AudioModeValue = 'universal' | 'stereo_only' | 'copy';
 type AudioLanguageModeValue = 'all' | 'keep' | 'skip';
@@ -124,11 +124,13 @@ type FrameRateChoice = '30' | '60' | 'unlimited';
 const props = defineProps<{
     profiles: ProfileItem[];
     presets: string[];
+    svtAv1Presets: Record<string, number>;
     smartQualityTargets: SmartQualityTargetOption[];
     smartQualityCrfLimits: {
         processorMinimum: number;
         hardwareMinimum: number;
         maximum: number;
+        av1Maximum: number;
     };
     stereoBitrateOptions: number[];
     availableTags: string[];
@@ -383,12 +385,39 @@ const subtitleModeOptions = computed<
     },
 ]);
 
-const allowsHevc = computed(() => form.video_codec !== 'h264');
+const videoCodecLabels: Record<VideoCodecValue, string> = {
+    h264: 'H.264',
+    h264_hevc: 'H.264 / H.265',
+    hevc: 'H.265 only',
+    h264_hevc_av1: 'H.264 / H.265 / AV1',
+    av1: 'AV1 only',
+};
 
-const keepsHdr = computed(() => allowsHevc.value && form.hdr_mode === 'keep');
+const videoCodecBadges: Partial<Record<VideoCodecValue, string>> = {
+    h264_hevc: 'H.265',
+    hevc: 'H.265 only',
+    h264_hevc_av1: 'AV1',
+    av1: 'AV1 only',
+};
+
+const targetCodec = computed<'h264' | 'hevc' | 'av1'>(() => {
+    if (form.video_codec === 'h264') {
+        return 'h264';
+    }
+
+    return ['hevc', 'h264_hevc'].includes(form.video_codec) ? 'hevc' : 'av1';
+});
+
+const targetCodecLabel = computed(
+    () => ({ h264: 'H.264', hevc: 'H.265', av1: 'AV1' })[targetCodec.value],
+);
+
+const allowsHdr = computed(() => targetCodec.value !== 'h264');
+
+const keepsHdr = computed(() => allowsHdr.value && form.hdr_mode === 'keep');
 
 const usesTargetBitrate = computed(
-    () => form.target_bitrate && !allowsHevc.value,
+    () => form.target_bitrate && targetCodec.value === 'h264',
 );
 
 const offersTargetBitrate = computed(
@@ -465,7 +494,7 @@ const qualityModeOptions = computed(() => {
             title: 'Target Bitrate',
             useCase: 'Best for predictable file sizes',
             description: 'Aims for the same average bitrate in every video.',
-            unavailable: allowsHevc.value
+            unavailable: allowsHdr.value
                 ? 'Only available when the video codec is H.264.'
                 : null,
             isAdvanced: true,
@@ -621,7 +650,11 @@ const presetHelpText = computed(() => {
         return 'Slower presets keep more detail at the same file size.';
     }
 
-    return `Slower ${allowsHevc.value ? 'H.265 (x265)' : 'H.264 (x264)'} presets compress better at the same quality — slow makes files roughly 10% smaller than medium.`;
+    if (targetCodec.value === 'av1') {
+        return 'Slower presets compress a little better at the same quality. The numbers are the presets of SVT-AV1, the AV1 encoder, which is much faster than x265 at the same speed.';
+    }
+
+    return `Slower ${targetCodec.value === 'hevc' ? 'H.265 (x265)' : 'H.264 (x264)'} presets compress better at the same quality — slow makes files roughly 10% smaller than medium.`;
 });
 
 const presetLabels = computed<Record<string, string>>(() => ({
@@ -631,20 +664,38 @@ const presetLabels = computed<Record<string, string>>(() => ({
     faster: 'Faster — quick with mild size increase',
     fast: 'Fast — quicker than medium, near-identical size',
     medium: 'Medium — balanced speed and size (recommended)',
-    slow: allowsHevc.value
-        ? 'Slow — ~10% smaller files, ~2–3× slower on H.265'
-        : 'Slow — ~10% smaller files, ~2× slower',
-    slower: allowsHevc.value
-        ? 'Slower — small extra savings, very heavy on H.265 CPU'
-        : 'Slower — modest extra savings, much slower',
-    veryslow: allowsHevc.value
-        ? 'Very slow — diminishing returns, extremely slow on H.265'
-        : 'Very slow — tiny extra savings, extremely slow',
+    ...{
+        h264: {
+            slow: 'Slow — ~10% smaller files, ~2× slower',
+            slower: 'Slower — modest extra savings, much slower',
+            veryslow: 'Very slow — tiny extra savings, extremely slow',
+        },
+        hevc: {
+            slow: 'Slow — ~10% smaller files, ~2–3× slower on H.265',
+            slower: 'Slower — small extra savings, very heavy on H.265 CPU',
+            veryslow:
+                'Very slow — diminishing returns, extremely slow on H.265',
+        },
+        av1: {
+            slow: 'Slow — slightly smaller files, a bit slower',
+            slower: 'Slower — small extra savings, ~1.5× slower than medium',
+            veryslow: 'Very slow — tiny extra savings, much slower',
+        },
+    }[targetCodec.value],
 }));
 
 const encodesOnCard = computed(
     () => effectiveHardwareEncoder.value !== PROCESSOR,
 );
+
+function presetLabel(preset: string): string {
+    const label = presetLabels.value[preset] ?? preset;
+    const svtAv1Preset = props.svtAv1Presets[preset];
+
+    return targetCodec.value === 'av1' && svtAv1Preset !== undefined
+        ? label.replace(' — ', ` (preset ${svtAv1Preset}) — `)
+        : label;
+}
 
 const lowestAutomaticCrf = computed(() =>
     encodesOnCard.value
@@ -652,31 +703,48 @@ const lowestAutomaticCrf = computed(() =>
         : props.smartQualityCrfLimits.processorMinimum,
 );
 
-const crfGuide = computed(() =>
-    allowsHevc.value
-        ? {
-              codec: 'H.265',
-              usual: '20–25',
-              suggested: 24,
-              low: lowestAutomaticCrf.value + 2,
-              high: 30,
-          }
-        : {
-              codec: 'H.264',
-              usual: '18–23',
-              suggested: 22,
-              low: lowestAutomaticCrf.value,
-              high: 28,
-          },
+const highestAutomaticCrf = computed(() =>
+    targetCodec.value === 'av1'
+        ? props.smartQualityCrfLimits.av1Maximum
+        : props.smartQualityCrfLimits.maximum,
+);
+
+const highestCrf = computed(() => (targetCodec.value === 'av1' ? 63 : 51));
+
+const crfGuide = computed(
+    () =>
+        ({
+            h264: {
+                usual: '18–23',
+                suggested: 22,
+                low: lowestAutomaticCrf.value,
+                high: 28,
+                comparison: null,
+            },
+            hevc: {
+                usual: '20–25',
+                suggested: 24,
+                low: lowestAutomaticCrf.value + 2,
+                high: 30,
+                comparison:
+                    'That is about 2 higher than for H.264 at a similar quality.',
+            },
+            av1: {
+                usual: '25–35',
+                suggested: 30,
+                low: lowestAutomaticCrf.value + 2,
+                high: 38,
+                comparison:
+                    'AV1 uses a longer scale than H.264 and H.265, so its numbers are higher at a similar quality.',
+            },
+        })[targetCodec.value],
 );
 
 const crfHelpText = computed(() =>
     [
-        'Constant Rate Factor (1–51). Lower numbers keep more detail and make larger files.',
-        `For ${crfGuide.value.codec}, ${crfGuide.value.usual} suits most videos, and ${crfGuide.value.suggested} is a good start.`,
-        allowsHevc.value
-            ? 'That is about 2 higher than for H.264 at a similar quality.'
-            : null,
+        `Constant Rate Factor (1–${highestCrf.value}). Lower numbers keep more detail and make larger files.`,
+        `For ${targetCodecLabel.value}, ${crfGuide.value.usual} suits most videos, and ${crfGuide.value.suggested} is a good start.`,
+        crfGuide.value.comparison,
         encodesOnCard.value
             ? 'A graphics card often needs a lower number for the same quality.'
             : null,
@@ -691,11 +759,11 @@ const crfWarning = computed(() => {
     }
 
     if (form.video_crf <= crfGuide.value.low) {
-        return `CRF ${form.video_crf} is very low for ${crfGuide.value.codec}. Files can become larger than the original with little visible benefit.`;
+        return `CRF ${form.video_crf} is very low for ${targetCodecLabel.value}. Files can become larger than the original with little visible benefit.`;
     }
 
     if (form.video_crf >= crfGuide.value.high) {
-        return `CRF ${form.video_crf} is high for ${crfGuide.value.codec}. Dark or fast-moving scenes can show visible blocks or banding.`;
+        return `CRF ${form.video_crf} is high for ${targetCodecLabel.value}. Dark or fast-moving scenes can show visible blocks or banding.`;
     }
 
     return null;
@@ -726,7 +794,7 @@ const crfRangeWarnings = computed(() => {
         form.smart_quality_max_crf > crfGuide.value.high + 2
     ) {
         warnings.push(
-            `A maximum above ${crfGuide.value.high + 2} is high for ${crfGuide.value.codec}. The samples can reach your target while dark or fast-moving scenes elsewhere show visible blocks or banding.`,
+            `A maximum above ${crfGuide.value.high + 2} is high for ${targetCodecLabel.value}. The samples can reach your target while dark or fast-moving scenes elsewhere show visible blocks or banding.`,
         );
     }
 
@@ -739,7 +807,7 @@ const presetWarning = computed(() => {
     }
 
     if (form.video_preset === 'veryslow') {
-        if (allowsHevc.value) {
+        if (targetCodec.value === 'hevc') {
             return usesSmartQuality.value
                 ? 'Very slow on H.265 (x265) can take 5–10× longer than medium for only a few percent smaller files, and Smart Quality sampling will also take several minutes per file. Slow is usually a much better trade-off.'
                 : 'Very slow on H.265 (x265) can take 5–10× longer than medium for only a few percent smaller files. Slow is usually a much better trade-off.';
@@ -750,7 +818,7 @@ const presetWarning = computed(() => {
             : 'Very slow takes significantly longer than slow for only a few percent smaller files. Slow or slower is usually a better trade-off.';
     }
 
-    if (form.video_preset === 'slower' && allowsHevc.value) {
+    if (form.video_preset === 'slower' && targetCodec.value === 'hevc') {
         return usesSmartQuality.value
             ? 'Slower on H.265 (x265) is very CPU-intensive and makes Smart Quality sampling noticeably slower. Slow usually gives almost the same size in half the time.'
             : 'Slower on H.265 (x265) is very CPU-intensive. Slow usually gives almost the same size in half the time.';
@@ -759,10 +827,14 @@ const presetWarning = computed(() => {
     return null;
 });
 
-const forceHevc = computed<boolean>({
-    get: () => form.video_codec === 'hevc',
+const convertsOlderCodecs = computed<boolean>({
+    get: () => ['hevc', 'av1'].includes(form.video_codec),
     set: (value) => {
-        changeVideoCodec(value ? 'hevc' : 'h264_hevc');
+        if (targetCodec.value === 'av1') {
+            changeVideoCodec(value ? 'av1' : 'h264_hevc_av1');
+        } else {
+            changeVideoCodec(value ? 'hevc' : 'h264_hevc');
+        }
     },
 });
 
@@ -776,8 +848,12 @@ function changeVideoCodec(codec: VideoCodecValue): void {
     }
 }
 
-function selectVideoCodecGroup(group: 'h264' | 'hevc'): void {
-    if (group === 'h264') {
+function selectTargetCodec(codec: 'h264' | 'hevc' | 'av1'): void {
+    if (codec === targetCodec.value) {
+        return;
+    }
+
+    if (codec === 'h264') {
         changeVideoCodec('h264');
         form.hdr_mode = 'tonemap';
         form.convert_dv_profile_5 = false;
@@ -785,9 +861,7 @@ function selectVideoCodecGroup(group: 'h264' | 'hevc'): void {
         return;
     }
 
-    if (form.video_codec === 'h264') {
-        changeVideoCodec('h264_hevc');
-    }
+    changeVideoCodec(codec === 'hevc' ? 'h264_hevc' : 'h264_hevc_av1');
 }
 
 const burnInNotNeeded = computed(
@@ -871,8 +945,8 @@ const computedLevel = computed(() => {
 });
 
 const resolutionHelpText = computed(() =>
-    showAdvancedSettings.value
-        ? `Videos above this size are scaled down. Resulting ${allowsHevc.value ? 'H.265 / H.264' : 'H.264'} ceiling: Level ${computedLevel.value}.`
+    showAdvancedSettings.value && form.video_codec !== 'av1'
+        ? `Videos above this size are scaled down. Resulting ${allowsHdr.value ? 'H.265 / H.264' : 'H.264'} ceiling: Level ${computedLevel.value}.`
         : 'Videos above this size are scaled down.',
 );
 
@@ -887,6 +961,8 @@ const videoOutcomePreview = computed(() => {
         h264: 'H.264',
         hevc: 'H.265',
         h264_hevc: 'H.264 and H.265',
+        h264_hevc_av1: 'H.264, H.265 and AV1',
+        av1: 'AV1',
     }[form.video_codec];
     const [highestTier] = targetBitrateTiers.value;
     const size =
@@ -919,7 +995,7 @@ const videoOutcomePreview = computed(() => {
         ? 'HDR and Dolby Vision become SDR.'
         : `HDR is kept. Dolby Vision is kept too, but becomes HDR10 when the video has to be converted.${form.convert_dv_profile_5 ? ' Dolby Vision Profile 5 always becomes SDR.' : ''}`;
 
-    return `Result: Only ${keptCodecs} videos${limits ? ` up to ${limits}` : ''} stay as they are${bitrateCondition}. Everything else is converted to ${allowsHevc.value ? 'H.265' : 'H.264'} ${quality}${peakLimit}. ${hdr}`;
+    return `Result: Only ${keptCodecs} videos${limits ? ` up to ${limits}` : ''} stay as they are${bitrateCondition}. Everything else is converted to ${targetCodecLabel.value} ${quality}${peakLimit}. ${hdr}`;
 });
 
 const liveSummary = computed(() => {
@@ -1017,14 +1093,9 @@ const liveSummary = computed(() => {
         }
     }
 
-    const codecLabel =
-        form.video_codec === 'hevc'
-            ? 'H.265 only'
-            : form.video_codec === 'h264_hevc'
-              ? 'H.264 / H.265'
-              : 'H.264';
+    const codecLabel = videoCodecLabels[form.video_codec];
     const hdrLabel =
-        allowsHevc.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
+        allowsHdr.value && form.hdr_mode === 'keep' ? ' · HDR / DV' : '';
 
     const qualityLabel = usesTargetBitrate.value
         ? `${form[targetBitrateTiers.value[0].field]} kb/s (${form.video_preset})`
@@ -1434,18 +1505,6 @@ function frameRateLabel(profile: ProfileItem): string {
     return `≤ ${profile.maxFrameRate} fps`;
 }
 
-function videoCodecSummary(profile: ProfileItem): string {
-    if (profile.videoCodec === 'hevc') {
-        return 'H.265 only';
-    }
-
-    if (profile.videoCodec === 'h264_hevc') {
-        return 'H.264 / H.265';
-    }
-
-    return 'H.264';
-}
-
 const builtInDescriptions: Record<string, string> = {
     universal:
         'Plays on almost every device, browser, phone and older TV — H.264 MP4 up to 1080p SDR with Smart Quality (95/100 auto-CRF) and a default AAC stereo track.',
@@ -1523,10 +1582,15 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     class="mb-2.5 text-xs text-muted-foreground"
                                 >
                                     {{ profile.container.toUpperCase() }} ·
-                                    {{ videoCodecSummary(profile) }} · up to L{{
-                                        (profile.maxLevel / 10).toFixed(1)
-                                    }}
-                                    ·
+                                    {{ videoCodecLabels[profile.videoCodec] }} ·
+                                    <template
+                                        v-if="profile.videoCodec !== 'av1'"
+                                    >
+                                        up to L{{
+                                            (profile.maxLevel / 10).toFixed(1)
+                                        }}
+                                        ·
+                                    </template>
                                     {{ qualitySummary(profile) }}
                                     ·
                                     {{ profile.videoPreset }}
@@ -1603,14 +1667,10 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 Customized
                             </Badge>
                             <Badge
-                                v-if="profile.videoCodec !== 'h264'"
+                                v-if="videoCodecBadges[profile.videoCodec]"
                                 variant="secondary"
                             >
-                                {{
-                                    profile.videoCodec === 'hevc'
-                                        ? 'H.265 only'
-                                        : 'H.265'
-                                }}
+                                {{ videoCodecBadges[profile.videoCodec] }}
                             </Badge>
                             <Badge
                                 v-if="
@@ -2048,7 +2108,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 :error="form.errors.video_codec"
                             >
                                 <div
-                                    class="grid grid-cols-1 gap-2.5 sm:grid-cols-2"
+                                    class="grid grid-cols-1 gap-2.5 sm:grid-cols-3"
                                     role="radiogroup"
                                     aria-label="Video codec"
                                 >
@@ -2065,7 +2125,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                                 ? 'border-primary bg-primary/5'
                                                 : 'border-border hover:border-foreground/30'
                                         "
-                                        @click="selectVideoCodecGroup('h264')"
+                                        @click="selectTargetCodec('h264')"
                                     >
                                         <span
                                             class="text-sm font-medium text-foreground"
@@ -2088,15 +2148,15 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     <button
                                         type="button"
                                         role="radio"
-                                        :aria-checked="allowsHevc"
+                                        :aria-checked="targetCodec === 'hevc'"
                                         data-test="profile-video-codec-hevc"
                                         class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         :class="
-                                            allowsHevc
+                                            targetCodec === 'hevc'
                                                 ? 'border-primary bg-primary/5'
                                                 : 'border-border hover:border-foreground/30'
                                         "
-                                        @click="selectVideoCodecGroup('hevc')"
+                                        @click="selectTargetCodec('hevc')"
                                     >
                                         <span
                                             class="text-sm font-medium text-foreground"
@@ -2117,35 +2177,97 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             to H.265.
                                         </span>
                                     </button>
+
+                                    <button
+                                        type="button"
+                                        role="radio"
+                                        :aria-checked="targetCodec === 'av1'"
+                                        data-test="profile-video-codec-av1"
+                                        class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                        :class="
+                                            targetCodec === 'av1'
+                                                ? 'border-primary bg-primary/5'
+                                                : 'border-border hover:border-foreground/30'
+                                        "
+                                        @click="selectTargetCodec('av1')"
+                                    >
+                                        <span
+                                            class="text-sm font-medium text-foreground"
+                                        >
+                                            AV1
+                                        </span>
+                                        <span
+                                            class="text-xs font-medium text-foreground/80"
+                                        >
+                                            Best for the smallest files on newer
+                                            devices
+                                        </span>
+                                        <span
+                                            class="text-xs leading-snug text-muted-foreground"
+                                        >
+                                            Keeps H.264, H.265 and AV1; converts
+                                            older codecs to AV1 (10-bit).
+                                        </span>
+                                    </button>
                                 </div>
 
+                                <Alert
+                                    v-if="targetCodec === 'av1'"
+                                    class="mt-2.5 border-warning/40 bg-warning/10 py-2 text-xs"
+                                    data-test="profile-av1-device-warning"
+                                >
+                                    <FontAwesomeIcon
+                                        :icon="faTriangleExclamation"
+                                        class="text-warning"
+                                    />
+                                    <AlertDescription class="text-xs">
+                                        Not every device plays AV1. In Jellyfin,
+                                        Chrome, Edge, Firefox, Android, Roku and
+                                        Kodi do, Safari only on some Apple
+                                        devices, and the iOS app doesn't. On
+                                        other devices, your media server has to
+                                        convert the video while you watch.
+                                    </AlertDescription>
+                                </Alert>
+
                                 <div
-                                    v-if="allowsHevc"
+                                    v-if="allowsHdr"
                                     class="mt-2.5 ml-2 border-l-2 border-border/70 py-1 pl-3.5"
                                 >
                                     <label
-                                        for="profile_force_hevc"
+                                        for="profile_converts_older_codecs"
                                         class="flex cursor-pointer items-start gap-2.5"
                                     >
                                         <Checkbox
-                                            id="profile_force_hevc"
-                                            v-model="forceHevc"
+                                            id="profile_converts_older_codecs"
+                                            v-model="convertsOlderCodecs"
                                             class="mt-0.5"
-                                            data-test="profile-force-hevc-checkbox"
+                                            data-test="profile-converts-older-codecs-checkbox"
                                         />
                                         <span class="flex flex-col">
                                             <span
                                                 class="text-sm font-medium text-foreground"
                                             >
-                                                Also convert H.264 to H.265
+                                                {{
+                                                    targetCodec === 'av1'
+                                                        ? 'Also convert H.264 and H.265 to AV1'
+                                                        : 'Also convert H.264 to H.265'
+                                                }}
                                             </span>
                                             <span
                                                 class="text-xs text-muted-foreground"
                                             >
-                                                Re-encodes existing H.264 files
-                                                to H.265 to save disk space.
-                                                Takes longer and re-encodes
-                                                already-compatible files.
+                                                Re-encodes existing
+                                                {{
+                                                    targetCodec === 'av1'
+                                                        ? 'H.264 and H.265'
+                                                        : 'H.264'
+                                                }}
+                                                files to
+                                                {{ targetCodecLabel }} to save
+                                                disk space. Takes longer and
+                                                re-encodes already-compatible
+                                                files.
                                             </span>
                                         </span>
                                     </label>
@@ -2202,18 +2324,18 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         type="button"
                                         role="radio"
                                         :aria-checked="form.hdr_mode === 'keep'"
-                                        :disabled="!allowsHevc"
+                                        :disabled="!allowsHdr"
                                         data-test="profile-hdr-mode-keep"
                                         class="flex flex-col gap-1 rounded-md border p-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                                         :class="
-                                            !allowsHevc
+                                            !allowsHdr
                                                 ? 'cursor-not-allowed border-border opacity-60'
                                                 : form.hdr_mode === 'keep'
                                                   ? 'border-primary bg-primary/5'
                                                   : 'border-border hover:border-foreground/30'
                                         "
                                         @click="
-                                            if (allowsHevc) {
+                                            if (allowsHdr) {
                                                 form.hdr_mode = 'keep';
                                             }
                                         "
@@ -2238,11 +2360,11 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 </div>
 
                                 <p
-                                    v-if="!allowsHevc"
+                                    v-if="!allowsHdr"
                                     class="mt-2 text-xs text-muted-foreground"
                                 >
                                     Keeping HDR &amp; Dolby Vision requires
-                                    H.265 / HEVC.
+                                    H.265 or AV1.
                                     <button
                                         type="button"
                                         class="ml-1 font-medium text-link underline underline-offset-2 hover:text-link-hover"
@@ -2259,7 +2381,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 <Alert
                                     v-else-if="
                                         form.hdr_mode === 'keep' &&
-                                        form.container === 'mp4'
+                                        form.container === 'mp4' &&
+                                        form.video_codec !== 'av1'
                                     "
                                     class="mt-3 border-info/30 bg-info/10"
                                     data-test="hdr-keep-container-note"
@@ -2277,7 +2400,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                 <div
                                     v-if="
                                         showAdvancedSettings &&
-                                        allowsHevc &&
+                                        allowsHdr &&
                                         form.hdr_mode === 'keep'
                                     "
                                     class="mt-2.5 ml-2 border-l-2 border-border/70 py-1 pl-3.5"
@@ -2567,7 +2690,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                         v-model.number="form.video_crf"
                                         type="number"
                                         min="1"
-                                        max="51"
+                                        :max="highestCrf"
                                         required
                                         data-test="profile-crf-input"
                                     />
@@ -2744,7 +2867,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                                     "
                                                     type="number"
                                                     min="1"
-                                                    max="51"
+                                                    :max="highestCrf"
                                                     :placeholder="`Automatic (${lowestAutomaticCrf})`"
                                                     data-test="profile-smart-quality-min-crf"
                                                 />
@@ -2763,8 +2886,8 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                                     "
                                                     type="number"
                                                     min="1"
-                                                    max="51"
-                                                    :placeholder="`Automatic (${smartQualityCrfLimits.maximum})`"
+                                                    :max="highestCrf"
+                                                    :placeholder="`Automatic (${highestAutomaticCrf})`"
                                                     data-test="profile-smart-quality-max-crf"
                                                 />
                                             </div>
@@ -2773,11 +2896,11 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             class="text-xs text-muted-foreground"
                                         >
                                             The CRF values Smart Quality can
-                                            choose from (1–51). Leave empty for
-                                            automatic. A lower minimum reaches
-                                            your target more often but makes
-                                            larger files. A wider range takes
-                                            longer to test.
+                                            choose from (1–{{ highestCrf }}).
+                                            Leave empty for automatic. A lower
+                                            minimum reaches your target more
+                                            often but makes larger files. A
+                                            wider range takes longer to test.
                                         </p>
                                         <Alert
                                             v-for="warning in crfRangeWarnings"
@@ -2911,7 +3034,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             :key="preset"
                                             :value="preset"
                                         >
-                                            {{ presetLabels[preset] ?? preset }}
+                                            {{ presetLabel(preset) }}
                                         </SelectItem>
                                     </SelectContent>
                                 </Select>

@@ -86,11 +86,13 @@ class ProfileController extends Controller
                 'seriesCount' => (int) ($profile->getAttribute('series_count') ?? 0),
             ])->values()->all(),
             'presets' => PlaybackProfile::VIDEO_PRESETS,
+            'svtAv1Presets' => PlaybackProfile::SVT_AV1_PRESETS,
             'smartQualityTargets' => PlaybackProfile::SMART_QUALITY_TARGETS,
             'smartQualityCrfLimits' => [
                 'processorMinimum' => FindOptimalCrf::MIN_CRF,
                 'hardwareMinimum' => FindOptimalCrf::MIN_HARDWARE_CRF,
                 'maximum' => FindOptimalCrf::MAX_CRF,
+                'av1Maximum' => FindOptimalCrf::MAX_AV1_CRF,
             ],
             'stereoBitrateOptions' => PlaybackProfile::STEREO_BITRATE_OPTIONS,
             'availableTags' => $this->availableArrTags($profiles),
@@ -226,7 +228,7 @@ class ProfileController extends Controller
             ? ContainerFormat::from($request->string('container')->toString())
             : ($existing !== null ? $existing->container : $defaults->container);
 
-        $hdrMode = $videoCodec->allowsHevc()
+        $hdrMode = $videoCodec->allowsHdr()
             ? ($request->has('hdr_mode')
                 ? HdrMode::from($request->string('hdr_mode')->toString())
                 : ($existing !== null ? $existing->hdr_mode : $defaults->hdrMode))

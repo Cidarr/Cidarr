@@ -148,11 +148,7 @@ final readonly class CheckPlaybackCompatibility
 
         $isH264 = $video->codec === 'h264';
         $isHevc = $video->codec === 'hevc';
-        $codecPassed = match ($profile->videoCodec) {
-            VideoCodec::H264 => $isH264,
-            VideoCodec::H264OrHevc => $isH264 || $isHevc,
-            VideoCodec::Hevc => $isHevc,
-        };
+        $codecPassed = $profile->videoCodec->keeps($video->codec);
         $longSide = max($video->width, $video->height);
         $shortSide = min($video->width, $video->height);
         $frameRate = $video->frameRate?->value() ?? 0.0;
@@ -161,14 +157,14 @@ final readonly class CheckPlaybackCompatibility
             || ($longSide <= $profile->maxLongSide && $shortSide <= $profile->maxShortSide);
         $frameRatePassed = $profile->maxFrameRate === null
             || $frameRate <= $profile->maxFrameRate + 0.01;
-        $allowsTenBit = $profile->videoCodec->allowsHevc() && ! $isH264;
+        $allowsTenBit = $profile->videoCodec->allowsHdr() && ! $isH264;
         $bitDepthPassed = $allowsTenBit
             ? in_array($video->bitDepth, [8, 10], true)
             : $video->bitDepth === 8;
         $chromaPassed = $video->chromaSubsampling === ChromaSubsampling::Yuv420;
         $interlaced = $video->fieldOrder->isInterlaced() || $video->firstFrameInterlaced === true;
         $anamorphic = $video->isAnamorphic();
-        $keepHdr = $profile->hdrMode === HdrMode::Keep && $profile->videoCodec->allowsHevc();
+        $keepHdr = $profile->hdrMode === HdrMode::Keep && $profile->videoCodec->allowsHdr();
         $isRejectedDv5 = $video->dynamicRange === DynamicRange::DolbyVision
             && $video->dolbyVisionProfile === 5
             && $profile->convertDvProfile5;
@@ -180,15 +176,17 @@ final readonly class CheckPlaybackCompatibility
                 $codecPassed,
                 $codecPassed
                     ? MediaLabel::codec($video->codec)
-                    : match ($profile->videoCodec) {
-                        VideoCodec::H264 => 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.264.',
-                        VideoCodec::H264OrHevc => 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.264 or H.265.',
-                        VideoCodec::Hevc => 'The video is '.MediaLabel::codec($video->codec).'; it needs to be H.265 (HEVC).',
-                    },
+                    : 'The video is '.MediaLabel::codec($video->codec).'; it needs to be '.match ($profile->videoCodec) {
+                        VideoCodec::H264 => 'H.264',
+                        VideoCodec::H264OrHevc => 'H.264 or H.265',
+                        VideoCodec::Hevc => 'H.265 (HEVC)',
+                        VideoCodec::H264OrHevcOrAv1 => 'H.264, H.265 or AV1',
+                        VideoCodec::Av1 => 'AV1',
+                    }.'.',
             ),
         ]);
 
-        if ($isH264 && $profile->videoCodec->allowsH264()) {
+        if ($isH264 && $codecPassed) {
             $profilePassed = in_array($video->profile, $profile->videoProfiles, true);
             $profileLabel = $video->profile !== null && Str::trim($video->profile) !== '' ? $video->profile : null;
             $checks->push(new CompatibilityCheck(
@@ -215,7 +213,7 @@ final readonly class CheckPlaybackCompatibility
             }
         }
 
-        if ($isHevc && $profile->videoCodec->allowsHevc()) {
+        if ($isHevc && $codecPassed) {
             $profilePassed = in_array($video->profile, ['Main', 'Main 10'], true);
             $profileLabel = $video->profile !== null && Str::trim($video->profile) !== '' ? $video->profile : null;
             $checks->push(new CompatibilityCheck(

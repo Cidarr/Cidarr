@@ -30,6 +30,8 @@ final class FindOptimalCrf
 
     public const int MAX_CRF = 30;
 
+    public const int MAX_AV1_CRF = 40;
+
     private const int DEFAULT_MIN_DURATION_SECONDS = 60;
 
     private const int DEFAULT_SAMPLE_COUNT = 5;
@@ -106,7 +108,7 @@ final class FindOptimalCrf
             }
 
             $low = $profile->smartQualityMinCrf ?? ($command->hardware === null ? self::MIN_CRF : self::MIN_HARDWARE_CRF);
-            $high = $profile->smartQualityMaxCrf ?? self::MAX_CRF;
+            $high = $profile->smartQualityMaxCrf ?? ($command->encodesAv1() ? self::MAX_AV1_CRF : self::MAX_CRF);
             $maxPasses = (int) ceil(log($high - $low + 2, 2));
             $bestCrf = null;
             $bestScore = null;
@@ -264,7 +266,7 @@ final class FindOptimalCrf
             '-map', '0:v:0',
             ...($hardware !== null ? ['-filter:v:0', $hardware->uploadFilter($command->encodesTenBit())] : []),
             ...$command->videoEncoderOptions(),
-            Str::before($command->qualityOption() ?? '-crf', ':'), (string) $crf,
+            Str::before($command->qualityOption() ?? '-crf', ':'), $command->qualityValue($crf),
             '-f', 'matroska',
             $encPath,
         ], $onStart, $control);

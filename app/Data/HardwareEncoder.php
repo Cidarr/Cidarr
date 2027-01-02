@@ -12,6 +12,8 @@ final readonly class HardwareEncoder
 
     private const int SHARED_SCENE_QP = 26;
 
+    private const int HIGHEST_AV1_QP = 255;
+
     private const array VULKAN_TO_VAAPI = ['hwmap=derive_device=vaapi', 'format=vaapi', 'scale_vaapi=format=nv12:out_range=tv'];
 
     private const int LOWEST_QSV_H264_BITRATE = 1_000;
@@ -56,9 +58,9 @@ final readonly class HardwareEncoder
         return $this->acceleration->label();
     }
 
-    public function codec(bool $hevc): string
+    public function codec(string $codec): string
     {
-        return ($hevc ? 'hevc' : 'h264')."_{$this->acceleration->value}";
+        return "{$codec}_{$this->acceleration->value}";
     }
 
     /**
@@ -275,6 +277,14 @@ final readonly class HardwareEncoder
     /**
      * @return array<int, string>
      */
+    public function av1ProfileOptions(): array
+    {
+        return $this->acceleration === HardwareAcceleration::Nvenc ? [] : ['-profile:{track}', 'main']; // av1_nvenc has no -profile
+    }
+
+    /**
+     * @return array<int, string>
+     */
     public function withoutClosedCaptionsOptions(): array
     {
         return $this->acceleration === HardwareAcceleration::Vaapi
@@ -285,13 +295,13 @@ final readonly class HardwareEncoder
     /**
      * @return array<int, string>
      */
-    public function qualityOptions(int $quality, ?int $maxBitrate): array
+    public function qualityOptions(int $quality, ?int $maxBitrate, bool $av1 = false): array
     {
         $limit = $maxBitrate === null ? [] : ['-maxrate:{track}', "{$maxBitrate}k", '-bufsize:{track}', ($maxBitrate * 2).'k'];
 
         return match ($this->acceleration) {
             HardwareAcceleration::Vaapi => $maxBitrate === null
-                ? ['-rc_mode:{track}', 'CQP', '-qp:{track}', (string) $quality]
+                ? ['-rc_mode:{track}', 'CQP', '-qp:{track}', (string) ($av1 ? self::av1Qp($quality) : $quality)]
                 : ['-rc_mode:{track}', 'QVBR', '-global_quality:{track}', (string) $quality, '-b:{track}', "{$maxBitrate}k", ...$limit], // CQP ignores -maxrate, and QVBR needs -b:v
             HardwareAcceleration::Qsv => $maxBitrate === null
                 ? ['-global_quality:{track}', (string) $quality]
@@ -319,23 +329,28 @@ final readonly class HardwareEncoder
         ];
     }
 
-    public function qualityStep(): float
+    public static function av1Qp(float $crf): int
     {
-        return $this->acceleration === HardwareAcceleration::Nvenc ? 0.25 : 1.0; // the other encoders only take whole numbers
+        return min(self::HIGHEST_AV1_QP, (int) round($crf * 4)); // av1_vaapi takes the AV1 quantizer itself, from 0 to 255, and SVT-AV1 gets that by multiplying its CRF by 4
+    }
+
+    public function qualityStep(string $qualityOption, bool $av1): float
+    {
+        return $this->acceleration === HardwareAcceleration::Nvenc || ($av1 && $qualityOption === '-qp:v:0') ? 0.25 : 1.0; // the other encoders only take whole numbers
     }
 
     /**
      * @return array{filter: string|null, quality: float}
      */
-    public function sceneQuality(string $qualityOption, float $quality, bool $tenBit): array
+    public function sceneQuality(string $qualityOption, float $quality, bool $tenBit, bool $av1): array
     {
         $upload = $this->filters === null ? $this->uploadFilter($tenBit) : null;
 
-        if ($qualityOption !== '-qp:v:0') {
+        if ($qualityOption !== '-qp:v:0' || $av1) {
             return ['filter' => $upload, 'quality' => $quality];
         }
 
-        // ffmpeg writes -qp into the stream headers, and scenes can only be joined when those are the same.
+        // For H.264 and H.265, ffmpeg writes -qp into the stream headers, and scenes can only be joined when those are the same.
         // So every scene gets the same -qp, and a region that covers the whole picture moves it to the wanted value.
         $range = $tenBit ? 63 : 51;
         $offset = (int) $quality - self::SHARED_SCENE_QP;

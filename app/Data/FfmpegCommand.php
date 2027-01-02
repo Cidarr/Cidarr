@@ -82,9 +82,19 @@ final readonly class FfmpegCommand
         return collect(self::QUALITY_OPTIONS)->first(fn (string $option): bool => $this->arguments->contains($option));
     }
 
+    public function qualityValue(float $crf): string
+    {
+        return (string) ($this->encodesAv1() && $this->qualityOption() === '-qp:v:0' ? HardwareEncoder::av1Qp($crf) : $crf);
+    }
+
     public function encodesTenBit(): bool
     {
-        return $this->optionValue('-profile:v:0') === 'main10';
+        return $this->optionValue('-profile:v:0') === 'main10' || $this->encodesAv1();
+    }
+
+    public function encodesAv1(): bool
+    {
+        return Str::contains((string) $this->optionValue('-c:v:0'), 'av1');
     }
 
     public function pictureFilter(): ?string
@@ -180,7 +190,7 @@ final readonly class FfmpegCommand
         }
 
         $arguments = $this->arguments->values()->all();
-        $arguments[$position + 1] = (string) $crf;
+        $arguments[$position + 1] = $this->qualityValue($crf);
 
         return clone($this, [
             'arguments' => collect($arguments),

@@ -14,9 +14,10 @@ final readonly class TestHardwareEncoder
     private const int TIMEOUT_SECONDS = 20;
 
     private const array FORMATS = [
-        ['label' => 'H.264', 'hevc' => false, 'tenBit' => false],
-        ['label' => 'H.265', 'hevc' => true, 'tenBit' => false],
-        ['label' => 'H.265 in 10-bit, for HDR', 'hevc' => true, 'tenBit' => true],
+        ['label' => 'H.264', 'codec' => 'h264', 'tenBit' => false],
+        ['label' => 'H.265', 'codec' => 'hevc', 'tenBit' => false],
+        ['label' => 'H.265 in 10-bit, for HDR', 'codec' => 'hevc', 'tenBit' => true],
+        ['label' => 'AV1', 'codec' => 'av1', 'tenBit' => true],
     ];
 
     /**
@@ -29,7 +30,7 @@ final readonly class TestHardwareEncoder
 
         foreach (self::FORMATS as $format) {
             try {
-                $result = Process::timeout(self::TIMEOUT_SECONDS)->run($this->command($withoutFilters, $format['hevc'], $format['tenBit']));
+                $result = Process::timeout(self::TIMEOUT_SECONDS)->run($this->command($withoutFilters, $format['codec'], $format['tenBit']));
             } catch (ProcessTimedOutException) {
                 return $this->unusable('The card did not finish a one-second test within '.self::TIMEOUT_SECONDS.' seconds.');
             }
@@ -57,7 +58,7 @@ final readonly class TestHardwareEncoder
     /**
      * @return array<int, string>
      */
-    private function command(HardwareEncoder $encoder, bool $hevc, bool $tenBit): array
+    private function command(HardwareEncoder $encoder, string $codec, bool $tenBit): array
     {
         return [
             config()->string('cidarr.ffmpeg'),
@@ -68,15 +69,16 @@ final readonly class TestHardwareEncoder
             '-f', 'lavfi',
             '-i', 'testsrc2=size=1280x720:rate=24:duration=1',
             '-filter:v:0', $encoder->uploadFilter($tenBit),
-            '-c:v:0', $encoder->codec($hevc),
+            '-c:v:0', $encoder->codec($codec),
             ...collect([
                 ...$encoder->presetOptions('medium'),
-                '-profile:{track}', match (true) {
-                    $tenBit => 'main10',
-                    $hevc => 'main',
-                    default => 'high',
+                ...match (true) {
+                    $codec === 'av1' => $encoder->av1ProfileOptions(),
+                    $tenBit => ['-profile:{track}', 'main10'],
+                    $codec === 'hevc' => ['-profile:{track}', 'main'],
+                    default => ['-profile:{track}', 'high'],
                 },
-                ...$encoder->qualityOptions(22, null),
+                ...$encoder->qualityOptions(22, null, av1: $codec === 'av1'),
             ])->map(fn (string $option): string => Str::replace('{track}', 'v:0', $option))->all(),
             '-f', 'null', '-',
         ];
@@ -101,7 +103,7 @@ final readonly class TestHardwareEncoder
                 ...$encoder->inputArguments(),
                 '-i', $sample,
                 '-filter:v:0', $encoder->pictureFilters('w=640:h=360', deinterlace: true, squarePixels: false, frameRate: null, tonemap: true, tenBit: false),
-                '-c:v:0', $encoder->codec(hevc: false),
+                '-c:v:0', $encoder->codec('h264'),
                 '-f', 'null', '-',
             ]);
 

@@ -755,6 +755,25 @@ test('HEVC profile accepts H.264 8-bit and HEVC 10-bit HDR/Dolby Vision, while H
         ->toBe(['The video is H.264; it needs to be H.265 (HEVC).']);
 });
 
+test('keeps the codecs an AV1 profile allows and flags the others', function (VideoCodec $codec, array $video, array $problems) {
+    $profile = new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::universal()), ['videoCodec' => $codec]));
+
+    expect(new CheckPlaybackCompatibility(new PickMainAudioTracks)->handle(mediaInfoWithStreams([compliantVideo($video), audioTrack('aac', 2)]), $profile)->reasonsFor(ProblemArea::Video)->all())->toBe($problems);
+})->with(function (): array {
+    $hevc = ['codec_name' => 'hevc', 'codec_tag_string' => 'hvc1', 'profile' => 'Main 10', 'level' => 120, 'pix_fmt' => 'yuv420p10le'];
+    $av1 = ['codec_name' => 'av1', 'codec_tag_string' => 'av01', 'profile' => 'Main', 'level' => 13, 'pix_fmt' => 'yuv420p10le'];
+
+    return [
+        'AV1 stays' => [VideoCodec::H264OrHevcOrAv1, $av1, []],
+        'H.264 stays' => [VideoCodec::H264OrHevcOrAv1, [], []],
+        'H.265 stays' => [VideoCodec::H264OrHevcOrAv1, $hevc, []],
+        'VP9 is converted' => [VideoCodec::H264OrHevcOrAv1, ['codec_name' => 'vp9'], ['The video is VP9; it needs to be H.264, H.265 or AV1.']],
+        'AV1 stays with AV1 only' => [VideoCodec::Av1, $av1, []],
+        'H.264 is converted with AV1 only' => [VideoCodec::Av1, [], ['The video is H.264; it needs to be AV1.']],
+        'H.265 is converted with AV1 only' => [VideoCodec::Av1, $hevc, ['The video is H.265 (HEVC); it needs to be AV1.']],
+    ];
+});
+
 test('flags non-Apple MP4 HEVC tags and optionally flags Dolby Vision Profile 5 only', function () {
     $universal = PlaybackProfile::universal();
     $mp4DvProfile = new PlaybackProfile(
