@@ -1523,7 +1523,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     class="mb-2.5 text-xs text-muted-foreground"
                                 >
                                     {{ profile.container.toUpperCase() }} ·
-                                    {{ videoCodecSummary(profile) }} L{{
+                                    {{ videoCodecSummary(profile) }} · up to L{{
                                         (profile.maxLevel / 10).toFixed(1)
                                     }}
                                     ·
