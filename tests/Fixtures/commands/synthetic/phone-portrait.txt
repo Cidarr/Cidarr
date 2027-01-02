@@ -38,12 +38,16 @@ default
 copy
 -metadata:s:a:1
 handler_name=Director commentary
+-metadata:s:a:1
+title=Director commentary
 -disposition:a:1
 0
 -c:s:0
 mov_text
 -metadata:s:s:0
 handler_name=English subtitles
+-metadata:s:s:0
+title=English subtitles
 -disposition:s:0
 0
 -map_metadata

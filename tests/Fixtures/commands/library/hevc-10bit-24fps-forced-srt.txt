@@ -44,6 +44,8 @@ aac
 160k
 -metadata:s:a:0
 handler_name=Stereo
+-metadata:s:a:0
+title=Stereo
 -disposition:a:0
 default
 -c:a:1
@@ -55,6 +57,8 @@ mov_text
 -metadata:s:s:0
 handler_name=Canadian (Forced)
 -metadata:s:s:0
+title=Canadian (Forced)
+-metadata:s:s:0
 language=fra
 -disposition:s:0
 forced
@@ -62,12 +66,16 @@ forced
 mov_text
 -metadata:s:s:1
 handler_name=SDH
+-metadata:s:s:1
+title=SDH
 -disposition:s:1
 hearing_impaired
 -c:s:2
 mov_text
 -metadata:s:s:2
 handler_name=Canadian (SDH)
+-metadata:s:s:2
+title=Canadian (SDH)
 -metadata:s:s:2
 language=fra
 -disposition:s:2

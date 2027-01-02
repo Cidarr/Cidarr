@@ -105,7 +105,7 @@ final class PlanAudioTracks
                 ...($stereoSource ? [] : ['-ac:{track}', '2']),
                 '-b:{track}', "{$profile->stereoBitrate}k",
                 ...$this->sampleRateOptions($main),
-                ...PlannedTrack::titleOptions($stereoSource ? $main->title : 'Stereo'),
+                ...PlannedTrack::titleOptions($stereoSource ? $main->titleAfterConvertingTo(MediaLabel::channels($main->channels)) : 'Stereo'),
                 ...PlannedTrack::languageOptions($main->language),
                 '-disposition:{track}', $disposition,
             ],
@@ -149,6 +149,7 @@ final class PlanAudioTracks
     private function convert(AudioStream $stream, PlaybackProfile $profile, bool $preserveDefault = false): PlannedTrack
     {
         $surround = $stream->channels > 2;
+        $channels = MediaLabel::channels(min($stream->channels, 6));
         $disposition = $preserveDefault ? $stream->disposition->forCopiedAudio() : $stream->disposition->forAudio();
 
         return new PlannedTrack(
@@ -159,11 +160,11 @@ final class PlanAudioTracks
                 ...($stream->channels > 6 ? ['-ac:{track}', '6'] : []),
                 '-b:{track}', ($surround ? $profile->surroundBitrate : $profile->stereoBitrate).'k',
                 ...($surround ? [] : $this->sampleRateOptions($stream)),
-                ...PlannedTrack::titleOptions($stream->title),
+                ...PlannedTrack::titleOptions($stream->titleAfterConvertingTo($surround ? "AC-3 {$channels}" : $channels)),
                 ...PlannedTrack::languageOptions($stream->language),
                 '-disposition:{track}', $disposition,
             ],
-            step: "Convert audio {$stream->describe()} to ".($surround ? 'AC-3 '.MediaLabel::channels(min($stream->channels, 6)) : 'AAC').'.',
+            step: "Convert audio {$stream->describe()} to ".($surround ? "AC-3 {$channels}" : 'AAC').'.',
         );
     }
 

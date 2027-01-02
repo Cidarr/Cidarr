@@ -19,6 +19,12 @@ final readonly class AudioStream
         'aac', 'ac3', 'eac3', 'mp3', 'opus', 'flac', 'alac',
     ];
 
+    private const array FORMAT_TITLE_PATTERNS = [
+        '/\b(dolby|true.?hd|atmos\b|dts|dd[p+]?\b|ddp\d|e?.?ac.?3|(he.?)?aac|flac|alac|l?pcm|opus|vorbis|mp[23]|wma|auro.?3d|lossless|hi.?res|hd\b)/iu',
+        '/\d\.\d/',
+        '/\d\s?(k(bps|b\/s|bit|hz)|bit)/iu',
+    ];
+
     public function __construct(
         public int $index,
         public string $codec,
@@ -62,6 +68,11 @@ final readonly class AudioStream
     public function isMp4Muxable(): bool
     {
         return in_array($this->codec, self::MP4_MUXABLE_CODECS, true);
+    }
+
+    public function titleAfterConvertingTo(string $format): ?string
+    {
+        return ! $this->isSecondary() && Str::isMatch(self::FORMAT_TITLE_PATTERNS, (string) $this->title) ? $format : $this->title;
     }
 
     public function describe(): string

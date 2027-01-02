@@ -42,7 +42,10 @@ final readonly class PlannedTrack
      */
     public static function titleOptions(?string $title): array
     {
-        return $title === null ? [] : ['-metadata:s:'.self::SPECIFIER, "handler_name={$title}"]; // MP4 has no per-track title tag; ffmpeg writes handler_name as the track name, which Jellyfin reads as the title
+        return $title === null ? [] : [
+            '-metadata:s:'.self::SPECIFIER, "handler_name={$title}", // the track name in MP4 files for players that do not read the name tag
+            '-metadata:s:'.self::SPECIFIER, "title={$title}", // ffmpeg copies the source title into the MP4 name tag, which Jellyfin prefers over handler_name, unless it is set here
+        ];
     }
 
     /**

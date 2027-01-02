@@ -150,6 +150,8 @@ aac
 160k
 -metadata:s:a:0
 handler_name=Stereo
+-metadata:s:a:0
+title=Stereo
 -disposition:a:0
 default
 -c:a:1
@@ -160,6 +162,8 @@ copy
 mov_text
 -metadata:s:s:0
 handler_name=English (Forced)
+-metadata:s:s:0
+title=English (Forced)
 -disposition:s:0
 default+forced
 -c:s:1
@@ -170,6 +174,8 @@ mov_text
 mov_text
 -metadata:s:s:2
 handler_name=English (SDH)
+-metadata:s:s:2
+title=English (SDH)
 -disposition:s:2
 0
 -c:s:3
@@ -227,6 +233,8 @@ mov_text
 -metadata:s:s:13
 handler_name=French (Canada)
 -metadata:s:s:13
+title=French (Canada)
+-metadata:s:s:13
 language=fra
 -disposition:s:13
 0
@@ -234,6 +242,8 @@ language=fra
 mov_text
 -metadata:s:s:14
 handler_name=French (France)
+-metadata:s:s:14
+title=French (France)
 -metadata:s:s:14
 language=fra
 -disposition:s:14
@@ -308,6 +318,8 @@ mov_text
 mov_text
 -metadata:s:s:30
 handler_name=Portuguese (Brazil)
+-metadata:s:s:30
+title=Portuguese (Brazil)
 -disposition:s:30
 0
 -c:s:31
@@ -328,12 +340,16 @@ mov_text
 mov_text
 -metadata:s:s:34
 handler_name=Spanish (Latin America)
+-metadata:s:s:34
+title=Spanish (Latin America)
 -disposition:s:34
 0
 -c:s:35
 mov_text
 -metadata:s:s:35
 handler_name=Spanish (Spain)
+-metadata:s:s:35
+title=Spanish (Spain)
 -disposition:s:35
 0
 -c:s:36

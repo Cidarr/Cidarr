@@ -23,6 +23,8 @@ default
 mov_text
 -metadata:s:s:0
 handler_name=English
+-metadata:s:s:0
+title=English
 -disposition:s:0
 0
 -map_metadata

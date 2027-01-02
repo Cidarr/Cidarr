@@ -24,12 +24,16 @@ default
 mov_text
 -metadata:s:s:0
 handler_name=English
+-metadata:s:s:0
+title=English
 -disposition:s:0
 0
 -c:s:1
 mov_text
 -metadata:s:s:1
 handler_name=Signs
+-metadata:s:s:1
+title=Signs
 -disposition:s:1
 forced
 -map_metadata

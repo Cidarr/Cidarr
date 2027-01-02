@@ -161,6 +161,8 @@ aac
 160k
 -metadata:s:a:0
 handler_name=Stereo
+-metadata:s:a:0
+title=Stereo
 -disposition:a:0
 default
 -c:a:1
@@ -175,6 +177,8 @@ mov_text
 mov_text
 -metadata:s:s:1
 handler_name=SDH
+-metadata:s:s:1
+title=SDH
 -disposition:s:1
 hearing_impaired
 -c:s:2
@@ -190,6 +194,8 @@ mov_text
 -metadata:s:s:4
 handler_name=Simplified
 -metadata:s:s:4
+title=Simplified
+-metadata:s:s:4
 language=zho
 -disposition:s:4
 0
@@ -197,6 +203,8 @@ language=zho
 mov_text
 -metadata:s:s:5
 handler_name=Traditional
+-metadata:s:s:5
+title=Traditional
 -metadata:s:s:5
 language=zho
 -disposition:s:5
@@ -227,6 +235,8 @@ language=ell
 mov_text
 -metadata:s:s:10
 handler_name=Latin American
+-metadata:s:s:10
+title=Latin American
 -disposition:s:10
 0
 -c:s:11
@@ -245,6 +255,8 @@ mov_text
 mov_text
 -metadata:s:s:14
 handler_name=Canadian
+-metadata:s:s:14
+title=Canadian
 -metadata:s:s:14
 language=fra
 -disposition:s:14
@@ -319,6 +331,8 @@ mov_text
 mov_text
 -metadata:s:s:30
 handler_name=Brazilian
+-metadata:s:s:30
+title=Brazilian
 -disposition:s:30
 0
 -c:s:31
@@ -367,6 +381,8 @@ mov_text
 mov_text
 -metadata:s:s:41
 handler_name=Traditional
+-metadata:s:s:41
+title=Traditional
 -metadata:s:s:41
 language=zho
 -disposition:s:41

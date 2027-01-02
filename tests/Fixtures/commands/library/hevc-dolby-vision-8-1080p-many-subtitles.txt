@@ -54,6 +54,8 @@ aac
 160k
 -metadata:s:a:0
 handler_name=Stereo
+-metadata:s:a:0
+title=Stereo
 -disposition:a:0
 default
 -c:a:1
@@ -64,6 +66,8 @@ aac
 160k
 -metadata:s:a:1
 handler_name=Stereo
+-metadata:s:a:1
+title=Stereo
 -disposition:a:1
 0
 -c:a:2
@@ -78,6 +82,8 @@ copy
 mov_text
 -metadata:s:s:0
 handler_name=Netflix
+-metadata:s:s:0
+title=Netflix
 -disposition:s:0
 0
 -c:s:1

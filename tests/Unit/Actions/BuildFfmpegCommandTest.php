@@ -57,6 +57,31 @@ test('matches the recorded command for every fixture', function (string $fixture
     ->values()
     ->all());
 
+test('replaces the title of a converted track when it names a format', function (string $codec, int $channels, string $title, string $expected) {
+    $command = buildCommand(mediaInfoWithStreams([compliantVideo(), audioTrack($codec, $channels, ['title' => $title])]));
+
+    expect($command->arguments->filter(fn (string $argument): bool => Str::startsWith($argument, 'title='))->last())->toBe("title={$expected}");
+})->with([
+    'codec and channels' => ['truehd', 8, 'TrueHD Atmos 7.1', 'AC-3 5.1'],
+    'codec without channels' => ['dts', 6, 'DTS-HD Master Audio', 'AC-3 5.1'],
+    'channels without codec' => ['dts', 6, 'Surround 7.1', 'AC-3 5.1'],
+    'codec joined to channels' => ['dts', 6, 'DTSHDMA5.1', 'AC-3 5.1'],
+    'bitrate only' => ['dts', 6, '1509 kbps', 'AC-3 5.1'],
+    'format after other words' => ['dts', 6, 'English (DTS)', 'AC-3 5.1'],
+    'stereo' => ['flac', 2, 'FLAC 2.0', 'Stereo'],
+    'mono' => ['flac', 1, 'FLAC 1.0', 'Mono'],
+    'no format' => ['dts', 6, 'Isolated Score', 'Isolated Score'],
+    'format letters inside a name' => ['dts', 6, 'Isaac Hayes', 'Isaac Hayes'],
+    'commentary, which is recognised by its title' => ['dts', 2, 'Director commentary (DTS 2.0)', 'Director commentary (DTS 2.0)'],
+]);
+
+test('keeps the title of a track it copies', function () {
+    $command = buildCommand(mediaInfoWithStreams([compliantVideo(), audioTrack('eac3', 6, ['title' => 'DD+ Atmos 5.1'])]));
+
+    expect(option($command, '-c:a:1'))->toBe('copy')
+        ->and(option($command, '-metadata:s:a:1'))->toBe('handler_name=DD+ Atmos 5.1');
+});
+
 test('numbers every track option by its output position, after dropped tracks are skipped', function () {
     $command = buildCommand(mediaInfoWithStreams([
         compliantVideo(),
