@@ -104,7 +104,7 @@ const {
 
 const ALL_THREADS = 'auto';
 
-const processorThreads = computed({
+const selectedThreads = computed({
     get: () => String(form.processor_threads ?? ALL_THREADS),
     set: (value: string) => {
         form.processor_threads = value === ALL_THREADS ? null : Number(value);
@@ -447,7 +447,7 @@ function submit(): void {
                     help-text="The most threads a conversion may use. Choose fewer if conversions slow down other apps on your server. Conversions then take longer. A change applies from the next file."
                     :error="form.errors.processor_threads"
                 >
-                    <Select v-model="processorThreads">
+                    <Select v-model="selectedThreads">
                         <SelectTrigger
                             id="processor_threads"
                             class="w-full"

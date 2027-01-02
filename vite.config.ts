@@ -44,6 +44,7 @@ export default defineConfig({
         },
     },
     lint: {
+        plugins: ['unicorn', 'typescript', 'oxc', 'vue'],
         ignorePatterns: [
             '.github/**',
             'vendor/**',
