@@ -19,10 +19,8 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
   - [x] Limit the processor threads a conversion may use, and run conversions with a lower priority, so they don't slow down the server.
 - [x] **Smaller files with the same quality in every scene**
   - [x] AV1 as a video codec, also with per-scene quality. AV1 files are usually smaller than H.265 files, but fewer devices play them.
-- [ ] **Media server integration (Jellyfin, Emby and Plex)**
-  - [ ] Refresh Jellyfin, Emby and Plex after Cidarr replaces a file.
-  - [ ] Wait to replace a file while someone is watching it.
-  - [ ] Show what your media server transcoded recently.
+- [x] **Media server integration (Jellyfin, Emby and Plex)**
+  - [x] Update Jellyfin, Emby and Plex after Cidarr replaces or restores a file.
 - [ ] **Notifications** through Discord, Telegram, ntfy, Gotify, Pushover, Apprise, email and webhooks (for failed conversions, health warnings and completed work).
 - [ ] **Library safety and storage safeguards**
   - [ ] Detect hardlinked files that are still seeding, show an indicator, and optionally defer or skip converting them so disk usage does not double.
@@ -54,12 +52,14 @@ These help few people, so they are only built when users ask for them. Want one?
 - [ ] Hardware encoding on Rockchip ARM boards, and HDR to SDR on the RK3588. This needs the Mali graphics driver in the Docker image, access to the board's video devices, and someone with an RK3588 board to test it.
 - [ ] Hardware encoding through AMF, AMD's own encoder, as an alternative to VAAPI on AMD cards. ffmpeg in the Docker image already supports it, but it also needs AMD's closed-source driver, which users would have to add themselves.
 - [ ] Optional film grain synthesis for AV1. The encoder removes the film grain and the player draws similar grain back. Parked after tests on The Matrix: at the same real quality, files were only about 10% smaller, and removing grain also softens skin. If we pick it up again: choose the grain level per scene by measuring the grain, draw the same grain on both pictures before scoring so VMAF can compare them, and keep normal AV1 for scenes where that is smaller.
+- [ ] Wait to replace a file while someone is watching it in Jellyfin, Emby or Plex.
+- [ ] Show what your media server transcoded recently.
 - [ ] Optionally choose a file size per hour of video instead of a quality, for per-scene quality. Cidarr tests some of the scenes and picks the highest quality target that fits the size.
 
 ## Maintenance
 
 - [ ] Move to jellyfin-ffmpeg 9.x when it is available. In ffmpeg 7.0 to 8.1, a subtitle track with few lines stops the progress from updating. Cidarr counts frames to work around this, and ffmpeg 9.0 fixes it.
-- [ ] For developers, add a test Jellyfin instance and graphics hardware passthrough to the development container.
+- [x] For developers, add test Jellyfin, Emby and Plex servers and graphics hardware passthrough to the development container.
 
 ## Not planned
 

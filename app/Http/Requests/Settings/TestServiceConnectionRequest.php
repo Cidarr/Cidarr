@@ -14,7 +14,8 @@ class TestServiceConnectionRequest extends ServiceConnectionRequest
     {
         return [
             'connection_id' => ['nullable', 'integer', 'exists:service_connections,id'],
-            ...$this->storageRules(),
+            ...$this->typeRules(),
+            ...($this->connectionType()?->isMediaServer() ? $this->mediaServerRules() : $this->storageRules()),
         ];
     }
 

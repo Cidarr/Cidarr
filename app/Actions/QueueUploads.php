@@ -39,7 +39,7 @@ final readonly class QueueUploads
 
     public function forReadyFile(string $path, ?int $arrConnectionId, ?int $profileId, UploadTrigger $trigger): void
     {
-        $connections = ServiceConnection::query()->where('enabled', true)->get();
+        $connections = ServiceConnection::query()->onlineStorage()->where('enabled', true)->get();
 
         if ($connections->isEmpty()) {
             return;

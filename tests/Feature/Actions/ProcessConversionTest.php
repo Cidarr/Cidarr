@@ -7,10 +7,13 @@ use App\Data\QueueSettings;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
 use App\Http\Integrations\Arr\Requests\TriggerCommand;
+use App\Http\Integrations\MediaBrowser\Requests\GetVirtualFolders;
+use App\Http\Integrations\MediaBrowser\Requests\ReportUpdatedMedia;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\MediaFile;
 use App\Models\Profile;
+use App\Models\ServiceConnection;
 use App\Models\Setting;
 use App\Models\SystemEvent;
 use Illuminate\Process\PendingProcess;
@@ -18,6 +21,8 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Saloon\Http\Faking\MockResponse;
+use Saloon\Http\Request;
+use Saloon\Http\Response;
 use Saloon\Laravel\Facades\Saloon;
 
 beforeEach(function () {
@@ -91,6 +96,25 @@ test('remuxes a legacy AVI container into MP4 with generated timestamps instead 
         ->and($conversion->command)->not->toContain('libx264');
     Storage::assertExists('legacy.mp4');
     Storage::assertMissing('legacy.avi');
+})->group('ffmpeg');
+
+test('tells the media servers about the new file after replacing the original', function () {
+    requireFfmpeg();
+    $path = generateClip('media server.mkv', '-r', '60');
+    ServiceConnection::factory()->mediaServer()->create();
+    Saloon::fake([
+        GetVirtualFolders::class => MockResponse::make([['Locations' => [File::dirname($path)]]]),
+        ReportUpdatedMedia::class => MockResponse::make(status: 204),
+    ]);
+
+    runConversion(Conversion::factory()->create(['path' => $path]));
+
+    Saloon::assertSent(fn (Request $request, Response $response): bool => $response->getPendingRequest()->body()?->all() === ['Updates' => [
+        ['Path' => $path, 'UpdateType' => 'Deleted'],
+        ['Path' => Storage::path('media server.mp4'), 'UpdateType' => 'Created'],
+    ]]);
+
+    $this->assertDatabaseEmpty('uploads');
 })->group('ffmpeg');
 
 test('still marks the conversion done when the post-replace arr rescan fails', function () {

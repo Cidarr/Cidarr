@@ -15,6 +15,7 @@ final readonly class RestoreOriginal
     public function __construct(
         private FindMountPoint $findMountPoint,
         private RescanArrItem $rescanArrItem,
+        private UpdateMediaServers $updateMediaServers,
     ) {}
 
     public function handle(Conversion $conversion): void
@@ -69,6 +70,7 @@ final readonly class RestoreOriginal
         Log::info("Restored original {$conversion->fileName()}.", ['path' => $original]);
 
         $this->rescanArrItem->handle($conversion);
+        $this->updateMediaServers->handle($original, $output);
     }
 
     private function pruneEmptyRecycleDirectories(string $directory, string $recycleRoot): void

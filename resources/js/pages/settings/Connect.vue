@@ -14,6 +14,7 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import FieldSet from '@/components/FieldSet.vue';
 import FormGroup from '@/components/FormGroup.vue';
 import HoursSelect from '@/components/HoursSelect.vue';
+import MediaServerDialog from '@/components/MediaServerDialog.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
 import PasswordInput from '@/components/PasswordInput.vue';
 import PendingChangesModal from '@/components/PendingChangesModal.vue';
@@ -42,6 +43,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAdvancedSettings } from '@/composables/useAdvancedSettings';
 import { useDateFormat } from '@/composables/useDateFormat';
 import { usePendingChanges } from '@/composables/usePendingChanges';
+import type { MediaServerConnection, MediaServerType } from '@/types/connect';
 
 type ProviderKey = 'r2' | 'hetzner' | 'aws' | 'other';
 
@@ -72,9 +74,9 @@ type S3Settings = {
     parallel_uploads: number;
 };
 
-type ServiceConnection = Record<TriggerKey, boolean> & {
+type StorageConnection = Record<TriggerKey, boolean> & {
     id: number;
-    type: string;
+    type: 's3';
     type_label: string;
     name: string;
     enabled: boolean;
@@ -84,6 +86,8 @@ type ServiceConnection = Record<TriggerKey, boolean> & {
     settings: S3Settings;
 };
 
+type ServiceConnection = StorageConnection | MediaServerConnection;
+
 type TestResult = { successful: boolean; message: string };
 
 const props = defineProps<{
@@ -91,6 +95,24 @@ const props = defineProps<{
     profiles: { id: number; name: string; builtin_key: string | null }[];
     libraries: { id: number; name: string }[];
 }>();
+
+const mediaServerTypes: {
+    key: MediaServerType;
+    name: string;
+}[] = [
+    {
+        key: 'jellyfin',
+        name: 'Jellyfin',
+    },
+    {
+        key: 'emby',
+        name: 'Emby',
+    },
+    {
+        key: 'plex',
+        name: 'Plex',
+    },
+];
 
 const storageTypes = [
     {
@@ -189,7 +211,10 @@ const isMoveOpen = ref(false);
 const deleting = ref(false);
 const isFirstSyncOpen = ref(false);
 const firstSync = ref<{ id: number; name: string } | null>(null);
-const editing = ref<ServiceConnection | null>(null);
+const editing = ref<StorageConnection | null>(null);
+const isMediaServerOpen = ref(false);
+const mediaServerType = ref<MediaServerType>('jellyfin');
+const editingMediaServer = ref<MediaServerConnection | null>(null);
 const testResult = ref<TestResult | null>(null);
 const testResultEl = ref<HTMLElement | null>(null);
 
@@ -198,10 +223,11 @@ const form = useForm(formValues(null));
 const test = useHttp<
     {
         connection_id: number | null;
+        type: string;
         settings: S3Settings & { secret_key: string };
     },
     TestResult
->({ connection_id: null, settings: formValues(null).settings });
+>({ connection_id: null, type: 's3', settings: formValues(null).settings });
 
 const {
     isModalOpen: isPendingChangesOpen,
@@ -286,7 +312,7 @@ const deleteDescription = computed(() =>
         : undefined,
 );
 
-function formValues(connection: ServiceConnection | null) {
+function formValues(connection: StorageConnection | null) {
     const universal =
         props.profiles.find((profile) => profile.builtin_key === 'universal') ??
         props.profiles[0];
@@ -333,7 +359,7 @@ function formValues(connection: ServiceConnection | null) {
     };
 }
 
-function activeTriggers(connection: ServiceConnection) {
+function activeTriggers(connection: StorageConnection) {
     return triggers.filter((trigger) => connection[trigger.key]);
 }
 
@@ -356,7 +382,40 @@ function changeProvider(key: ProviderKey): void {
     form.settings.path_style = false;
 }
 
-function open(connection: ServiceConnection | null): void {
+function subtitle(connection: ServiceConnection): string {
+    const address =
+        connection.type === 's3'
+            ? connection.settings.bucket
+            : connection.settings.url.replace(/^https?:\/\//, '');
+
+    return connection.name === connection.type_label
+        ? address
+        : `${connection.type_label} · ${address}`;
+}
+
+function open(connection: ServiceConnection): void {
+    if (connection.type === 's3') {
+        openStorage(connection);
+
+        return;
+    }
+
+    openMediaServer(connection.type, connection);
+}
+
+function openMediaServer(
+    type: MediaServerType,
+    connection: MediaServerConnection | null,
+): void {
+    mediaServerType.value = type;
+    editingMediaServer.value = connection;
+    isChooserOpen.value = false;
+    void nextTick(() => {
+        isMediaServerOpen.value = true;
+    });
+}
+
+function openStorage(connection: StorageConnection | null): void {
     editing.value = connection;
     testResult.value = null;
     form.clearErrors();
@@ -477,8 +536,7 @@ function destroy(): void {
         <PageContentBody>
             <FieldSet legend="Connections">
                 <p class="mb-4 text-sm text-muted-foreground">
-                    Connect Cidarr to other programs and services. For each
-                    connection you choose when Cidarr uses it.
+                    Connect Cidarr to your media servers and online storage.
                 </p>
 
                 <div class="flex flex-wrap gap-2.5">
@@ -486,18 +544,17 @@ function destroy(): void {
                         v-for="connection in connections"
                         :key="connection.id"
                         type="button"
-                        class="min-h-[106px] w-full rounded-[4px] bg-card p-2.5 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] hover:shadow-[0_0_10px_1px_rgba(0,0,0,0.25)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:w-[290px]"
+                        class="flex min-h-[106px] w-full flex-col rounded-[4px] bg-card p-2.5 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] hover:shadow-[0_0_10px_1px_rgba(0,0,0,0.25)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none sm:w-[290px]"
                         :data-test="`service-connection-${connection.id}`"
                         @click="open(connection)"
                     >
-                        <div class="mb-1 truncate text-2xl font-light">
+                        <div class="mb-1 w-full truncate text-2xl font-light">
                             {{ connection.name }}
                         </div>
                         <div
-                            class="mb-2.5 truncate text-sm text-muted-foreground"
+                            class="mb-2.5 w-full truncate text-sm text-muted-foreground"
                         >
-                            {{ connection.type_label }} ·
-                            {{ connection.settings.bucket }}
+                            {{ subtitle(connection) }}
                         </div>
                         <div class="flex flex-wrap gap-1">
                             <Badge v-if="!connection.enabled" variant="outline">
@@ -512,24 +569,27 @@ function destroy(): void {
                                 >
                                     Not working
                                 </Badge>
-                                <Badge
-                                    v-for="trigger in activeTriggers(
-                                        connection,
-                                    )"
-                                    :key="trigger.key"
-                                    variant="outline"
-                                    class="border-success/50 text-success"
-                                >
-                                    {{ trigger.label }}
-                                </Badge>
-                                <Badge
-                                    v-if="
-                                        activeTriggers(connection).length === 0
-                                    "
-                                    variant="outline"
-                                >
-                                    Manual uploads only
-                                </Badge>
+                                <template v-if="connection.type === 's3'">
+                                    <Badge
+                                        v-for="trigger in activeTriggers(
+                                            connection,
+                                        )"
+                                        :key="trigger.key"
+                                        variant="outline"
+                                        class="border-success/50 text-success"
+                                    >
+                                        {{ trigger.label }}
+                                    </Badge>
+                                    <Badge
+                                        v-if="
+                                            activeTriggers(connection)
+                                                .length === 0
+                                        "
+                                        variant="outline"
+                                    >
+                                        Manual uploads only
+                                    </Badge>
+                                </template>
                             </template>
                         </div>
                     </button>
@@ -557,6 +617,27 @@ function destroy(): void {
 
                 <div class="flex flex-col gap-4">
                     <div>
+                        <h3 class="text-base font-normal">Media Servers</h3>
+                        <p class="mb-2 text-sm text-muted-foreground">
+                            Update the library when Cidarr replaces or restores
+                            a file
+                        </p>
+                        <div class="grid gap-2.5 sm:grid-cols-3">
+                            <button
+                                v-for="item in mediaServerTypes"
+                                :key="item.key"
+                                type="button"
+                                class="flex flex-col rounded-[4px] bg-card p-3 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] hover:shadow-[0_0_10px_1px_rgba(0,0,0,0.25)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                                :data-test="`add-${item.key}`"
+                                @click="openMediaServer(item.key, null)"
+                            >
+                                <span class="text-lg font-light">{{
+                                    item.name
+                                }}</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div>
                         <h3 class="mb-2 text-base font-normal">
                             Online Storage
                         </h3>
@@ -566,7 +647,7 @@ function destroy(): void {
                                 :key="item.name"
                                 type="button"
                                 class="flex flex-col rounded-[4px] bg-card p-3 text-left shadow-[0_0_10px_1px_rgba(0,0,0,0.1)] hover:shadow-[0_0_10px_1px_rgba(0,0,0,0.25)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                                @click="open(null)"
+                                @click="openStorage(null)"
                             >
                                 <span class="mb-1 text-lg font-light">{{
                                     item.name
@@ -1203,6 +1284,11 @@ function destroy(): void {
             </DialogContent>
         </Dialog>
 
+        <MediaServerDialog
+            v-model:open="isMediaServerOpen"
+            :type="mediaServerType"
+            :connection="editingMediaServer"
+        />
         <ConfirmDialog
             v-model:open="isDeleteOpen"
             title="Delete Connection"

@@ -180,8 +180,9 @@ test('tests a saved connection with its stored secret key, and removes the test 
 
     $this->postJson(route('settings.connect.test'), [
         'connection_id' => $connection->id,
+        'type' => 's3',
         'settings' => s3ConnectionPayload(settings: ['secret_key' => ''])['settings'],
-    ])->assertExactJson(['successful' => true, 'message' => 'Connected. Cidarr can add, read and delete files in my-library.']);
+    ])->assertExactJson(['successful' => true, 'hasWarning' => false, 'message' => 'Connected. Cidarr can add, read and delete files in my-library.']);
 
     expect($s3->secret)->toBe('top-secret')
         ->and($s3->requests)->toHaveCount(3)

@@ -78,7 +78,7 @@ class RunUploader extends Command
     {
         $isPaused = UploadSettings::current()->paused;
 
-        foreach (ServiceConnection::query()->get() as $connection) {
+        foreach (ServiceConnection::query()->onlineStorage()->get() as $connection) {
             $upload = $this->nextUpload($connection, $isPaused);
 
             if ($upload === null) {

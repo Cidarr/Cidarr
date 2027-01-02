@@ -7,6 +7,7 @@ use App\Data\ArrWebhookStatus;
 use App\Enums\ArrWebhookState;
 use App\Http\Integrations\Arr\Requests\GetNotifications;
 use App\Models\ArrConnection;
+use App\Support\ConnectionError;
 use Illuminate\Support\Str;
 use JsonException;
 use Saloon\Exceptions\Request\FatalRequestException;
@@ -25,7 +26,7 @@ final class CheckArrWebhook
             $request = new GetNotifications($apiVersion);
             $notifications = $request->createDtoFromResponse($connection->connector()->send($request));
         } catch (FatalRequestException $exception) {
-            return new ArrWebhookStatus(ArrWebhookState::Unreachable, "Can't reach {$connection->url}: {$this->reason($exception)}");
+            return new ArrWebhookStatus(ArrWebhookState::Unreachable, "Can't reach {$connection->url}: ".ConnectionError::reason($exception));
         } catch (UnauthorizedException) {
             return new ArrWebhookStatus(ArrWebhookState::Unauthorized, "{$label} rejected the API key. Copy it from {$label}'s Settings → General → Security.");
         } catch (NotFoundException) {
@@ -96,10 +97,5 @@ final class CheckArrWebhook
     private function matchesCidarrUrl(?string $url, string $cidarrUrl): bool
     {
         return $url !== null && Str::startsWith($url, Str::rtrim($cidarrUrl, '/').'/api/v1/webhook/');
-    }
-
-    private function reason(FatalRequestException $exception): string
-    {
-        return Str::of($exception->getMessage())->after('cURL error ')->after(': ')->before(' (see ')->trim()->rtrim('.')->append('.')->toString();
     }
 }

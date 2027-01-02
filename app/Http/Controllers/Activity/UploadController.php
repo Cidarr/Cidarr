@@ -33,7 +33,7 @@ class UploadController extends Controller
         return Inertia::render('activity/Uploads', [
             'uploaderRunning' => Cache::has(RunUploader::HEARTBEAT_CACHE_KEY),
             'paused' => UploadSettings::current()->paused,
-            'connections' => ServiceConnection::query()->orderBy('name')->get()->map(fn (ServiceConnection $connection): array => $this->connection($connection)),
+            'connections' => ServiceConnection::query()->onlineStorage()->orderBy('name')->get()->map(fn (ServiceConnection $connection): array => $this->connection($connection)),
             'uploading' => $this->uploads(UploadStatus::Uploading, fn (Builder $query): Builder => $query->orderBy('started_at')->orderBy('id')),
             'queued' => $this->uploads(UploadStatus::Queued, fn (Builder $query): Builder => $query->inQueueOrder()->limit(self::SHOWN_QUEUED)),
             'queuedCount' => (clone $queued)->count(),

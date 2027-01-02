@@ -10,6 +10,7 @@ use App\Http\Integrations\Arr\ArrConnector;
 use App\Http\Integrations\Arr\Requests\GetApiInfo;
 use App\Http\Integrations\Arr\Requests\GetRootFolders;
 use App\Http\Integrations\Arr\Requests\GetSystemStatus;
+use App\Support\ConnectionError;
 use Illuminate\Support\Str;
 use JsonException;
 use Saloon\Exceptions\Request\FatalRequestException;
@@ -41,7 +42,7 @@ final class TestArrConnection
             $rootFoldersRequest = new GetRootFolders($apiInfo->current);
             $rootFolders = $rootFoldersRequest->createDtoFromResponse($connector->send($rootFoldersRequest));
         } catch (FatalRequestException $exception) {
-            $message = "Can't reach {$url}: {$this->reason($exception)}";
+            $message = "Can't reach {$url}: ".ConnectionError::reason($exception);
 
             if (Str::contains($url, ['://localhost', '://127.0.0.1'])) {
                 $message .= " If Cidarr runs in Docker, replace localhost with the container name (such as {$type->defaultUrl()}) or host IP.";
@@ -64,10 +65,5 @@ final class TestArrConnection
     private function appName(ArrSystemStatus $status): string
     {
         return $status->appName === '' ? 'something else' : $status->appName;
-    }
-
-    private function reason(FatalRequestException $exception): string
-    {
-        return Str::of($exception->getMessage())->after('cURL error ')->after(': ')->before(' (see ')->trim()->rtrim('.')->append('.')->toString(); // Guzzle wraps the cURL message as "cURL error 7: Failed to connect … (see https://curl.haxx.se/…)"
     }
 }

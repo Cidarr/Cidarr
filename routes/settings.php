@@ -6,6 +6,7 @@ use App\Http\Controllers\Settings\CloudWorkerController;
 use App\Http\Controllers\Settings\EncodingController;
 use App\Http\Controllers\Settings\GeneralController;
 use App\Http\Controllers\Settings\MediaManagementController;
+use App\Http\Controllers\Settings\PlexSignInController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\RegenerateApiKeyController;
 use App\Http\Controllers\Settings\ResetProfileController;
@@ -57,6 +58,8 @@ Route::middleware(RequireAuthentication::class)->group(function () {
     Route::get('settings/connect', [ServiceConnectionController::class, 'index'])->name('settings.connect.index');
     Route::post('settings/connect', [ServiceConnectionController::class, 'store'])->middleware('throttle:30,1')->name('settings.connect.store');
     Route::post('settings/connect/test', TestServiceConnectionController::class)->middleware('throttle:30,1')->name('settings.connect.test');
+    Route::post('settings/connect/plex/sign-in', [PlexSignInController::class, 'store'])->middleware('throttle:30,1')->name('settings.connect.plex.sign-in.store');
+    Route::get('settings/connect/plex/sign-in/{pinId}', [PlexSignInController::class, 'show'])->whereNumber('pinId')->middleware('throttle:60,1')->name('settings.connect.plex.sign-in.show');
     Route::put('settings/connect/{serviceConnection}', [ServiceConnectionController::class, 'update'])->middleware('throttle:30,1')->name('settings.connect.update');
     Route::delete('settings/connect/{serviceConnection}', [ServiceConnectionController::class, 'destroy'])->name('settings.connect.destroy');
     Route::get('settings/connect/{serviceConnection}/sync', [SyncStorageController::class, 'show'])->middleware('throttle:30,1')->name('settings.connect.sync.show');

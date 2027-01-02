@@ -36,4 +36,18 @@ class ServiceConnectionFactory extends Factory
             ],
         ];
     }
+
+    /**
+     * @param  array<string, string>  $settings
+     */
+    public function mediaServer(ServiceConnectionType $type = ServiceConnectionType::Jellyfin, array $settings = []): static
+    {
+        return $this->state(fn (): array => [
+            'type' => $type,
+            'on_import' => false,
+            'on_upgrade' => false,
+            'on_rename' => false,
+            'settings' => ['url' => 'http://server:8096', 'api_key' => fake()->sha256(), ...$settings],
+        ]);
+    }
 }

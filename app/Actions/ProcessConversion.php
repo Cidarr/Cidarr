@@ -45,6 +45,7 @@ final readonly class ProcessConversion
         private AnalyseLibraryFile $analyseLibraryFile,
         private ResolveMediaProfile $resolveMediaProfile,
         private QueueUploads $queueUploads,
+        private UpdateMediaServers $updateMediaServers,
     ) {}
 
     /**
@@ -190,6 +191,7 @@ final readonly class ProcessConversion
             ]);
 
             $this->rescanArrItem->handle($conversion);
+            $this->updateMediaServers->handle($replacement, $path);
         } catch (ConversionCancelled) {
             EncodeScenes::forget($path);
             $conversion->finish(ConversionStatus::Cancelled);

@@ -41,7 +41,7 @@ const sections = [
         title: 'Connect',
         href: connectIndex(),
         summary:
-            'Connections to other programs and services, such as online storage',
+            'Connections to other programs and services, such as Jellyfin, Emby, Plex and online storage',
     },
     {
         title: 'General',

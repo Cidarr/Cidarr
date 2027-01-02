@@ -3,11 +3,14 @@
 use App\Actions\ProcessConversion;
 use App\Enums\ConversionStatus;
 use App\Http\Integrations\Arr\Requests\TriggerCommand;
+use App\Http\Integrations\MediaBrowser\Requests\GetVirtualFolders;
+use App\Http\Integrations\MediaBrowser\Requests\ReportUpdatedMedia;
 use App\Models\ArrConnection;
 use App\Models\ArrPathMapping;
 use App\Models\Conversion;
 use App\Models\MediaFile;
 use App\Models\Movie;
+use App\Models\ServiceConnection;
 use App\Models\User;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
@@ -15,6 +18,8 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Saloon\Http\Faking\MockResponse;
+use Saloon\Http\Request;
+use Saloon\Http\Response;
 use Saloon\Laravel\Facades\Saloon;
 
 beforeEach(function () {
@@ -295,6 +300,31 @@ test('restores the original file from the recycle bin and deletes the converted 
         ->and(Storage::get('movies/Arrival.mkv'))->toBe('original-mkv');
     Storage::assertMissing('movies/Arrival.mp4');
     Storage::assertMissing('.cidarr-recycle');
+});
+
+test('tells the media servers about the original after restoring it', function () {
+    Storage::fake();
+    fakeMountPoints(Storage::path(''));
+    ServiceConnection::factory()->mediaServer()->create();
+    Saloon::fake([
+        GetVirtualFolders::class => MockResponse::make([['Locations' => [Storage::path('movies')]]]),
+        ReportUpdatedMedia::class => MockResponse::make(status: 204),
+    ]);
+    Storage::put('movies/Arrival.mp4', 'converted');
+    Storage::put('.cidarr-recycle/2026-12-07/movies/Arrival.mkv', 'original-mkv');
+    $conversion = Conversion::factory()->create([
+        'path' => Storage::path('movies/Arrival.mkv'),
+        'output_path' => Storage::path('movies/Arrival.mp4'),
+        'recycled_path' => Storage::path('.cidarr-recycle/2026-12-07/movies/Arrival.mkv'),
+        'status' => ConversionStatus::Done,
+    ]);
+
+    $this->post(route('activity.history.restore', $conversion))->assertInertiaFlash('toast.type', 'success');
+
+    Saloon::assertSent(fn (Request $request, Response $response): bool => $response->getPendingRequest()->body()?->all() === ['Updates' => [
+        ['Path' => Storage::path('movies/Arrival.mp4'), 'UpdateType' => 'Deleted'],
+        ['Path' => Storage::path('movies/Arrival.mkv'), 'UpdateType' => 'Created'],
+    ]]);
 });
 
 test('restores a same-extension mp4 conversion in place', function () {

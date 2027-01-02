@@ -60,7 +60,7 @@ class HandleInertiaRequests extends Middleware
             'queueCount' => fn (): int => $request->user() !== null
                 ? Conversion::query()->whereIn('status', ConversionStatus::active())->count()
                 : 0,
-            'uploads' => fn (): ?array => $request->user() !== null && ServiceConnection::query()->exists()
+            'uploads' => fn (): ?array => $request->user() !== null && ServiceConnection::query()->onlineStorage()->exists()
                 ? ['count' => Upload::query()->whereIn('status', UploadStatus::active())->count()]
                 : null,
             'needsWorkCount' => fn (): int => $request->user() !== null

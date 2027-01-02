@@ -12,9 +12,11 @@ use App\Http\Integrations\Arr\Requests\GetNamingConfig;
 use App\Http\Integrations\Arr\Requests\GetNotifications;
 use App\Http\Integrations\Arr\Requests\GetRootFolders;
 use App\Http\Integrations\Arr\Requests\GetSystemStatus;
+use App\Http\Integrations\MediaBrowser\Requests\GetVirtualFolders;
 use App\Models\ArrConnection;
 use App\Models\ArrPathMapping;
 use App\Models\Conversion;
+use App\Models\ServiceConnection;
 use App\Models\Setting;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
@@ -394,4 +396,12 @@ test('ignores naming config errors gracefully without breaking health checks', f
     ]);
 
     expect(healthChecks())->toBe([]);
+});
+
+test('reports a media server that cannot be updated', function () {
+    ServiceConnection::factory()->mediaServer()->create(['name' => 'Living room']);
+    Saloon::fake([GetVirtualFolders::class => MockResponse::make(status: 401)]);
+
+    expect(collect(healthChecks())->firstWhere('link', route('settings.connect.index', absolute: false)))
+        ->message->toBe("Updating Living room fails. Jellyfin rejected the API key. Create one in Jellyfin's settings under API Keys.");
 });

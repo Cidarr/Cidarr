@@ -2,12 +2,15 @@
 
 namespace App\Models;
 
+use App\Data\MediaServerSettings;
 use App\Data\S3Settings;
 use App\Enums\ServiceConnectionType;
 use App\Enums\UploadStatus;
+use App\Support\MediaServer;
 use Database\Factories\ServiceConnectionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -99,6 +102,34 @@ class ServiceConnection extends Model
     public function s3Settings(): S3Settings
     {
         return S3Settings::fromArray($this->settings);
+    }
+
+    public function mediaServerSettings(): MediaServerSettings
+    {
+        return MediaServerSettings::fromArray($this->settings);
+    }
+
+    public function mediaServer(): MediaServer
+    {
+        return new MediaServer($this->type, $this->mediaServerSettings());
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function onlineStorage(Builder $query): void
+    {
+        $query->where('type', ServiceConnectionType::S3);
+    }
+
+    /**
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function mediaServers(Builder $query): void
+    {
+        $query->whereIn('type', ServiceConnectionType::mediaServers());
     }
 
     /**

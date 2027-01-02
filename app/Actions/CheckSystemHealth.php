@@ -43,6 +43,7 @@ final readonly class CheckSystemHealth
         private CheckSystemTools $checkSystemTools,
         private InspectDiskSpace $inspectDiskSpace,
         private CheckArrSettings $checkArrSettings = new CheckArrSettings,
+        private CheckMediaServers $checkMediaServers = new CheckMediaServers,
     ) {}
 
     public static function forgetArrChecks(int $connectionId): void
@@ -52,6 +53,7 @@ final readonly class CheckSystemHealth
 
     public function handle(): HealthReport
     {
+        $this->checkMediaServers->handle();
         $connections = $this->enabledConnections();
         $toolChecks = $this->checkSystemTools->handle();
         Cache::forever(self::TOOLS_CACHE_KEY, $toolChecks->map(fn (HealthCheck $check): array => $check->toArray())->all());
@@ -198,8 +200,10 @@ final readonly class CheckSystemHealth
             ->get()
             ->map(fn (ServiceConnection $connection): HealthCheck => new HealthCheck(
                 HealthCheckResult::Warning,
-                "Uploading to {$connection->name} fails. {$connection->error}",
-                route('activity.uploads', absolute: false),
+                $connection->type->isMediaServer()
+                    ? "Updating {$connection->name} fails. {$connection->error}"
+                    : "Uploading to {$connection->name} fails. {$connection->error}",
+                route($connection->type->isMediaServer() ? 'settings.connect.index' : 'activity.uploads', absolute: false),
             ))
             ->values()
             ->all();

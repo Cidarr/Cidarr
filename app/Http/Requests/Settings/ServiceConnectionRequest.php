@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests\Settings;
 
+use App\Data\MediaServerSettings;
 use App\Data\S3Settings;
 use App\Enums\S3Provider;
 use App\Enums\ScheduleMode;
@@ -19,12 +20,22 @@ class ServiceConnectionRequest extends FormRequest
      */
     public function rules(): array
     {
+        return [
+            ...$this->typeRules(),
+            'name' => ['required', 'string', 'max:100', Rule::unique('service_connections')->ignore($this->existingConnection())],
+            'enabled' => ['required', 'boolean'],
+            ...($this->connectionType()?->isMediaServer() ? $this->mediaServerRules() : $this->onlineStorageRules()),
+        ];
+    }
+
+    /**
+     * @return array<string, array<mixed>>
+     */
+    private function onlineStorageRules(): array
+    {
         $isDaily = $this->input('settings.upload_mode') === ScheduleMode::Daily->value;
 
         return [
-            'type' => ['required', Rule::enum(ServiceConnectionType::class)],
-            'name' => ['required', 'string', 'max:100', Rule::unique('service_connections')->ignore($this->existingConnection())],
-            'enabled' => ['required', 'boolean'],
             ...collect(ServiceConnection::TRIGGERS)->mapWithKeys(fn (string $trigger): array => [$trigger => ['required', 'boolean']])->all(),
             ...$this->storageRules(),
             'settings.profile_ids' => ['required', 'array', 'min:1'],
@@ -55,6 +66,9 @@ class ServiceConnectionRequest extends FormRequest
             'settings.profile_ids.required' => 'Choose at least one profile.',
             'settings.arr_connection_ids.required' => 'Choose at least one library.',
             'settings.secret_key.required' => 'Enter the Secret Access Key.',
+            'settings.api_key.required' => $this->connectionType() === ServiceConnectionType::Plex ? 'Sign in with Plex first.' : 'Enter the API key.',
+            'settings.map_from.required_with' => 'Fill in both Map Paths fields, or leave both empty.',
+            'settings.map_to.required_with' => 'Fill in both Map Paths fields, or leave both empty.',
             'settings.upload_hours.*.required' => 'Enter a time like 22:00.',
             'settings.upload_hours.*.date_format' => 'Enter a time like 22:00.',
         ];
@@ -66,6 +80,10 @@ class ServiceConnectionRequest extends FormRequest
     public function attributes(): array
     {
         return [
+            'settings.url' => 'URL',
+            'settings.api_key' => 'API key',
+            'settings.map_from' => 'Map Paths From',
+            'settings.map_to' => 'Map Paths To',
             'settings.provider' => 'provider',
             'settings.endpoint' => 'endpoint',
             'settings.region' => 'region',
@@ -89,11 +107,52 @@ class ServiceConnectionRequest extends FormRequest
         ]);
     }
 
+    public function mediaServerSettings(): MediaServerSettings
+    {
+        $settings = $this->safe()->array('settings');
+
+        return MediaServerSettings::fromArray([
+            ...$settings,
+            'api_key' => $settings['api_key'] ?? $this->existingConnection()?->mediaServerSettings()->apiKey,
+        ]);
+    }
+
+    public function connectionType(): ?ServiceConnectionType
+    {
+        return $this->enum('type', ServiceConnectionType::class);
+    }
+
     protected function existingConnection(): ?ServiceConnection
     {
         $connection = $this->route('serviceConnection');
 
         return $connection instanceof ServiceConnection ? $connection : null;
+    }
+
+    /**
+     * @return array<string, array<mixed>>
+     */
+    protected function typeRules(): array
+    {
+        $type = $this->existingConnection()?->type;
+
+        return [
+            'type' => ['required', $type === null ? Rule::enum(ServiceConnectionType::class) : Rule::in([$type->value])],
+        ];
+    }
+
+    /**
+     * @return array<string, array<mixed>>
+     */
+    protected function mediaServerRules(): array
+    {
+        return [
+            'settings' => ['required', 'array'],
+            'settings.url' => ['required', 'url:http,https', 'max:255'],
+            'settings.api_key' => [Rule::requiredIf($this->existingConnection() === null), 'nullable', 'string', 'max:255'],
+            'settings.map_from' => ['required_with:settings.map_to', 'nullable', 'string', 'max:255'],
+            'settings.map_to' => ['required_with:settings.map_from', 'nullable', 'string', 'max:255'],
+        ];
     }
 
     /**

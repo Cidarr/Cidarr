@@ -10,6 +10,7 @@ use App\Http\Integrations\Arr\Requests\AddNotification;
 use App\Http\Integrations\Arr\Requests\GetNotifications;
 use App\Http\Integrations\Arr\Requests\UpdateNotification;
 use App\Models\ArrConnection;
+use App\Support\ConnectionError;
 use Illuminate\Support\Str;
 use JsonException;
 use Saloon\Exceptions\Request\FatalRequestException;
@@ -48,7 +49,7 @@ final class SetupArrWebhook
 
             return new WebhookSetupResult('created', $saved);
         } catch (FatalRequestException $exception) {
-            throw new ArrConnectionFailed("Can't reach {$connection->url}: {$this->reason($exception)}", previous: $exception);
+            throw new ArrConnectionFailed("Can't reach {$connection->url}: ".ConnectionError::reason($exception), previous: $exception);
         } catch (UnauthorizedException $exception) {
             throw new ArrConnectionFailed("{$label} rejected the API key. Copy it from {$label}'s Settings → General → Security.", previous: $exception);
         } catch (NotFoundException $exception) {
@@ -132,10 +133,5 @@ final class SetupArrWebhook
             ->map(fn (mixed $item): ?string => is_array($item) && is_string($item['errorMessage'] ?? null) ? $item['errorMessage'] : null)
             ->filter(fn (?string $error): bool => $error !== null)
             ->join(' ');
-    }
-
-    private function reason(FatalRequestException $exception): string
-    {
-        return Str::of($exception->getMessage())->after('cURL error ')->after(': ')->before(' (see ')->trim()->rtrim('.')->append('.')->toString();
     }
 }

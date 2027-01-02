@@ -72,6 +72,56 @@ services:
         labels:
             com.centurylinklabs.watchtower.enable: 'false'
 
+    jellyfin-dev:
+        image: lscr.io/linuxserver/jellyfin:latest
+        environment:
+            PUID: ${PUID:-1000}
+            PGID: ${PGID:-1000}
+            TZ: ${TZ:-Etc/UTC}
+        volumes:
+            - jellyfin-config:/config
+            - ${HOME}/cidarr-sandbox/media:/media:ro
+        devices:
+            - /dev/dri:/dev/dri
+        ports:
+            - 127.0.0.1:18096:8096
+        labels:
+            com.centurylinklabs.watchtower.enable: 'false'
+
+    emby-dev:
+        image: lscr.io/linuxserver/emby:latest
+        environment:
+            PUID: ${PUID:-1000}
+            PGID: ${PGID:-1000}
+            TZ: ${TZ:-Etc/UTC}
+        volumes:
+            - emby-config:/config
+            - ${HOME}/cidarr-sandbox/media:/media:ro
+        devices:
+            - /dev/dri:/dev/dri
+        ports:
+            - 127.0.0.1:18097:8096
+        labels:
+            com.centurylinklabs.watchtower.enable: 'false'
+
+    plex-dev:
+        image: lscr.io/linuxserver/plex:latest
+        environment:
+            PUID: ${PUID:-1000}
+            PGID: ${PGID:-1000}
+            TZ: ${TZ:-Etc/UTC}
+            VERSION: docker
+            PLEX_CLAIM: ${PLEX_CLAIM:-}
+        volumes:
+            - plex-config:/config
+            - ${HOME}/cidarr-sandbox/media:/media:ro
+        devices:
+            - /dev/dri:/dev/dri
+        ports:
+            - 127.0.0.1:42400:32400
+        labels:
+            com.centurylinklabs.watchtower.enable: 'false'
+
 volumes:
     cidarr-vendor:
     cidarr-node-modules:
@@ -79,3 +129,6 @@ volumes:
     cidarr-home:
     sonarr-config:
     radarr-config:
+    jellyfin-config:
+    emby-config:
+    plex-config:

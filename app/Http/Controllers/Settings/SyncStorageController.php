@@ -21,6 +21,8 @@ class SyncStorageController extends Controller
 {
     public function show(ServiceConnection $serviceConnection, CheckStoredFiles $checkStoredFiles, ExplainS3Error $explainS3Error, SyncStorage $syncStorage): JsonResponse
     {
+        abort_if($serviceConnection->type->isMediaServer(), 404);
+
         $storageError = null;
 
         try {
@@ -39,6 +41,8 @@ class SyncStorageController extends Controller
 
     public function store(Request $request, ServiceConnection $serviceConnection, SyncStorage $syncStorage): RedirectResponse
     {
+        abort_if($serviceConnection->type->isMediaServer(), 404);
+
         $request->validate([
             'scope' => ['required', Rule::enum(SyncScope::class)],
             'delete_removed' => ['required', 'boolean'],

@@ -27,6 +27,7 @@ The container follows the linuxserver.io layout on port 5656, with configuration
 - Each conversion writes to a hidden `.partial` file next to the source. Cidarr probes the output to check duration, tracks, and compliance, verifies that the source file did not change during the encode, and replaces the original atomically.
 - Originals move to `.cidarr-recycle/YYYY-MM-DD/` on the same volume when the Recycling Bin is enabled, and can be restored from History.
 - Cidarr connects to multiple Sonarr and Radarr instances, registers webhooks from the connection settings page, supports Remote Path Mappings, and triggers a rescan after replacement.
+- Cidarr can tell Jellyfin, Emby and Plex to update their library after it replaces or restores a file.
 - The web UI includes Queue with progress and ETA, History with compliance checks and ffmpeg logs, Health Checks, Disk Space, Scheduled Tasks, Backup and Restore, Updates, Events, and Log Files.
 
 ## Supported architectures
@@ -46,6 +47,7 @@ Open the web UI at `http://<your-ip>:5656`.
 2. Open Settings, then Sonarr or Radarr. Enter the URL and API key, click Test, and leave Set up webhook automatically checked so Cidarr registers the webhook for you.
 3. Mount your media folders at the same container paths that Sonarr and Radarr use, such as `/tv` and `/movies`, or a single `/data` mount. If the container paths differ, add a mapping under Remote Path Mappings on the connection settings page.
 4. Enable the Recycling Bin under Settings, then Media Management if you want originals moved to `.cidarr-recycle/<date>/` instead of deleted after replacement.
+5. To keep your media server up to date, open Settings, then Connect, and add Jellyfin, Emby or Plex. If it uses other paths than Cidarr, fill in Map Paths.
 
 ## Usage
 
