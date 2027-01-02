@@ -47,6 +47,8 @@ final class CloudScenes
 
     private int $finished = 0;
 
+    private float $finishedSeconds = 0.0;
+
     private int $failed = 0;
 
     private bool $hasStarted = false;
@@ -57,14 +59,12 @@ final class CloudScenes
 
     /**
      * @param  Closure(CloudScene, float, float): string  $pathFor
-     * @param  (Closure(CloudScene): void)|null  $onFinished
      */
     public function __construct(
         private readonly CloudEncoder $encoder,
         private readonly string $directory,
         private readonly Closure $pathFor,
         private readonly bool $fallsBack,
-        public ?Closure $onFinished = null,
     ) {
         $this->job = Str::uuid()->toString();
         $this->checkedAt = $this->answeredAt = CarbonImmutable::now();
@@ -78,6 +78,11 @@ final class CloudScenes
             $this->added[$number] = true;
             $this->waiting[$number] = $scene;
         }
+    }
+
+    public function has(int $number): bool
+    {
+        return isset($this->added[$number]);
     }
 
     public function update(bool $isPaused = false): void
@@ -143,6 +148,11 @@ final class CloudScenes
     public function finishedCount(): int
     {
         return $this->finished;
+    }
+
+    public function finishedSeconds(): float
+    {
+        return $this->finishedSeconds;
     }
 
     private function startTransfers(): void
@@ -258,6 +268,7 @@ final class CloudScenes
     private function finish(CloudScene $scene, Fluent $report): void
     {
         $this->finished++;
+        $this->finishedSeconds += $scene->scene->duration;
 
         Log::debug("Scene {$scene->scene->position()} came back from the cloud: ".collect([
             Number::format($scene->scene->frameCount).' frames at '.Duration::clock($scene->scene->start),
@@ -266,10 +277,6 @@ final class CloudScenes
             Number::fileSize($report->integer('size'), maxPrecision: 1),
             'encoding and scoring '.Number::format($report->float('seconds'), maxPrecision: 1).' s',
         ])->join(', '));
-
-        if ($this->onFinished !== null) {
-            ($this->onFinished)($scene);
-        }
     }
 
     private function fail(CloudScene $scene, string $problem): void

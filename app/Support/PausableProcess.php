@@ -4,6 +4,7 @@ namespace App\Support;
 
 use App\Exceptions\FfmpegFailed;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Contracts\Process\ProcessResult;
 use Illuminate\Process\FakeInvokedProcess;
 use Illuminate\Process\InvokedProcess;
@@ -31,12 +32,19 @@ final class PausableProcess
         $this->startedAt = CarbonImmutable::now();
     }
 
-    public function wait(?int $timeoutSeconds = null): ProcessResult
+    /**
+     * @param  (Closure(): void)|null  $onCheck
+     */
+    public function wait(?int $timeoutSeconds = null, ?Closure $onCheck = null): ProcessResult
     {
         try {
             for ($poll = 0; $this->process->running(); $poll++) {
                 if ($poll % self::POLLS_PER_CHECK === 0) {
                     $this->pauseOrResume();
+
+                    if ($onCheck !== null) {
+                        $onCheck();
+                    }
                 }
 
                 if ($timeoutSeconds !== null && $this->activeSeconds() > $timeoutSeconds) {
@@ -54,6 +62,11 @@ final class PausableProcess
         } finally {
             $this->markResumed();
         }
+    }
+
+    public function id(): int
+    {
+        return (int) $this->process->id();
     }
 
     public function terminate(): void

@@ -149,6 +149,31 @@ test('freezes ffmpeg while the queue is paused and continues where it stopped, w
         ->and($conversion->fresh()->paused_seconds)->toBeGreaterThanOrEqual(8 * 3600);
 });
 
+test('keeps reporting progress while ffmpeg writes the file again to move the index to the front', function () {
+    Storage::fake()->put('ffmpeg', <<<'SH'
+        #!/bin/sh
+        for output; do :; done
+        printf 'out_time_us=100000000\nprogress=continue\n'
+        head -c 1000 /dev/zero > "$output"
+        exec 3< "$output"
+        head -c 250 <&3 > /dev/null
+        sleep 1.3
+        SH);
+    chmod(Storage::path('ffmpeg'), 0755);
+    config()->set('cidarr.ffmpeg', Storage::path('ffmpeg'));
+    $output = Storage::path('out.mp4');
+    $command = new FfmpegCommand(arguments: collect(['-i', 'in.mkv', '-movflags', '+faststart', $output]), steps: collect(), tracks: collect(), output: $output, frameRate: null);
+    $events = collect();
+
+    app(RunFfmpeg::class)->handle(
+        $command,
+        fn (ConversionProgress $progress) => $events->push($progress->seconds),
+        onFinishing: fn () => $events->push('finishing'),
+    );
+
+    expect($events->unique()->values()->all())->toBe([100.0, 'finishing', 25.0]);
+});
+
 test('stops a frozen ffmpeg when its conversion is cancelled while the queue is paused', function () {
     $pidFile = useSlowFfmpeg();
     $conversion = Conversion::factory()->converting()->create();

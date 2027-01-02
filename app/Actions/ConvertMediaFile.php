@@ -208,6 +208,8 @@ final readonly class ConvertMediaFile
         ?ConversionControl $control,
         array &$extractedSubtitles,
     ): void {
+        $step = '';
+
         if ($profile->smartQuality && $command->reencodesVideo()) {
             $scenes = null;
 
@@ -221,6 +223,7 @@ final readonly class ConvertMediaFile
 
             if ($scenes instanceof SceneEncodeResult) {
                 $command = $scenes->command;
+                $step = "Step {$scenes->steps} of {$scenes->steps}: ";
             } else {
                 if ($onPhase !== null) {
                     $onPhase(ConversionStatus::Sampling);
@@ -248,13 +251,15 @@ final readonly class ConvertMediaFile
             }
 
             if ($onPhaseDetail !== null && $scenes instanceof SceneEncodeResult) {
-                $onPhaseDetail('Joining the scenes');
+                $onPhaseDetail("{$step}Joining the scenes");
             }
         }
 
+        $onFinishing = $onPhaseDetail === null ? null : fn () => $onPhaseDetail("{$step}Finishing the file");
+
         $output = $command->isTwoPass()
-            ? $this->encodeInTwoPasses->handle($command, $source->duration, $onProgress, $onPhaseDetail, $onStart, $control)
-            : $this->runFfmpeg->handle($command, $onProgress, $onStart, $control);
+            ? $this->encodeInTwoPasses->handle($command, $source->duration, $onProgress, $onPhaseDetail, $onStart, $control, $onFinishing)
+            : $this->runFfmpeg->handle($command, $onProgress, $onStart, $control, $onFinishing);
 
         if ($onOutput !== null && $output !== null) {
             $onOutput($output);

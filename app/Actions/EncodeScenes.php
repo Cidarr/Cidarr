@@ -81,14 +81,17 @@ final readonly class EncodeScenes
 
         $directory = self::directoryFor($input);
         $cloud = $this->cloudScenes($directory, $profile, $onDetail);
+        $cloudStopwatch = new Stopwatch($control);
+        $steps = $cloud === null ? 3 : 2;
+        $encodingStep = 'Step '.($steps - 1)." of {$steps}:";
 
         try {
-            $list = $this->sceneList($directory, $source, $profile, $command, $video, $onDetail, $onStart, $control, $cloud);
+            $list = $this->sceneList($directory, $source, $profile, $command, $video, $onDetail, $onProgress, $onStart, $control, $cloud, $cloudStopwatch);
 
             if ($cloud !== null) {
-                $finished = $this->finishedScenes($directory)->keys();
+                $finished = $this->finishedScenes($directory)->keys()->reject(fn (int $number): bool => $cloud->has($number));
                 $list->scenes->whereNotIn('number', $finished)->each(fn (Scene $scene) => $cloud->add($this->cloudScene($scene, $profile, $command, $video)));
-                $this->waitForCloud($cloud, new SceneProgress($list->scenes, $finished), $source, $onDetail, $onProgress, $onStart, $control);
+                $this->waitForCloud($cloud, $list, $finished, $cloudStopwatch, $source, $onDetail, $onProgress, $onStart, $control);
             }
         } finally {
             $cloud?->close();
@@ -102,16 +105,22 @@ final readonly class EncodeScenes
         }
 
         if ($waiting->isNotEmpty()) {
-            $pool = new ProcessPool($this->workers($list, $command, $video, $directory, $onDetail, $onStart, $control), $control);
             $progress = new SceneProgress($list->scenes, $finished->keys());
             $sceneTotal = Number::format($list->scenes->count());
 
-            $report = function () use ($progress, $sceneTotal, $onDetail): void {
+            $report = function () use ($progress, $sceneTotal, $encodingStep, $onDetail): void {
                 if ($onDetail !== null) {
-                    $onDetail(Number::format($progress->scenesDone())." of {$sceneTotal} scenes");
+                    $onDetail("{$encodingStep} Encoding scenes, ".Number::format($progress->scenesDone())." of {$sceneTotal} done");
                 }
             };
 
+            $report();
+
+            if ($onProgress !== null && $source->duration !== null) {
+                $onProgress($progress->progress($source->duration, 0));
+            }
+
+            $pool = new ProcessPool($this->workers($list, $command, $video, $directory, $encodingStep, $onDetail, $onStart, $control), $control);
             $report();
 
             $example = $waiting->firstOrFail();
@@ -136,7 +145,7 @@ final readonly class EncodeScenes
             });
         }
 
-        return $this->result($directory, $list, $command, $video);
+        return $this->result($directory, $list, $command, $video, $steps);
     }
 
     /**
@@ -166,29 +175,40 @@ final readonly class EncodeScenes
     }
 
     /**
+     * @param  Collection<int, int>  $finished
      * @param  (Closure(string): void)|null  $onDetail
      * @param  (Closure(ConversionProgress): void)|null  $onProgress
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function waitForCloud(CloudScenes $cloud, SceneProgress $progress, MediaInfo $source, ?Closure $onDetail, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control): void
+    private function waitForCloud(CloudScenes $cloud, SceneList $list, Collection $finished, Stopwatch $stopwatch, MediaInfo $source, ?Closure $onDetail, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control): void
     {
-        $stopwatch = new Stopwatch($control);
-        $sceneTotal = Number::format($progress->sceneCount());
+        $sceneTotal = Number::format($list->scenes->count());
+        $resumedSeconds = (float) $list->scenes->whereIn('number', $finished)->sum('duration');
+        $finishedBefore = $finished->count();
 
         if ($onStart !== null) {
             $onStart(static function (): void {});
         }
 
-        $cloud->onFinished = fn (CloudScene $cloudScene) => $progress->finishScene($cloudScene->scene);
-        $cloud->wait(function () use ($cloud, $progress, $stopwatch, $sceneTotal, $source, $onDetail, $onProgress): void {
+        $cloud->wait(function () use ($cloud, $stopwatch, $sceneTotal, $resumedSeconds, $finishedBefore, $source, $onDetail, $onProgress): void {
             if ($onDetail !== null) {
-                $onDetail(Number::format($progress->scenesDone())." of {$sceneTotal} scenes, ".Number::format($cloud->encodingCount()).' in the cloud');
+                $onDetail('Step 1 of 2: Encoding scenes, '.Number::format($finishedBefore + $cloud->finishedCount())." of {$sceneTotal} done, ".Number::format($cloud->encodingCount()).' in the cloud');
             }
 
             if ($onProgress !== null && $source->duration !== null) {
-                $onProgress($progress->progress($source->duration, $stopwatch->activeSeconds()));
+                $onProgress($this->cloudProgress($cloud, $source->duration, $stopwatch, $resumedSeconds));
             }
         }, $control);
+    }
+
+    private function cloudProgress(CloudScenes $cloud, float $duration, Stopwatch $stopwatch, float $resumedSeconds = 0.0): ConversionProgress
+    {
+        $activeSeconds = $stopwatch->activeSeconds();
+
+        return new ConversionProgress(
+            seconds: min($duration, $resumedSeconds + $cloud->finishedSeconds()),
+            speed: $cloud->finishedSeconds() <= 0 || $activeSeconds < SceneProgress::SECONDS_BEFORE_SPEED ? null : $cloud->finishedSeconds() / $activeSeconds,
+        );
     }
 
     private function cloudScene(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video): CloudScene
@@ -220,7 +240,7 @@ final readonly class EncodeScenes
      * @param  (Closure(string): void)|null  $onDetail
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function workers(SceneList $list, FfmpegCommand $command, VideoStream $video, string $directory, ?Closure $onDetail, ?Closure $onStart, ?ConversionControl $control): int
+    private function workers(SceneList $list, FfmpegCommand $command, VideoStream $video, string $directory, string $step, ?Closure $onDetail, ?Closure $onStart, ?ConversionControl $control): int
     {
         $path = "{$directory}/workers";
 
@@ -240,9 +260,9 @@ final readonly class EncodeScenes
             frameCount: $frameCount,
             duration: $first->duration,
         );
-        $report = function (int $workers) use ($onDetail): void {
+        $report = function (int $workers) use ($step, $onDetail): void {
             if ($onDetail !== null) {
-                $onDetail("Measuring how many scenes to encode at once: {$workers}");
+                $onDetail("{$step} Measuring how many scenes to encode at once: {$workers}");
             }
         };
 
@@ -276,10 +296,11 @@ final readonly class EncodeScenes
     }
 
     /**
-     * @param  (Closure(string): void)|null  $onProgress
+     * @param  (Closure(string): void)|null  $onDetail
+     * @param  (Closure(ConversionProgress): void)|null  $onProgress
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function sceneList(string $directory, MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control, ?CloudScenes $cloud): SceneList
+    private function sceneList(string $directory, MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, ?Closure $onDetail, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control, ?CloudScenes $cloud, Stopwatch $cloudStopwatch): SceneList
     {
         $path = "{$directory}/scenes.json";
         $key = $this->settingsKey($profile, $command);
@@ -309,15 +330,19 @@ final readonly class EncodeScenes
         $onScene = $cloud === null ? null : fn (Scene $scene) => $cloud->add($this->cloudScene($scene, $profile, $command, $video));
         $isReused = $list !== null;
         $stopwatch = new Stopwatch($control);
-        $list ??= $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onProgress, $cloud, &$reported): void {
+        $list ??= $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onDetail, $onProgress, $cloud, $cloudStopwatch, &$reported): void {
             $cloud?->update();
-            $percentage = $source->duration === null ? 0 : (int) min(100, $progress->seconds / $source->duration * 100);
+            $detail = $cloud === null
+                ? 'Step 1 of 3: Finding scenes'
+                : 'Step 1 of 2: Encoding scenes, '.Number::format($cloud->finishedCount()).' done, '.Number::format($cloud->encodingCount()).' in the cloud';
 
-            $detail = "Finding scenes: {$percentage}%".($cloud === null ? '' : ', '.Number::format($cloud->finishedCount()).' finished in the cloud');
-
-            if ($onProgress !== null && $detail !== $reported) {
+            if ($onDetail !== null && $detail !== $reported) {
                 $reported = $detail;
-                $onProgress($detail);
+                $onDetail($detail);
+            }
+
+            if ($onProgress !== null && $source->duration !== null) {
+                $onProgress($cloud === null ? $progress : $this->cloudProgress($cloud, $source->duration, $cloudStopwatch));
             }
         }, $onStart, $control, $onScene);
 
@@ -591,7 +616,7 @@ final readonly class EncodeScenes
         ])->filter()->join(',');
     }
 
-    private function result(string $directory, SceneList $list, FfmpegCommand $command, VideoStream $video): SceneEncodeResult
+    private function result(string $directory, SceneList $list, FfmpegCommand $command, VideoStream $video, int $steps): SceneEncodeResult
     {
         $finished = $this->finishedScenes($directory);
 
@@ -616,6 +641,7 @@ final readonly class EncodeScenes
             lowestCrf: $lowestCrf,
             highestCrf: $highestCrf,
             vmaf: $vmaf,
+            steps: $steps,
         );
     }
 

@@ -46,10 +46,12 @@ final readonly class EncodeInTwoPasses
      * @param  (Closure(ConversionProgress): void)|null  $onProgress
      * @param  (Closure(string): void)|null  $onDetail
      * @param  (Closure(Closure(): void): void)|null  $onStart
+     * @param  (Closure(): void)|null  $onFinishing
      */
-    public function handle(FfmpegCommand $command, ?float $duration, ?Closure $onProgress = null, ?Closure $onDetail = null, ?Closure $onStart = null, ?ConversionControl $control = null): ?string
+    public function handle(FfmpegCommand $command, ?float $duration, ?Closure $onProgress = null, ?Closure $onDetail = null, ?Closure $onStart = null, ?ConversionControl $control = null, ?Closure $onFinishing = null): ?string
     {
         $firstPassSeconds = 0.0;
+        $isFinishing = false;
 
         try {
             if ($onDetail !== null) {
@@ -68,16 +70,19 @@ final readonly class EncodeInTwoPasses
                 $onDetail('Pass 2 of 2: encoding the video');
             }
 
-            return $this->runFfmpeg->handle($command, function (ConversionProgress $progress) use ($onProgress, $duration, &$firstPassSeconds): void {
+            return $this->runFfmpeg->handle($command, function (ConversionProgress $progress) use ($onProgress, $duration, &$firstPassSeconds, &$isFinishing): void {
                 if ($onProgress === null) {
                     return;
                 }
 
-                $onProgress($duration === null ? $progress : $this->overall(
+                $onProgress($duration === null || $isFinishing ? $progress : $this->overall(
                     $duration * self::FIRST_PASS_SHARE + $progress->seconds * (1 - self::FIRST_PASS_SHARE),
                     $firstPassSeconds + ($progress->speed ? $progress->seconds / $progress->speed : 0.0),
                 ));
-            }, $onStart, $control);
+            }, $onStart, $control, $onFinishing === null ? null : function () use ($onFinishing, &$isFinishing): void {
+                $isFinishing = true;
+                $onFinishing();
+            });
         } finally {
             self::forget($command->output);
         }

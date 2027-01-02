@@ -15,6 +15,7 @@ use App\Exceptions\ConversionCancelled;
 use App\Exceptions\ConversionFailed;
 use App\Models\Conversion;
 use App\Support\ConversionControl;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -213,7 +214,7 @@ test('freezes the scenes while the queue is paused, and stops them when the conv
         $input,
         perSceneProfile(),
         new ConversionControl($conversion),
-        fn (string $detail) => Str::endsWith($detail, 'of 3 scenes') ? new QueueSettings(paused: true)->save() : null,
+        fn (string $detail) => Str::endsWith($detail, 'of 3 done') ? new QueueSettings(paused: true)->save() : null,
     ))->toThrow(ConversionCancelled::class);
 
     expect($wasPaused)->toBeTrue()
@@ -277,14 +278,22 @@ test('tries a failing scene again, and keeps the finished scenes when it keeps f
     'scoring fails twice' => ['score', 2, true],
 ]);
 
-test('reports progress that only goes up and ends near the end of the video', function () {
+test('reports progress that only goes up in every step and ends near the end of the video', function () {
     $input = videoWithThreeScenes('25');
-    $seconds = collect();
+    $step = '';
+    $updates = collect();
     $source = app(AnalyseMediaFile::class)->handle($input);
     $command = app(ConvertMediaFile::class)->plan($source, perSceneProfile(), $input, Storage::path('output.mp4'), forceReencode: true);
 
-    app(EncodeScenes::class)->handle($source, perSceneProfile(), $command, onProgress: fn (ConversionProgress $progress) => $seconds->push($progress->seconds));
+    app(EncodeScenes::class)->handle($source, perSceneProfile(), $command, onDetail: function (string $detail) use (&$step): void {
+        $step = Str::before($detail, ':');
+    }, onProgress: function (ConversionProgress $progress) use ($updates, &$step): void {
+        $updates->push(['step' => $step, 'seconds' => $progress->seconds]);
+    });
 
-    expect($seconds->sort()->values()->all())->toBe($seconds->all())
-        ->and($seconds->last())->toBeGreaterThan(0.5 * $source->duration)->toBeLessThanOrEqual($source->duration);
+    $steps = $updates->groupBy('step')->map->pluck('seconds');
+
+    expect($steps->keys()->all())->toBe(['Step 1 of 3', 'Step 2 of 3'])
+        ->and($steps->every(fn (Collection $seconds): bool => $seconds->all() === $seconds->sort()->values()->all()))->toBeTrue()
+        ->and($steps->last()->last())->toBeGreaterThan(0.5 * $source->duration)->toBeLessThanOrEqual($source->duration);
 });

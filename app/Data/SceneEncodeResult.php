@@ -10,5 +10,6 @@ final readonly class SceneEncodeResult
         public float $lowestCrf,
         public float $highestCrf,
         public float $vmaf,
+        public int $steps,
     ) {}
 }

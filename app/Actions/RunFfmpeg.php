@@ -7,6 +7,7 @@ use App\Data\FfmpegCommand;
 use App\Exceptions\FfmpegFailed;
 use App\Support\CommandLine;
 use App\Support\ConversionControl;
+use App\Support\FileRewrite;
 use App\Support\PausableProcess;
 use Closure;
 use Illuminate\Contracts\Process\ProcessResult;
@@ -21,8 +22,9 @@ final class RunFfmpeg
     /**
      * @param  (Closure(ConversionProgress): void)|null  $onProgress
      * @param  (Closure(Closure(): void): void)|null  $onStart
+     * @param  (Closure(): void)|null  $onFinishing
      */
-    public function handle(FfmpegCommand $command, ?Closure $onProgress = null, ?Closure $onStart = null, ?ConversionControl $control = null): ?string
+    public function handle(FfmpegCommand $command, ?Closure $onProgress = null, ?Closure $onStart = null, ?ConversionControl $control = null, ?Closure $onFinishing = null): ?string
     {
         /** @var PausableProcess|null $process */
         $process = null;
@@ -58,7 +60,7 @@ final class RunFfmpeg
             $onStart($process->stop(...));
         }
 
-        $result = $process->wait();
+        $result = $process->wait(onCheck: $onFinishing === null || ! $command->movesIndexToFront() ? null : $this->finishingReporter($process, $command, $onFinishing, $onProgress, $furthest));
         $errors = self::errorsFrom($result);
         $capturedOutput = $this->tailOutput($errors);
 
@@ -69,6 +71,35 @@ final class RunFfmpeg
         }
 
         return $capturedOutput;
+    }
+
+    /**
+     * @param  Closure(): void  $onFinishing
+     * @param  (Closure(ConversionProgress): void)|null  $onProgress
+     * @return Closure(): void
+     */
+    private function finishingReporter(PausableProcess $process, FfmpegCommand $command, Closure $onFinishing, ?Closure $onProgress, float &$furthest): Closure
+    {
+        $startedAt = null;
+
+        return function () use ($process, $command, $onFinishing, $onProgress, &$furthest, &$startedAt): void {
+            $share = FileRewrite::share($process->id(), $command->output);
+
+            if ($share === null) {
+                return;
+            }
+
+            if ($startedAt === null) {
+                $startedAt = $process->activeSeconds();
+                $onFinishing();
+            }
+
+            if ($onProgress !== null) {
+                $seconds = $share * $furthest;
+                $elapsed = $process->activeSeconds() - $startedAt;
+                $onProgress(new ConversionProgress(seconds: $seconds, speed: $elapsed >= 1 ? $seconds / $elapsed : null));
+            }
+        };
     }
 
     public static function errorsFrom(ProcessResult $result): string

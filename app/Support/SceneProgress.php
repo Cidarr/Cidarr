@@ -13,7 +13,7 @@ final class SceneProgress
 
     private const float MOST_BEFORE_FINISHED = 0.95;
 
-    private const float SECONDS_BEFORE_SPEED = 30.0;
+    public const float SECONDS_BEFORE_SPEED = 30.0;
 
     private readonly int $totalFrames;
 

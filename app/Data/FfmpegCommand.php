@@ -67,6 +67,11 @@ final readonly class FfmpegCommand
         return ! in_array($this->optionValue('-c:v:0'), [null, 'copy'], true);
     }
 
+    public function movesIndexToFront(): bool
+    {
+        return Str::contains((string) $this->optionValue('-movflags'), 'faststart');
+    }
+
     public function isTwoPass(): bool
     {
         return $this->optionValue('-pass:v:0') !== null;

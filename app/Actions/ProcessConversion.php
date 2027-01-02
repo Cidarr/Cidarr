@@ -376,13 +376,17 @@ final readonly class ProcessConversion
     private function progressRecorder(Conversion $conversion): Closure
     {
         $recordedAt = Date::createFromTimestamp(0);
+        $recordedSeconds = 0.0;
 
-        return function (ConversionProgress $progress) use ($conversion, &$recordedAt): void {
-            if ($recordedAt->diffInSeconds(now()) < self::PROGRESS_INTERVAL_SECONDS) {
+        return function (ConversionProgress $progress) use ($conversion, &$recordedAt, &$recordedSeconds): void {
+            $startsNextStep = $progress->seconds < $recordedSeconds;
+
+            if (! $startsNextStep && $recordedAt->diffInSeconds(now()) < self::PROGRESS_INTERVAL_SECONDS) {
                 return;
             }
 
             $recordedAt = now();
+            $recordedSeconds = $progress->seconds;
             $conversion->update(['seconds_done' => $progress->seconds, 'speed' => $progress->speed]);
         };
     }
