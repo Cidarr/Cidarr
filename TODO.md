@@ -17,6 +17,10 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [ ] **Encoding speed and resource control**
   - [x] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails.
   - [x] Limit the processor threads a conversion may use, and run conversions with a lower priority, so they don't slow down the server.
+- [ ] **Smaller files with the same quality in every scene**
+  - [ ] AV1 as a video codec, also with per-scene quality. AV1 files are usually smaller than H.265 files, but fewer devices play them.
+  - [ ] Optional film grain synthesis for AV1. Cidarr removes the film grain before encoding, and the player adds similar grain back. VMAF counts that grain as an error, so the quality search needs a different comparison first.
+  - [ ] Optionally choose a file size per hour of video instead of a quality, for per-scene quality. Cidarr tests some of the scenes and picks the highest quality target that fits the size.
 - [ ] **Media server integration (Jellyfin, Emby and Plex)**
   - [ ] Refresh Jellyfin, Emby and Plex after Cidarr replaces a file.
   - [ ] Wait to replace a file while someone is watching it.
