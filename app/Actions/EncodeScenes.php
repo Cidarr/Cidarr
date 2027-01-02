@@ -229,7 +229,7 @@ final readonly class EncodeScenes
                 'maxCrf' => $this->maxCrf($command),
                 'encode' => collect($this->encodeArguments($scene, $command, [...$source, '-map', '0:0'], '{crf}', '{output}'))
                     ->skip(1)
-                    ->map(fn (string $argument): string => Str::replaceMatches('/(^|:)pools=\d+/', "\$1pools={$threads}", $argument))
+                    ->map(fn (string $argument): string => Str::of($argument)->replaceMatches('/(^|:)pools=\d+/', "\$1pools={$threads}")->toString())
                     ->values()
                     ->all(),
                 'reference' => $source,

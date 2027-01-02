@@ -74,6 +74,21 @@ final readonly class S3Settings
         );
     }
 
+    public function includes(?int $arrConnectionId, ?int $profileId): bool
+    {
+        return $this->includesArrConnection($arrConnectionId) && $this->includesProfile($profileId);
+    }
+
+    public function includesArrConnection(?int $arrConnectionId): bool
+    {
+        return $arrConnectionId !== null && $this->arrConnectionIds->contains($arrConnectionId);
+    }
+
+    public function includesProfile(?int $profileId): bool
+    {
+        return $profileId !== null && $this->profileIds->contains($profileId);
+    }
+
     public function address(): string
     {
         return match ($this->provider) {

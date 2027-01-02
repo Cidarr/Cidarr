@@ -159,11 +159,14 @@ final class FindOptimalCrf
                 }
             }
 
-            if ($bestCrf !== null) {
-                return new SmartQualityResult($bestCrf, round($bestScore, 2), count($offsets));
+            $crf = $bestCrf ?? $lowestCrfTried;
+            $score = $bestScore ?? $lowestCrfScore;
+
+            if ($crf === null || $score === null) {
+                return $this->useProfileCrf($source, $profile, "there is no CRF to test between {$low} and {$high}.");
             }
 
-            return new SmartQualityResult($lowestCrfTried, round($lowestCrfScore, 2), count($offsets));
+            return new SmartQualityResult($crf, round($score, 2), count($offsets));
         } finally {
             File::delete([$refPath, $encPath]);
         }

@@ -185,8 +185,8 @@ final readonly class ProcessUpload
 
     private function isAccepted(Upload $upload, S3Settings $settings, ?MediaFile $mediaFile): bool
     {
-        return $settings->arrConnectionIds->contains($upload->arr_connection_id)
-            && ($mediaFile === null || $settings->profileIds->contains($this->resolveMediaProfile->forMediaFile($mediaFile)->profile?->id))
+        return $settings->includesArrConnection($upload->arr_connection_id)
+            && ($mediaFile === null || $settings->includesProfile($this->resolveMediaProfile->forMediaFile($mediaFile)->profile?->id))
             && $this->checkUploadResolution->handle($settings, $upload->path, $mediaFile);
     }
 

@@ -55,7 +55,7 @@ final readonly class QueueUploads
         foreach ($connections as $connection) {
             $settings = $connection->s3Settings();
 
-            if (! $settings->arrConnectionIds->contains($arrConnectionId) || ! $settings->profileIds->contains($profileId) || ! $this->checkUploadResolution->handle($settings, $path, $mediaFile)) {
+            if (! $settings->includes($arrConnectionId, $profileId) || ! $this->checkUploadResolution->handle($settings, $path, $mediaFile)) {
                 continue;
             }
 

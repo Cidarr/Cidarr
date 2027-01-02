@@ -82,7 +82,7 @@ class ServiceConnection extends Model
             return;
         }
 
-        $minutes = collect(self::RETRY_MINUTES)->get($this->escalation_level, collect(self::RETRY_MINUTES)->last());
+        $minutes = self::RETRY_MINUTES[min($this->escalation_level, count(self::RETRY_MINUTES) - 1)];
 
         $this->update([
             'error' => $error,

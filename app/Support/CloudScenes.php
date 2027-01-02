@@ -110,7 +110,7 @@ final class CloudScenes
 
                 if ($shouldPause !== $isPaused) {
                     $isPaused = $shouldPause;
-                    $isPaused ? $control->recordPause() : $control->recordResume();
+                    $isPaused ? $control->recordPause() : $control?->recordResume();
                 }
 
                 $this->update($isPaused);

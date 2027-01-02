@@ -7,7 +7,7 @@ use App\Exceptions\ConversionFailed;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Number;
 
-class CheckFreeDiskSpace
+final class CheckFreeDiskSpace
 {
     public function handle(string $path, ?MediaManagementSettings $settings = null, int $copies = 1, int $extraBytes = 0): void
     {
@@ -37,7 +37,7 @@ class CheckFreeDiskSpace
         }
     }
 
-    protected function freeSpaceBytes(string $directory): ?int
+    private function freeSpaceBytes(string $directory): ?int
     {
         $free = @disk_free_space($directory);
 

@@ -183,7 +183,7 @@ final readonly class FfmpegCommand
 
     public function withCrf(int $crf, ?string $qualityLabel = null): self
     {
-        $position = $this->arguments->search($this->qualityOption(), true);
+        $position = $this->arguments->search(fn (string $argument): bool => $argument === $this->qualityOption());
 
         if ($position === false) {
             return $this;
@@ -203,7 +203,7 @@ final readonly class FfmpegCommand
      */
     private function withQualityLabel(string $label): Collection
     {
-        return $this->steps->map(fn (string $step): string => Str::replaceMatches('/smart quality \d+\/100( per scene)?/', $label, $step));
+        return $this->steps->map(fn (string $step): string => Str::of($step)->replaceMatches('/smart quality \d+\/100( per scene)?/', $label)->toString());
     }
 
     /**

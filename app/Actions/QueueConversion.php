@@ -33,7 +33,7 @@ final class QueueConversion
                 ? $mediaFile->id
                 : MediaFile::query()
                     ->where('path', $path)
-                    ->when($arrConnection !== null, fn ($query) => $query->where('arr_connection_id', $arrConnection->id))
+                    ->when($arrConnection?->id, fn ($query, int $arrConnectionId) => $query->where('arr_connection_id', $arrConnectionId))
                     ->value('id');
 
             return Conversion::query()->create([
