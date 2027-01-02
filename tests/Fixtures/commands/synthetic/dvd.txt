@@ -21,6 +21,10 @@ high
 3.1
 -crf:v:0
 22
+-maxrate:v:0
+17500k
+-bufsize:v:0
+17500k
 -c:a:0
 aac
 -b:a:0

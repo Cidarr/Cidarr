@@ -309,7 +309,7 @@ test('keeps 4K and 60 fps and selects H.264 level 5.2 when encoding for a 4K 60 
         ->and(option($command, '-filter:v:0'))->toBe('format=yuv420p');
 });
 
-test('omits maxrate and bufsize when max bitrate limiting is disabled', function () {
+test('keeps peaks within the H.264 level when the profile has no bitrate limit', function (array $video, bool $perSceneQuality, string $level, string $maxrate, string $bufsize) {
     $universal = PlaybackProfile::universal();
     $profile = new PlaybackProfile(
         name: 'Uncapped',
@@ -325,12 +325,14 @@ test('omits maxrate and bufsize when max bitrate limiting is disabled', function
         stereoBitrate: $universal->stereoBitrate,
         surroundBitrate: $universal->surroundBitrate,
         limitMaxBitrate: false,
+        smartQuality: $perSceneQuality,
+        perSceneQuality: $perSceneQuality,
     );
 
     $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
         ->handle(
             mediaInfoWithStreams([
-                compliantVideo(['codec_name' => 'hevc']),
+                compliantVideo(['codec_name' => 'hevc', ...$video]),
                 audioTrack('aac', 2, disposition: ['default' => 1]),
             ]),
             $profile,
@@ -341,11 +343,15 @@ test('omits maxrate and bufsize when max bitrate limiting is disabled', function
     expect(option($command, '-c:v:0'))->toBe('libx264')
         ->and(option($command, '-preset:v:0'))->toBe('slow')
         ->and(option($command, '-crf:v:0'))->toBe('19')
-        ->and($command->arguments->contains('-maxrate:v:0'))->toBeFalse()
-        ->and($command->arguments->contains('-bufsize:v:0'))->toBeFalse()
-        ->and($command->steps->first())->toContain('CRF 19')
+        ->and(option($command, '-level:v:0'))->toBe($level)
+        ->and(option($command, '-maxrate:v:0'))->toBe($maxrate)
+        ->and(option($command, '-bufsize:v:0'))->toBe($bufsize)
         ->and($command->steps->first())->not->toContain('up to');
-});
+})->with([
+    '1080p' => [[], false, '4', '25000k', '31250k'],
+    '1080p per scene, with a smaller buffer so joined scenes stay within the level' => [[], true, '4', '25000k', '12500k'],
+    '720p' => [['width' => 1280, 'height' => 720], false, '3.1', '17500k', '17500k'],
+]);
 
 test('muxes to MKV without faststart and copies audio, PGS, and ASS subtitles in MKV copy mode', function () {
     $universal = PlaybackProfile::universal();

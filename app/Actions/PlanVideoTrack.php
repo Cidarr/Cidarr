@@ -23,18 +23,18 @@ final class PlanVideoTrack
     /**
      * ITU-T H.264 Table A-1 limits (Main/Baseline MaxBR floor; High allows 1.25x).
      *
-     * @var array<int, array{maxFs: int, maxMbPerSec: int, maxDpbMbs: int, maxBitRate: int}>
+     * @var array<int, array{maxFs: int, maxMbPerSec: int, maxDpbMbs: int, maxBitRate: int, maxBuffer: int}>
      */
     private const array H264_LEVEL_LIMITS = [
-        30 => ['maxFs' => 1_620, 'maxMbPerSec' => 40_500, 'maxDpbMbs' => 8_100, 'maxBitRate' => 10_000_000],
-        31 => ['maxFs' => 3_600, 'maxMbPerSec' => 108_000, 'maxDpbMbs' => 18_000, 'maxBitRate' => 14_000_000],
-        32 => ['maxFs' => 5_120, 'maxMbPerSec' => 216_000, 'maxDpbMbs' => 20_480, 'maxBitRate' => 20_000_000],
-        40 => ['maxFs' => 8_192, 'maxMbPerSec' => 245_760, 'maxDpbMbs' => 32_768, 'maxBitRate' => 20_000_000],
-        41 => ['maxFs' => 8_192, 'maxMbPerSec' => 245_760, 'maxDpbMbs' => 32_768, 'maxBitRate' => 50_000_000],
-        42 => ['maxFs' => 8_704, 'maxMbPerSec' => 522_240, 'maxDpbMbs' => 34_816, 'maxBitRate' => 50_000_000],
-        50 => ['maxFs' => 22_080, 'maxMbPerSec' => 589_824, 'maxDpbMbs' => 110_400, 'maxBitRate' => 135_000_000],
-        51 => ['maxFs' => 36_864, 'maxMbPerSec' => 983_040, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
-        52 => ['maxFs' => 36_864, 'maxMbPerSec' => 2_073_600, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000],
+        30 => ['maxFs' => 1_620, 'maxMbPerSec' => 40_500, 'maxDpbMbs' => 8_100, 'maxBitRate' => 10_000_000, 'maxBuffer' => 10_000_000],
+        31 => ['maxFs' => 3_600, 'maxMbPerSec' => 108_000, 'maxDpbMbs' => 18_000, 'maxBitRate' => 14_000_000, 'maxBuffer' => 14_000_000],
+        32 => ['maxFs' => 5_120, 'maxMbPerSec' => 216_000, 'maxDpbMbs' => 20_480, 'maxBitRate' => 20_000_000, 'maxBuffer' => 20_000_000],
+        40 => ['maxFs' => 8_192, 'maxMbPerSec' => 245_760, 'maxDpbMbs' => 32_768, 'maxBitRate' => 20_000_000, 'maxBuffer' => 25_000_000],
+        41 => ['maxFs' => 8_192, 'maxMbPerSec' => 245_760, 'maxDpbMbs' => 32_768, 'maxBitRate' => 50_000_000, 'maxBuffer' => 62_500_000],
+        42 => ['maxFs' => 8_704, 'maxMbPerSec' => 522_240, 'maxDpbMbs' => 34_816, 'maxBitRate' => 50_000_000, 'maxBuffer' => 62_500_000],
+        50 => ['maxFs' => 22_080, 'maxMbPerSec' => 589_824, 'maxDpbMbs' => 110_400, 'maxBitRate' => 135_000_000, 'maxBuffer' => 135_000_000],
+        51 => ['maxFs' => 36_864, 'maxMbPerSec' => 983_040, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000, 'maxBuffer' => 240_000_000],
+        52 => ['maxFs' => 36_864, 'maxMbPerSec' => 2_073_600, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000, 'maxBuffer' => 240_000_000],
     ];
 
     private const int TARGET_BITRATE_PEAK = 31_250; // vbv_maxrate in the x264 settings of real YIFY files, which average 2,250 kb/s
@@ -116,7 +116,8 @@ final class PlanVideoTrack
 
         $rungLevel = $profile->targetBitrate && $rung['level'] === 40 ? 41 : $rung['level']; // Level 4.0 allows peaks up to 25 Mb/s and Level 4.1 up to 62.5 Mb/s
         $level = $this->encodingLevel($width, $height, $frameRate ?? $video->frameRate, $rungLevel);
-        $levelPeakBitrate = intdiv(self::H264_LEVEL_LIMITS[$level]['maxBitRate'] * 5, 4 * 1000);
+        $levelPeakBitrate = intdiv(self::H264_LEVEL_LIMITS[$level]['maxBitRate'] * 5, 4 * 1000); // the High profile allows 1.25 times the limits of the level
+        $levelBuffer = intdiv(self::H264_LEVEL_LIMITS[$level]['maxBuffer'] * 5, 4 * 1000);
         $peakBitrate = min(max(self::TARGET_BITRATE_PEAK, $rung['maxBitrate'] * 2), $levelPeakBitrate);
         $averageBitrate = $this->averageBitrate($video, $sourceBitRate, min($rung['maxBitrate'], $peakBitrate));
 
@@ -174,7 +175,11 @@ final class PlanVideoTrack
                 '-maxrate:{track}', "{$rung['maxBitrate']}k", // the VBV cap keeps peaks within what weak clients and remote streams can sustain
                 '-bufsize:{track}', ($rung['maxBitrate'] * 2).'k',
             ],
-            default => ['-crf:{track}', (string) $profile->videoCrf], // constant quality: x264 spends what each scene needs, so simple or already-lean content comes out small
+            default => [
+                '-crf:{track}', (string) $profile->videoCrf, // constant quality: x264 spends what each scene needs, so simple or already-lean content comes out small
+                '-maxrate:{track}', "{$levelPeakBitrate}k",
+                '-bufsize:{track}', ($profile->perSceneQuality ? intdiv($levelPeakBitrate, 2) : $levelBuffer).'k', // every scene starts with an x264 that expects a 90% full player buffer, so joined scenes only fit in it when each one uses less
+            ],
         };
 
         return new PlannedTrack(
