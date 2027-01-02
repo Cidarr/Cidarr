@@ -20,6 +20,7 @@ class EncodingSettingsUpdateRequest extends FormRequest
             'hardware_decoding' => ['required', 'boolean'],
             'hardware_filters' => ['required', 'boolean'],
             'processor_threads' => ['nullable', 'integer', 'min:1'],
+            'cloud_fallback' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -28,6 +29,8 @@ class EncodingSettingsUpdateRequest extends FormRequest
      */
     public function messages(): array
     {
-        return ['hardware_encoder.in' => "Cidarr can't find this graphics card. Reload the page and choose another one."];
+        return [
+            'hardware_encoder.in' => "Cidarr can't find this graphics card. Reload the page and choose another one.",
+        ];
     }
 }

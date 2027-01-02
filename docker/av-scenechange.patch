@@ -1,0 +1,30 @@
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -4,7 +4,7 @@
+ //! if your use case is to generate scene changes as a human would
+ //! interpret them--for that there are other tools such as `SCXvid` and `WWXD`.
+ 
+-use std::{fs::File, io::Write};
++use std::{cell::Cell, fs::File, io::Write};
+ 
+ use anyhow::Result;
+ use av_decoders::Decoder;
+@@ -97,10 +97,16 @@
+     opts: DetectionOptions,
+ ) -> Result<av_scenechange::DetectionResults> {
+     let bit_depth = dec.get_video_details().bit_depth;
++    let scenes_found = Cell::new(1);
++    let print_scene_start = |frames: usize, scenes: usize| {
++        if scenes > scenes_found.replace(scenes) {
++            eprintln!("{}", frames - 1);
++        }
++    };
+     if bit_depth == 8 {
+-        detect_scene_changes::<u8>(dec, opts, None, None, None)
++        detect_scene_changes::<u8>(dec, opts, None, Some(&print_scene_start), None)
+     } else {
+-        detect_scene_changes::<u16>(dec, opts, None, None, None)
++        detect_scene_changes::<u16>(dec, opts, None, Some(&print_scene_start), None)
+     }
+ }
+ 

@@ -115,6 +115,7 @@ class ProfileRequest extends FormRequest
             'smart_quality_min_crf' => ['nullable', 'integer', 'min:1', 'max:'.($this->integer('smart_quality_max_crf') ?: FindOptimalCrf::MAX_CRF)],
             'smart_quality_max_crf' => ['nullable', 'integer', 'min:'.($this->integer('smart_quality_min_crf') ?: FindOptimalCrf::MIN_CRF), 'max:51'],
             'per_scene_quality' => ['sometimes', 'boolean'],
+            'cloud_encoding' => ['sometimes', 'boolean'],
             'target_bitrate' => ['sometimes', 'boolean'],
             'limit_max_bitrate' => ['required', 'boolean'],
             'enforce_max_bitrate' => ['sometimes', 'boolean'],

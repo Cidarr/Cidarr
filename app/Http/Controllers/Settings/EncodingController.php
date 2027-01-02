@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Actions\DeployCloudWorker;
 use App\Actions\ListHardwareEncoders;
 use App\Data\EncodingSettings;
 use App\Http\Controllers\Controller;
@@ -25,6 +26,9 @@ class EncodingController extends Controller
             'processorThreads' => $settings->processorThreads < $availableThreads ? $settings->processorThreads : null,
             'availableThreads' => $availableThreads,
             'hardwareEncoders' => $listHardwareEncoders->handle(),
+            'usesCloud' => $settings->usesCloud(),
+            'cloudDeployment' => DeployCloudWorker::status(),
+            'cloudFallback' => $settings->cloudFallback,
         ]);
     }
 
@@ -35,6 +39,7 @@ class EncodingController extends Controller
             hardwareDecoding: $request->boolean('hardware_decoding'),
             hardwareFilters: $request->boolean('hardware_filters'),
             processorThreads: $request->filled('processor_threads') ? $request->integer('processor_threads') : null,
+            cloudFallback: $request->boolean('cloud_fallback', EncodingSettings::current()->cloudFallback),
         )->save();
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);

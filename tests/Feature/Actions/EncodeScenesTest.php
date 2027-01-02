@@ -2,11 +2,13 @@
 
 use App\Actions\AnalyseMediaFile;
 use App\Actions\ConvertMediaFile;
+use App\Actions\CutScene;
 use App\Actions\DetectScenes;
 use App\Actions\EncodeScenes;
 use App\Data\ConversionProgress;
 use App\Data\PlaybackProfile;
 use App\Data\QueueSettings;
+use App\Data\Scene;
 use App\Data\SceneEncodeResult;
 use App\Enums\ConversionStatus;
 use App\Exceptions\ConversionCancelled;
@@ -124,6 +126,57 @@ test('finds the scenes of a long film without reading the scores of every frame 
     expect($list->scenes->pluck('frameCount')->all())->toBe([30, 30, 30])
         ->and(memory_get_peak_usage() - $memoryBefore)->toBeLessThan(10 * 1024 * 1024);
 });
+
+test('reports each scene while it still searches for the next ones, in the order of the final list', function () {
+    $input = videoWithThreeScenes('25');
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $command = app(ConvertMediaFile::class)->plan($source, perSceneProfile(), $input, Storage::path('output.mp4'), forceReencode: true);
+    $sawFirstScene = Storage::path('saw-first-scene');
+    Storage::put('av-scenechange', <<<SH
+        #!/bin/bash
+        head -c 9000000 > /dev/null
+        echo 30 >&2
+        for attempt in {1..100}; do [ -e "{$sawFirstScene}" ] && break; sleep 0.1; done
+        cat > /dev/null
+        [ -e "{$sawFirstScene}" ] || exit 1
+        echo 60 >&2
+        printf '{"scene_changes":[0,30,60],"scores":{},"frame_count":90,"speed":250.5}'
+        SH);
+    chmod(Storage::path('av-scenechange'), 0755);
+    config()->set('cidarr.av_scenechange', Storage::path('av-scenechange'));
+    $reported = collect();
+
+    $list = app(DetectScenes::class)->handle($command, $source->primaryVideo(), onScene: function (Scene $scene) use ($reported, $sawFirstScene): void {
+        $reported->push($scene);
+        touch($sawFirstScene);
+    });
+
+    expect($reported->all())->toHaveCount(3)->toEqual($list->scenes->all());
+});
+
+test('cuts a scene into a file that holds exactly the same frames', function (string $rate, array $options) {
+    $input = videoWithThreeScenes($rate, ...$options);
+    $source = app(AnalyseMediaFile::class)->handle($input);
+    $video = $source->primaryVideo();
+    $command = app(ConvertMediaFile::class)->plan($source, perSceneProfile(), $input, Storage::path('output.mp4'), forceReencode: true);
+    $frames = fn (Scene $scene, string $stream, string ...$inputOptions): array => Str::matchAll('/[0-9a-f]{32}/', Process::run([
+        config()->string('cidarr.ffmpeg'), '-loglevel', 'error', '-ss', sprintf('%.6F', $scene->start), ...$inputOptions,
+        '-map', $stream, '-vf', ($scene->end === null ? '' : sprintf('trim=end=%.6F,', $scene->end - $scene->start)).'setpts=PTS-STARTPTS', '-f', 'framemd5', '-',
+    ])->throw()->output())->all();
+
+    app(DetectScenes::class)->handle($command, $video)->scenes->each(function (Scene $scene) use ($input, $video, $frames): void {
+        $path = Storage::path("{$scene->number}.mkv");
+        app(CutScene::class)->handle($input, $video->index, $scene, $path);
+
+        expect($frames($scene, '0:0', '-seek_timestamp', '1', '-i', $path))
+            ->toHaveCount($scene->frameCount)
+            ->toBe($frames($scene, "0:{$video->index}", '-i', $input));
+    });
+})->with([
+    'scenes that start at a keyframe' => ['25', []],
+    'scenes that start between keyframes' => ['24000/1001', ['-g', '12', '-sc_threshold', '0', '-bf', '2']],
+    'video that starts after the audio' => ['25', ['-bsf:v', 'setts=ts=TS+500']],
+]);
 
 test('only encodes the scenes that were not finished when it was interrupted', function () {
     $input = videoWithThreeScenes('25');

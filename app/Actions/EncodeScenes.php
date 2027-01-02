@@ -2,7 +2,9 @@
 
 namespace App\Actions;
 
+use App\Data\CloudScene;
 use App\Data\ConversionProgress;
+use App\Data\EncodingSettings;
 use App\Data\FfmpegCommand;
 use App\Data\MediaInfo;
 use App\Data\PlaybackProfile;
@@ -12,6 +14,8 @@ use App\Data\SceneList;
 use App\Data\VideoStream;
 use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ScenesNotSupported;
+use App\Exceptions\ServiceConnectionFailed;
+use App\Support\CloudScenes;
 use App\Support\CommandLine;
 use App\Support\ConversionControl;
 use App\Support\CrfSearch;
@@ -39,6 +43,7 @@ final readonly class EncodeScenes
         private DetectScenes $detectScenes,
         private AnalyseMediaFile $analyseMediaFile,
         private BenchmarkSceneWorkers $benchmarkSceneWorkers,
+        private DeployCloudWorker $deployCloudWorker,
     ) {}
 
     public static function directoryFor(string $path): string
@@ -75,7 +80,20 @@ final readonly class EncodeScenes
         $this->ensureSupported($source, $video, $command);
 
         $directory = self::directoryFor($input);
-        $list = $this->sceneList($directory, $source, $profile, $command, $video, $onDetail, $onStart, $control);
+        $cloud = $this->cloudScenes($directory, $profile, $onDetail);
+
+        try {
+            $list = $this->sceneList($directory, $source, $profile, $command, $video, $onDetail, $onStart, $control, $cloud);
+
+            if ($cloud !== null) {
+                $finished = $this->finishedScenes($directory)->keys();
+                $list->scenes->whereNotIn('number', $finished)->each(fn (Scene $scene) => $cloud->add($this->cloudScene($scene, $profile, $command, $video)));
+                $this->waitForCloud($cloud, new SceneProgress($list->scenes, $finished), $source, $onDetail, $onProgress, $onStart, $control);
+            }
+        } finally {
+            $cloud?->close();
+        }
+
         $finished = $this->finishedScenes($directory);
         $waiting = $list->scenes->whereNotIn('number', $finished->keys());
 
@@ -98,7 +116,7 @@ final readonly class EncodeScenes
 
             $example = $waiting->firstOrFail();
             Log::debug('Every scene is encoded like this: '.CommandLine::format(
-                $this->encodeArguments($example, $command, $video, CrfSearch::FIRST_GUESS, $this->testPath($directory, $example, CrfSearch::FIRST_GUESS)),
+                $this->encodeArguments($example, $command, $this->sourceArguments($example, $command, $video), CrfSearch::FIRST_GUESS, $this->testPath($directory, $example, CrfSearch::FIRST_GUESS)),
             ));
 
             $encodedVideo = null;
@@ -119,6 +137,83 @@ final readonly class EncodeScenes
         }
 
         return $this->result($directory, $list, $command, $video);
+    }
+
+    /**
+     * @param  (Closure(string): void)|null  $onDetail
+     */
+    private function cloudScenes(string $directory, PlaybackProfile $profile, ?Closure $onDetail): ?CloudScenes
+    {
+        $settings = EncodingSettings::current();
+
+        if (! $settings->encodesInCloud($profile)) {
+            return null;
+        }
+
+        try {
+            $this->deployCloudWorker->handle($onDetail, onlyWhenChanged: true);
+        } catch (ServiceConnectionFailed $exception) {
+            if (! $settings->cloudFallback) {
+                throw new FfmpegFailed("Encoding in the cloud can't start: {$exception->getMessage()}");
+            }
+
+            Log::warning("Encoding in the cloud can't start, so the scenes are encoded on this server instead: {$exception->getMessage()}");
+
+            return null;
+        }
+
+        return new CloudScenes(EncodingSettings::current()->cloudEncoder(), $directory, fn (CloudScene $cloudScene, float $crf, float $score): string => $this->scenePath($directory, $cloudScene->scene, $crf, $score), $settings->cloudFallback);
+    }
+
+    /**
+     * @param  (Closure(string): void)|null  $onDetail
+     * @param  (Closure(ConversionProgress): void)|null  $onProgress
+     * @param  (Closure(Closure(): void): void)|null  $onStart
+     */
+    private function waitForCloud(CloudScenes $cloud, SceneProgress $progress, MediaInfo $source, ?Closure $onDetail, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control): void
+    {
+        $stopwatch = new Stopwatch($control);
+        $sceneTotal = Number::format($progress->sceneCount());
+
+        if ($onStart !== null) {
+            $onStart(static function (): void {});
+        }
+
+        $cloud->onFinished = fn (CloudScene $cloudScene) => $progress->finishScene($cloudScene->scene);
+        $cloud->wait(function () use ($cloud, $progress, $stopwatch, $sceneTotal, $source, $onDetail, $onProgress): void {
+            if ($onDetail !== null) {
+                $onDetail(Number::format($progress->scenesDone())." of {$sceneTotal} scenes, ".Number::format($cloud->encodingCount()).' in the cloud');
+            }
+
+            if ($onProgress !== null && $source->duration !== null) {
+                $onProgress($progress->progress($source->duration, $stopwatch->activeSeconds()));
+            }
+        }, $control);
+    }
+
+    private function cloudScene(Scene $scene, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video): CloudScene
+    {
+        $isUhd = max($video->width, $video->height) > 2560;
+        $threads = $isUhd ? 8 : 4;
+        $source = ['-seek_timestamp', '1', '-ss', $this->seconds($scene->start), '-i', '{input}']; // the cut scene keeps the timestamps of the whole video, and seek_timestamp makes -ss use them
+
+        return new CloudScene(
+            input: (string) $command->input,
+            stream: $video->index,
+            scene: $scene,
+            instance: ['vcpu' => $threads, 'memoryMib' => $threads * 2048, 'diskMb' => 6000],
+            instructions: [
+                'frameCount' => $scene->frameCount,
+                'target' => $profile->smartQualityTarget,
+                'encode' => collect($this->encodeArguments($scene, $command, [...$source, '-map', '0:0'], '{crf}', '{output}'))
+                    ->skip(1)
+                    ->map(fn (string $argument): string => Str::replaceMatches('/(^|:)pools=\d+/', "\$1pools={$threads}", $argument))
+                    ->values()
+                    ->all(),
+                'reference' => $source,
+                'referenceFilter' => $this->sceneFilter($scene, $command->referenceFilter()).',',
+            ],
+        );
     }
 
     /**
@@ -153,7 +248,7 @@ final readonly class EncodeScenes
 
         $workers = $this->benchmarkSceneWorkers->handle(
             $directory,
-            fn (string $path): Generator => $this->withRetries($clip, fn (): Generator => $this->encode($clip, $this->encodeArguments($clip, $command, $video, CrfSearch::FIRST_GUESS, $path)), fn () => $report(1)),
+            fn (string $path): Generator => $this->withRetries($clip, fn (): Generator => $this->encode($clip, $this->encodeArguments($clip, $command, $this->sourceArguments($clip, $command, $video), CrfSearch::FIRST_GUESS, $path)), fn () => $report(1)),
             $report,
             $onStart,
             $control,
@@ -184,7 +279,7 @@ final readonly class EncodeScenes
      * @param  (Closure(string): void)|null  $onProgress
      * @param  (Closure(Closure(): void): void)|null  $onStart
      */
-    private function sceneList(string $directory, MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control): SceneList
+    private function sceneList(string $directory, MediaInfo $source, PlaybackProfile $profile, FfmpegCommand $command, VideoStream $video, ?Closure $onProgress, ?Closure $onStart, ?ConversionControl $control, ?CloudScenes $cloud): SceneList
     {
         $path = "{$directory}/scenes.json";
         $key = $this->settingsKey($profile, $command);
@@ -208,22 +303,26 @@ final readonly class EncodeScenes
         }
 
         File::deleteDirectory($directory);
+        File::ensureDirectoryExists($directory);
 
-        $reported = -1;
+        $reported = '';
+        $onScene = $cloud === null ? null : fn (Scene $scene) => $cloud->add($this->cloudScene($scene, $profile, $command, $video));
         $isReused = $list !== null;
         $stopwatch = new Stopwatch($control);
-        $list ??= $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onProgress, &$reported): void {
+        $list ??= $this->detectScenes->handle($command, $video, function (ConversionProgress $progress) use ($source, $onProgress, $cloud, &$reported): void {
+            $cloud?->update();
             $percentage = $source->duration === null ? 0 : (int) min(100, $progress->seconds / $source->duration * 100);
 
-            if ($onProgress !== null && $percentage > $reported) {
-                $reported = $percentage;
-                $onProgress("Finding scenes: {$percentage}%");
+            $detail = "Finding scenes: {$percentage}%".($cloud === null ? '' : ', '.Number::format($cloud->finishedCount()).' finished in the cloud');
+
+            if ($onProgress !== null && $detail !== $reported) {
+                $reported = $detail;
+                $onProgress($detail);
             }
-        }, $onStart, $control);
+        }, $onStart, $control, $onScene);
 
         $this->logScenes($list, $isReused ? null : $stopwatch->activeSeconds());
 
-        File::ensureDirectoryExists($directory);
         File::replace($path, collect([
             'key' => $key,
             'scenesKey' => $scenesKey,
@@ -293,7 +392,7 @@ final readonly class EncodeScenes
             },
         );
 
-        File::move($best['path'], "{$directory}/{$this->fileNumber($scene)}_{$best['crf']}_{$best['score']}.scene");
+        File::move($best['path'], $this->scenePath($directory, $scene, $best['crf'], $best['score']));
         $progress->finishScene($scene);
         $report();
     }
@@ -313,7 +412,7 @@ final readonly class EncodeScenes
             $path = $pathFor($crf);
 
             $startedAt = $pool->activeSeconds();
-            yield from $this->encode($scene, $this->encodeArguments($scene, $command, $video, $crf, $path));
+            yield from $this->encode($scene, $this->encodeArguments($scene, $command, $this->sourceArguments($scene, $command, $video), $crf, $path));
             $encodedAt = $pool->activeSeconds();
             $encodeSeconds += $encodedAt - $startedAt;
             $progress->finishStep($scene);
@@ -348,6 +447,11 @@ final readonly class EncodeScenes
             'encoding '.Number::format($encodeSeconds, maxPrecision: 1).' s',
             'scoring '.Number::format($scoreSeconds, maxPrecision: 1).' s',
         ])->join(', '));
+    }
+
+    private function scenePath(string $directory, Scene $scene, float $crf, float $score): string
+    {
+        return "{$directory}/{$this->fileNumber($scene)}_{$crf}_{$score}.scene";
     }
 
     private function testPath(string $directory, Scene $scene, float $crf): string
@@ -385,7 +489,7 @@ final readonly class EncodeScenes
      */
     private function encode(Scene $scene, array $arguments): Generator
     {
-        $problem = $this->problem($scene, yield $arguments);
+        $problem = self::problem($scene->frameCount, yield $arguments);
 
         if ($problem !== null) {
             throw new FfmpegFailed($problem);
@@ -415,7 +519,7 @@ final readonly class EncodeScenes
         }
     }
 
-    private function problem(Scene $scene, ProcessResult $result): ?string
+    public static function problem(int $expectedFrames, ProcessResult $result): ?string
     {
         if ($result->failed()) {
             return Str::limit(RunFfmpeg::errorsFrom($result), 300);
@@ -423,20 +527,34 @@ final readonly class EncodeScenes
 
         $frameCount = (int) Str::matchAll('/^frame=\s*(\d+)/m', $result->output())->last();
 
-        return $frameCount === $scene->frameCount ? null : "it has {$frameCount} frames instead of {$scene->frameCount}.";
+        return $frameCount === $expectedFrames ? null : "it has {$frameCount} frames instead of {$expectedFrames}.";
     }
 
     /**
      * @return array<int, string>
      */
-    private function encodeArguments(Scene $scene, FfmpegCommand $command, VideoStream $video, float $crf, string $path): array
+    private function sourceArguments(Scene $scene, FfmpegCommand $command, VideoStream $video): array
+    {
+        return [
+            ...($command->hardware?->inputArguments() ?? []),
+            '-ss', $this->seconds($scene->start),
+            '-i', (string) $command->input,
+            '-map', "0:{$video->index}",
+        ];
+    }
+
+    /**
+     * @param  array<int, string>  $sourceArguments
+     * @return array<int, string>
+     */
+    private function encodeArguments(Scene $scene, FfmpegCommand $command, array $sourceArguments, float|string $crf, string $path): array
     {
         $options = $command->videoEncoderOptions();
         $filter = $this->sceneFilter($scene, $command->pictureFilter());
         $qualityOption = $command->qualityOption() ?? '-crf:v:0';
 
         if ($command->hardware !== null) {
-            ['filter' => $sceneFilter, 'quality' => $crf] = $command->hardware->sceneQuality($qualityOption, $crf, $command->encodesTenBit());
+            ['filter' => $sceneFilter, 'quality' => $crf] = $command->hardware->sceneQuality($qualityOption, (float) $crf, $command->encodesTenBit());
             $filter = collect([$filter, $sceneFilter])->filter()->join(',');
             $options->push('-g:v:0', (string) $scene->frameCount); // leaves one keyframe, at the start of the scene
         } elseif ($command->optionValue('-c:v:0') === 'libx265') {
@@ -455,10 +573,7 @@ final readonly class EncodeScenes
             '-nostats',
             '-progress', 'pipe:1',
             '-y',
-            ...($command->hardware?->inputArguments() ?? []),
-            '-ss', $this->seconds($scene->start),
-            '-i', (string) $command->input,
-            '-map', "0:{$video->index}",
+            ...$sourceArguments,
             '-filter:v:0', $filter,
             ...$options->all(),
             $qualityOption, (string) $crf,

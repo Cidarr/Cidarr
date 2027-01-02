@@ -6,6 +6,10 @@ return [
 
     'github_repository' => 'Cidarr/Cidarr',
 
+    'docker_repository' => 'cidarr/cidarr',
+
+    'cloud_worker' => resource_path('cloudflare/worker.js'),
+
     'config_folder' => '/config',
 
     'ffmpeg_version' => '8.1',

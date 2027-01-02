@@ -61,6 +61,7 @@ class ProfileController extends Controller
                 'smartQualityMinCrf' => $profile->smart_quality_min_crf,
                 'smartQualityMaxCrf' => $profile->smart_quality_max_crf,
                 'perSceneQuality' => $profile->per_scene_quality,
+                'cloudEncoding' => $profile->cloud_encoding,
                 'targetBitrate' => $profile->target_bitrate,
                 'limitMaxBitrate' => $profile->limit_max_bitrate,
                 'enforceMaxBitrate' => $profile->enforce_max_bitrate,
@@ -101,6 +102,7 @@ class ProfileController extends Controller
                 'sd' => 1500,
             ],
             'hardwareEncoders' => $listHardwareEncoders->handle(),
+            'usesCloud' => EncodingSettings::current()->usesCloud(),
             'globalHardwareEncoder' => EncodingSettings::current()->hardwareEncoder,
             'hasBuiltInDrift' => Profile::hasBuiltInDrift(),
         ]);
@@ -298,6 +300,7 @@ class ProfileController extends Controller
                     ? $request->boolean('enforce_max_bitrate')
                     : ($existing !== null ? $existing->enforce_max_bitrate : $defaults->enforceMaxBitrate)),
             'bitrate_ladder' => $bitrateLadder,
+            'cloud_encoding' => $request->boolean('cloud_encoding', $existing !== null && $existing->cloud_encoding),
             'hardware_encoder' => $request->has('hardware_encoder')
                 ? $request->input('hardware_encoder')
                 : $existing?->hardware_encoder,

@@ -89,6 +89,7 @@ final readonly class PlaybackProfile
         public bool $smartQuality = false,
         public int $smartQualityTarget = 95,
         public bool $perSceneQuality = false,
+        public bool $cloudEncoding = false,
         public bool $keepMainSubtitleOnly = false,
         public bool $targetBitrate = false,
         public ?string $hardwareEncoder = null,

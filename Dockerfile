@@ -48,6 +48,8 @@ RUN \
 
 WORKDIR /src
 
+# The patch prints where each scene starts as soon as it is found. Without it, av-scenechange only prints them at the end.
+COPY docker/av-scenechange.patch .
 ADD --checksum=sha256:5c3f43dfe38335514e5de4a2313f5684dbbf3433bd67db35b15f8fb344da16ea \
   https://static.crates.io/crates/av-scenechange/av-scenechange-0.25.0.crate av-scenechange.tar.gz
 
@@ -55,6 +57,7 @@ RUN \
   mkdir av-scenechange && \
   tar -xzf av-scenechange.tar.gz -C av-scenechange --strip-components=1 && \
   cd av-scenechange && \
+  patch -p1 < ../av-scenechange.patch && \
   RUSTC=rustc-1.97 cargo-1.97 build --release --locked --bin av-scenechange && \
   cp target/release/av-scenechange /usr/bin/
 
@@ -150,6 +153,7 @@ COPY --from=build --chown=abc:abc /app/bootstrap /app/bootstrap
 COPY --from=build --chown=abc:abc /app/config /app/config
 COPY --from=build --chown=abc:abc /app/database /app/database
 COPY --from=build --chown=abc:abc /app/public /app/public
+COPY --from=build --chown=abc:abc /app/resources/cloudflare /app/resources/cloudflare
 COPY --from=build --chown=abc:abc /app/resources/views /app/resources/views
 COPY --from=build --chown=abc:abc /app/routes /app/routes
 COPY --from=build --chown=abc:abc /app/storage /app/storage

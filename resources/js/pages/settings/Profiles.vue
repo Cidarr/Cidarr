@@ -8,8 +8,9 @@ import {
     faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, router, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
+import EncodingController from '@/actions/App/Http/Controllers/Settings/EncodingController';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import ResetProfileController from '@/actions/App/Http/Controllers/Settings/ResetProfileController';
 import RestoreDefaultProfilesController from '@/actions/App/Http/Controllers/Settings/RestoreDefaultProfilesController';
@@ -92,6 +93,7 @@ type ProfileItem = {
     smartQualityMinCrf: number | null;
     smartQualityMaxCrf: number | null;
     perSceneQuality: boolean;
+    cloudEncoding: boolean;
     targetBitrate: boolean;
     limitMaxBitrate: boolean;
     enforceMaxBitrate: boolean;
@@ -133,6 +135,7 @@ const props = defineProps<{
     languageOptions: LanguageOption[];
     defaultBitrateLimits: BitrateLimits;
     hardwareEncoders: HardwareEncoderOption[];
+    usesCloud: boolean;
     globalHardwareEncoder: string;
     hasBuiltInDrift: boolean;
 }>();
@@ -248,6 +251,7 @@ const videoErrorFields = [
     'smart_quality_min_crf',
     'smart_quality_max_crf',
     'per_scene_quality',
+    'cloud_encoding',
     'target_bitrate',
     'video_preset',
     'hardware_encoder',
@@ -321,6 +325,7 @@ const form = useForm({
     smart_quality_min_crf: '' as number | '',
     smart_quality_max_crf: '' as number | '',
     per_scene_quality: false,
+    cloud_encoding: false,
     target_bitrate: false,
     limit_max_bitrate: false,
     enforce_max_bitrate: false,
@@ -401,6 +406,8 @@ const usesFixedCrf = computed(
 const usesPerSceneQuality = computed(
     () => usesSmartQuality.value && form.per_scene_quality,
 );
+
+const canUseCloud = computed(() => props.usesCloud || form.cloud_encoding);
 
 const offersPerSceneQuality = computed(
     () => showAdvancedSettings.value || usesPerSceneQuality.value,
@@ -1216,6 +1223,7 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.smart_quality_min_crf = profile.smartQualityMinCrf ?? '';
     form.smart_quality_max_crf = profile.smartQualityMaxCrf ?? '';
     form.per_scene_quality = profile.perSceneQuality;
+    form.cloud_encoding = profile.cloudEncoding;
     form.target_bitrate = profile.targetBitrate;
     form.limit_max_bitrate = profile.limitMaxBitrate;
     form.enforce_max_bitrate = profile.enforceMaxBitrate;
@@ -1263,6 +1271,7 @@ function openAdd(): void {
     form.smart_quality_min_crf = '';
     form.smart_quality_max_crf = '';
     form.per_scene_quality = false;
+    form.cloud_encoding = false;
     form.target_bitrate = false;
     form.limit_max_bitrate = false;
     form.enforce_max_bitrate = false;
@@ -2388,6 +2397,7 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                     form.errors.smart_quality_min_crf ||
                                     form.errors.smart_quality_max_crf ||
                                     form.errors.per_scene_quality ||
+                                    form.errors.cloud_encoding ||
                                     form.errors.target_bitrate ||
                                     (usesTargetBitrate
                                         ? form.errors.max_bitrate_uhd ||
@@ -2638,6 +2648,57 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                             </p>
                                         </AlertDescription>
                                     </Alert>
+                                    <label
+                                        v-if="usesPerSceneQuality"
+                                        for="profile_cloud_encoding"
+                                        class="flex items-start gap-2.5 py-1"
+                                        :class="
+                                            canUseCloud
+                                                ? 'cursor-pointer'
+                                                : 'cursor-not-allowed'
+                                        "
+                                    >
+                                        <Checkbox
+                                            id="profile_cloud_encoding"
+                                            v-model="form.cloud_encoding"
+                                            class="mt-0.5"
+                                            :disabled="!canUseCloud"
+                                            data-test="profile-cloud-encoding-checkbox"
+                                        />
+                                        <span class="flex flex-col">
+                                            <span
+                                                class="text-sm font-medium text-warning"
+                                            >
+                                                Encode the scenes in the cloud
+                                            </span>
+                                            <span
+                                                v-if="usesCloud"
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Encodes all scenes at the same
+                                                time in your Cloudflare account,
+                                                which costs money for every
+                                                video. Always uses the processor
+                                                encoder, also when a graphics
+                                                card is chosen.
+                                            </span>
+                                            <span
+                                                v-else
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Much faster. First connect your
+                                                Cloudflare account in
+                                                <Link
+                                                    :href="
+                                                        EncodingController.edit.url()
+                                                    "
+                                                    class="text-link hover:underline"
+                                                    >Settings &gt;
+                                                    Encoding</Link
+                                                >.
+                                            </span>
+                                        </span>
+                                    </label>
                                     <p
                                         v-if="usesPerSceneQuality"
                                         class="text-xs text-muted-foreground"

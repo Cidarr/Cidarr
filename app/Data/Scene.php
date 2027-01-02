@@ -12,6 +12,28 @@ final readonly class Scene
         public float $duration,
     ) {}
 
+    public static function startingFrame(int $frame, int $framesPerOutputFrame): int
+    {
+        return $frame - $frame % $framesPerOutputFrame;
+    }
+
+    /**
+     * @param  array<int, float>  $times
+     */
+    public static function between(int $number, int $start, int $end, array $times, float $sourceRate, int $framesPerOutputFrame): self
+    {
+        $isLast = ! isset($times[$end]);
+        $endTime = $isLast ? array_last($times) + 1 / $sourceRate : $times[$end];
+
+        return new self(
+            number: $number,
+            start: $start === 0 ? 0.0 : ($times[$start - 1] + $times[$start]) / 2,
+            end: $isLast ? null : ($times[$end - 1] + $endTime) / 2,
+            frameCount: (int) ceil(($end - $start) / $framesPerOutputFrame),
+            duration: $endTime - $times[$start],
+        );
+    }
+
     public function position(): int
     {
         return $this->number + 1;

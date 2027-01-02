@@ -6,17 +6,20 @@ import {
     faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons';
 import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome';
-import { Head, useForm, useHttp } from '@inertiajs/vue3';
+import { Head, router, useForm, useHttp, usePoll } from '@inertiajs/vue3';
 import { computed, ref, watch } from 'vue';
+import CloudWorkerController from '@/actions/App/Http/Controllers/Settings/CloudWorkerController';
 import EncodingController from '@/actions/App/Http/Controllers/Settings/EncodingController';
 import TestHardwareEncoderController from '@/actions/App/Http/Controllers/Settings/TestHardwareEncoderController';
 import AdvancedSettingsButton from '@/components/AdvancedSettingsButton.vue';
+import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import FieldSet from '@/components/FieldSet.vue';
 import FormGroup from '@/components/FormGroup.vue';
 import FormInputHelpText from '@/components/FormInputHelpText.vue';
 import PageContentBody from '@/components/PageContentBody.vue';
 import PageToolbar from '@/components/PageToolbar.vue';
 import PageToolbarButton from '@/components/PageToolbarButton.vue';
+import PasswordInput from '@/components/PasswordInput.vue';
 import PendingChangesModal from '@/components/PendingChangesModal.vue';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -46,6 +49,12 @@ const props = defineProps<{
     processorThreads: number | null;
     availableThreads: number;
     hardwareEncoders: HardwareEncoderOption[];
+    usesCloud: boolean;
+    cloudDeployment: {
+        state: 'deploying' | 'failed';
+        message: string;
+    } | null;
+    cloudFallback: boolean;
 }>();
 
 const form = useForm({
@@ -53,6 +62,7 @@ const form = useForm({
     hardware_decoding: props.hardwareDecoding,
     hardware_filters: props.hardwareFilters,
     processor_threads: props.processorThreads,
+    cloud_fallback: props.cloudFallback,
 });
 
 const test = useHttp<
@@ -68,6 +78,22 @@ const test = useHttp<
     hardware_filters: false,
 });
 const testResult = ref<TestResult | null>(null);
+
+const CREATE_TOKEN_URL = `https://dash.cloudflare.com/profile/api-tokens?${new URLSearchParams(
+    {
+        permissionGroupKeys: JSON.stringify([
+            { key: 'workers_scripts', type: 'edit' },
+            { key: 'workers_r2', type: 'edit' },
+        ]),
+        accountId: '*',
+        zoneId: 'all',
+        name: 'Cidarr',
+    },
+)}`;
+
+const cloud = useForm({ cloud_token: '' });
+const isRemoveCloudOpen = ref(false);
+const isRemovingCloud = ref(false);
 
 const { showAdvancedSettings } = useAdvancedSettings();
 const {
@@ -101,25 +127,63 @@ const foundNoCard = computed(
     () => !props.hardwareEncoders.some((option) => option.available),
 );
 
+const offersCloud = computed(
+    () => showAdvancedSettings.value || props.usesCloud,
+);
+
+const testResultStyles = {
+    success: {
+        icon: faCircleCheck,
+        alert: 'border-success/50 bg-success/10',
+        text: 'text-success',
+    },
+    warning: {
+        icon: faTriangleExclamation,
+        alert: 'border-warning/40 bg-warning/10',
+        text: 'text-warning',
+    },
+    error: {
+        icon: faCircleExclamation,
+        alert: 'border-danger/50 bg-danger/10',
+        text: 'text-danger',
+    },
+};
+
 const testResultStyle = computed(
+    () => testResultStyles[testResult.value?.status ?? 'error'],
+);
+
+const isDeployingCloud = computed(
+    () => props.cloudDeployment?.state === 'deploying',
+);
+
+const cloudResultStyle = computed(
     () =>
-        ({
-            success: {
-                icon: faCircleCheck,
-                alert: 'border-success/50 bg-success/10',
-                text: 'text-success',
-            },
-            warning: {
-                icon: faTriangleExclamation,
-                alert: 'border-warning/40 bg-warning/10',
-                text: 'text-warning',
-            },
-            error: {
-                icon: faCircleExclamation,
-                alert: 'border-danger/50 bg-danger/10',
-                text: 'text-danger',
-            },
-        })[testResult.value?.status ?? 'error'],
+        testResultStyles[
+            props.cloudDeployment?.state === 'failed' ? 'error' : 'success'
+        ],
+);
+
+const deployCloudLabel = computed(() => {
+    if (!props.usesCloud) {
+        return 'Deploy';
+    }
+
+    return props.cloudDeployment?.state === 'failed'
+        ? 'Try Again'
+        : 'Deploy Again';
+});
+
+const { start: startPolling, stop: stopPolling } = usePoll(
+    2000,
+    { only: ['usesCloud', 'cloudDeployment'] },
+    { autoStart: false },
+);
+
+watch(
+    isDeployingCloud,
+    (isDeploying) => (isDeploying ? startPolling() : stopPolling()),
+    { immediate: true },
 );
 
 watch(
@@ -161,6 +225,26 @@ function runTest(): void {
             );
         },
     }).catch(() => undefined);
+}
+
+function deployCloud(): void {
+    cloud.post(CloudWorkerController.store.url(), {
+        preserveScroll: true,
+        onSuccess: () => cloud.reset(),
+    });
+}
+
+function removeCloud(): void {
+    router.delete(CloudWorkerController.destroy.url(), {
+        preserveScroll: true,
+        onStart: () => {
+            isRemovingCloud.value = true;
+        },
+        onFinish: () => {
+            isRemovingCloud.value = false;
+            isRemoveCloudOpen.value = false;
+        },
+    });
 }
 
 function submit(): void {
@@ -389,12 +473,151 @@ function submit(): void {
                     </Select>
                 </FormGroup>
             </FieldSet>
+
+            <FieldSet v-if="offersCloud" legend="Cloud Encoding (experimental)">
+                <p class="mb-5 max-w-2xl leading-6 text-muted-foreground">
+                    Makes Per-Scene quality much faster. Cidarr uploads every
+                    scene to your own Cloudflare account, encodes them all at
+                    the same time there and downloads the results. Cloudflare
+                    bills you for the time the scenes take to encode, which can
+                    be a few dollars for a movie. Turn it on for a profile under
+                    its Per-Scene quality.
+                </p>
+
+                <FormGroup
+                    label="Cloudflare API Token"
+                    for="cloud_token"
+                    is-advanced
+                    :error="cloud.errors.cloud_token"
+                >
+                    <div class="flex gap-2">
+                        <div class="min-w-0 flex-1">
+                            <PasswordInput
+                                id="cloud_token"
+                                v-model="cloud.cloud_token"
+                                autocomplete="off"
+                                :disabled="isDeployingCloud"
+                                :aria-invalid="
+                                    Boolean(cloud.errors.cloud_token)
+                                "
+                                data-test="cloud-token-input"
+                                @keydown.enter.prevent="deployCloud"
+                            />
+                        </div>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            :disabled="
+                                isDeployingCloud ||
+                                cloud.processing ||
+                                (!usesCloud && !cloud.cloud_token)
+                            "
+                            data-test="deploy-cloud-button"
+                            @click="deployCloud"
+                        >
+                            <Spinner
+                                v-if="isDeployingCloud || cloud.processing"
+                            />
+                            {{ deployCloudLabel }}
+                        </Button>
+                        <Button
+                            v-if="usesCloud"
+                            type="button"
+                            variant="destructive"
+                            :disabled="isDeployingCloud || cloud.processing"
+                            data-test="remove-cloud-button"
+                            @click="isRemoveCloudOpen = true"
+                        >
+                            Remove
+                        </Button>
+                    </div>
+                    <FormInputHelpText>
+                        Cidarr uses it to set up everything in your account and
+                        to keep it up to date.
+                        <a
+                            :href="CREATE_TOKEN_URL"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="text-link hover:underline"
+                            >Create a token</a
+                        >
+                        with these account permissions, all set to Edit: Workers
+                        Scripts, Workers R2 Storage and Containers. Cloudflare
+                        fills in the first two, so add Containers yourself.
+                    </FormInputHelpText>
+                    <FormInputHelpText>
+                        {{
+                            usesCloud
+                                ? 'Leave empty to keep the current token.'
+                                : "Needs Cloudflare's Workers Paid plan, and R2 turned on."
+                        }}
+                    </FormInputHelpText>
+
+                    <div aria-live="polite">
+                        <Alert
+                            v-if="cloudDeployment?.state === 'deploying'"
+                            class="mt-3"
+                            data-test="cloud-deployment-progress"
+                        >
+                            <Spinner />
+                            <AlertDescription class="text-foreground">
+                                {{ cloudDeployment.message }}
+                            </AlertDescription>
+                        </Alert>
+                        <Alert
+                            v-else-if="usesCloud"
+                            class="mt-3"
+                            :class="cloudResultStyle.alert"
+                            data-test="cloud-deployment-result"
+                        >
+                            <FontAwesomeIcon
+                                :icon="cloudResultStyle.icon"
+                                :class="cloudResultStyle.text"
+                            />
+                            <AlertDescription
+                                class="break-words text-foreground"
+                            >
+                                {{
+                                    cloudDeployment?.message ??
+                                    'Your Cloudflare account is ready to encode scenes. Cidarr updates it when needed.'
+                                }}
+                            </AlertDescription>
+                        </Alert>
+                    </div>
+                </FormGroup>
+
+                <FormGroup
+                    label="Encode Failed Scenes Here"
+                    for="cloud_fallback"
+                    is-advanced
+                    help-text="Encodes a scene on this server when it fails in the cloud. When this is off, the conversion fails and shows the reason."
+                    :error="form.errors.cloud_fallback"
+                >
+                    <div class="pt-1.5">
+                        <Checkbox
+                            id="cloud_fallback"
+                            v-model="form.cloud_fallback"
+                            data-test="cloud-fallback-checkbox"
+                        />
+                    </div>
+                </FormGroup>
+            </FieldSet>
         </PageContentBody>
 
         <PendingChangesModal
             v-model:open="isPendingChangesOpen"
             @stay="stayOnPage"
             @discard="discardAndLeave"
+        />
+
+        <ConfirmDialog
+            v-model:open="isRemoveCloudOpen"
+            title="Remove Cloud Encoding"
+            description="This deletes everything Cidarr made in your Cloudflare account, and the token in Cidarr. Cloud encoding stops, also for a video that is being converted now."
+            confirm-label="Remove"
+            variant="destructive"
+            :loading="isRemovingCloud"
+            @confirm="removeCloud"
         />
     </form>
 </template>

@@ -40,6 +40,7 @@ use Illuminate\Support\Str;
  * @property int|null $smart_quality_min_crf
  * @property int|null $smart_quality_max_crf
  * @property bool $per_scene_quality
+ * @property bool $cloud_encoding
  * @property bool $target_bitrate
  * @property bool $limit_max_bitrate
  * @property bool $enforce_max_bitrate
@@ -83,6 +84,7 @@ use Illuminate\Support\Str;
     'smart_quality_min_crf',
     'smart_quality_max_crf',
     'per_scene_quality',
+    'cloud_encoding',
     'target_bitrate',
     'limit_max_bitrate',
     'enforce_max_bitrate',
@@ -544,6 +546,7 @@ class Profile extends Model
         return $this->name !== $defaults['name']
             || self::normalizeTags($this->arr_tags) !== []
             || $this->hardware_encoder !== null
+            || $this->cloud_encoding
             || $this->rules_hash !== self::computeRulesHash([
                 'container' => $defaults['container'],
                 'video_codec' => $defaults['video_codec'],
@@ -625,6 +628,7 @@ class Profile extends Model
             'drop_ass_subtitles' => $defaults['drop_ass_subtitles'],
             'fix_language_tags' => $defaults['fix_language_tags'],
             'hardware_encoder' => null,
+            'cloud_encoding' => false,
             'arr_tags' => [],
         ]);
 
@@ -705,6 +709,7 @@ class Profile extends Model
             perSceneQuality: $hdrMode !== HdrMode::Keep && (bool) $this->smart_quality && (bool) $this->per_scene_quality,
             targetBitrate: $this->aimsForTargetBitrate(),
             hardwareEncoder: $this->hardware_encoder,
+            cloudEncoding: (bool) $this->cloud_encoding,
         );
     }
 
@@ -825,6 +830,7 @@ class Profile extends Model
             'smart_quality_min_crf' => 'integer',
             'smart_quality_max_crf' => 'integer',
             'per_scene_quality' => 'boolean',
+            'cloud_encoding' => 'boolean',
             'target_bitrate' => 'boolean',
             'limit_max_bitrate' => 'boolean',
             'enforce_max_bitrate' => 'boolean',

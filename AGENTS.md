@@ -4,7 +4,20 @@ Guidelines for anyone (human or AI) writing code in this repository.
 
 ## Working on changes
 
-Confirm every step with the owner before building it. Propose the next step and wait for a yes before writing code. Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
+Confirm every step with the owner before building it. Propose the next step and wait for a yes before writing code.
+
+**A yes to a feature is not a yes to its design.** Before building, list the major design choices with the options, a recommendation and what each one means for the user, and wait for the owner's answer. Major means: what users see or have to do, settings that appear or disappear, automatic behaviour, defaults, where data or code lives, what is created in someone's account, and which external service is used. Research and short tests don't need a yes, and neither do small implementation details.
+
+Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
+
+## Real-world time
+
+Always take into account how long something takes in the real world. The owner is waiting for it.
+
+- **Be careful with the full test suite, and with ffmpeg above all.** Run only the tests that cover the change while you work. Run `composer test:ffmpeg` at most once, when the code is final, and only when the change can affect it.
+- **Batch your checks.** Make all related edits first, then run the formatter, static analysis, build and tests once, at the same time where they don't get in each other's way.
+- **Keep your own encoding experiments short and rare.** Use clips of a few seconds, one run per question, and decide beforehand what the result has to tell you. Ask before you start anything that takes more than a few minutes, such as a whole film.
+- **Give every slow command a timeout that fits it:** a bit longer than it should take, so something that hangs is noticed quickly. Run long commands in the background and do other work in the meantime.
 
 ## Git
 

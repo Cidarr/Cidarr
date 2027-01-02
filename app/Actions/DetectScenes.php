@@ -11,6 +11,7 @@ use App\Exceptions\FfmpegFailed;
 use App\Exceptions\ScenesNotSupported;
 use App\Support\ConversionControl;
 use App\Support\PausableProcess;
+use App\Support\SceneStream;
 use Closure;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\File;
@@ -34,6 +35,7 @@ final readonly class DetectScenes
     /**
      * @param  (Closure(ConversionProgress): void)|null  $onProgress
      * @param  (Closure(Closure(): void): void)|null  $onStart
+     * @param  (Closure(Scene): void)|null  $onScene
      */
     public function handle(
         FfmpegCommand $command,
@@ -41,6 +43,7 @@ final readonly class DetectScenes
         ?Closure $onProgress = null,
         ?Closure $onStart = null,
         ?ConversionControl $control = null,
+        ?Closure $onScene = null,
     ): SceneList {
         $sourceRate = $video->frameRate?->value() ?? 0.0;
         $outputRate = $command->frameRate?->value() ?? $sourceRate;
@@ -54,6 +57,7 @@ final readonly class DetectScenes
             throw new ScenesNotSupported("av-scenechange was not found at {$avScenechange}");
         }
 
+        $framesPerOutputFrame = max(1, (int) round($sourceRate / $outputRate));
         $directory = sys_get_temp_dir().'/cidarr-scenes-'.Str::uuid()->toString();
         $timesPath = "{$directory}/times.txt";
         $pipePath = "{$directory}/video.y4m";
@@ -70,21 +74,31 @@ final readonly class DetectScenes
             $pipePath,
             $detectedPath,
         ]), $control);
+        $stream = $onScene === null ? null : new SceneStream($timesPath, $sourceRate, $framesPerOutputFrame, $onScene);
 
         try {
-            $this->runFfmpeg->handle($this->decodeCommand($command, $video, $timesPath, $pipePath), $onProgress, $onStart, $control);
+            $this->runFfmpeg->handle($this->decodeCommand($command, $video, $timesPath, $pipePath), function (ConversionProgress $progress) use ($onProgress, $stream, $detection): void {
+                $stream?->read($detection->latestErrorOutput());
+
+                if ($onProgress !== null) {
+                    $onProgress($progress);
+                }
+            }, $onStart, $control);
             $result = $detection->wait();
 
             if ($result->failed()) {
-                throw new FfmpegFailed('Finding the scenes failed: '.Str::limit(trim($result->errorOutput()), 300));
+                throw new FfmpegFailed('Finding the scenes failed: '.Str::of($result->errorOutput())->replaceMatches('/^\d+\R/m', '')->trim()->limit(300));
             }
 
-            return $this->scenes(
+            $list = $this->scenes(
                 times: File::lines($timesPath)->filter(fn (string $line): bool => $line !== '')->map(fn (string $line): float => (float) $line)->values()->all(),
                 detected: $this->detected($detectedPath),
                 sourceRate: $sourceRate,
-                framesPerOutputFrame: max(1, (int) round($sourceRate / $outputRate)),
+                framesPerOutputFrame: $framesPerOutputFrame,
             );
+            $stream?->finish($list->scenes);
+
+            return $list;
         } finally {
             $detection->stop();
             File::deleteDirectory($directory);
@@ -148,28 +162,15 @@ final readonly class DetectScenes
             $this->ensureSteadyFrames($times, $sourceRate);
         }
 
-        $betweenFrames = fn (int $frame): float => (($times[$frame - 1] ?? 0.0) + ($times[$frame] ?? 0.0)) / 2;
-        $timeOf = fn (int $frame): float => $times[$frame] ?? array_last($times) + 1 / $sourceRate;
-
         /** @var Collection<int, int> $starts */
         $starts = $detected->collect('scene_changes')
-            ->map(fn (int $frame): int => $frame - $frame % $framesPerOutputFrame)
+            ->map(fn (int $frame): int => Scene::startingFrame($frame, $framesPerOutputFrame))
             ->prepend(0)
             ->unique()
             ->values();
 
         return new SceneList(
-            scenes: $starts->map(function (int $start, int $number) use ($starts, $frameCount, $framesPerOutputFrame, $betweenFrames, $timeOf): Scene {
-                $end = $starts->get($number + 1, $frameCount);
-
-                return new Scene(
-                    number: $number,
-                    start: $start === 0 ? 0.0 : $betweenFrames($start),
-                    end: $end >= $frameCount ? null : $betweenFrames($end),
-                    frameCount: (int) ceil(($end - $start) / $framesPerOutputFrame),
-                    duration: $timeOf($end) - $timeOf($start),
-                );
-            }),
+            scenes: $starts->map(fn (int $start, int $number): Scene => Scene::between($number, $start, $starts->get($number + 1, $frameCount), $times, $sourceRate, $framesPerOutputFrame)),
             videoStart: max(0.0, $times[0]),
         );
     }

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Settings\ArrConnectionController;
 use App\Http\Controllers\Settings\ArrPathMappingController;
+use App\Http\Controllers\Settings\CloudWorkerController;
 use App\Http\Controllers\Settings\EncodingController;
 use App\Http\Controllers\Settings\GeneralController;
 use App\Http\Controllers\Settings\MediaManagementController;
@@ -50,6 +51,8 @@ Route::middleware(RequireAuthentication::class)->group(function () {
         ->middleware('throttle:30,1')
         ->name('settings.encoding.update');
     Route::post('settings/encoding/test', TestHardwareEncoderController::class)->middleware('throttle:30,1')->name('settings.encoding.test');
+    Route::post('settings/encoding/cloud', [CloudWorkerController::class, 'store'])->middleware('throttle:30,1')->name('settings.encoding.cloud.store');
+    Route::delete('settings/encoding/cloud', [CloudWorkerController::class, 'destroy'])->middleware('throttle:30,1')->name('settings.encoding.cloud.destroy');
 
     Route::get('settings/connect', [ServiceConnectionController::class, 'index'])->name('settings.connect.index');
     Route::post('settings/connect', [ServiceConnectionController::class, 'store'])->middleware('throttle:30,1')->name('settings.connect.store');

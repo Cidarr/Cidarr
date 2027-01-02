@@ -78,6 +78,11 @@ final class PausableProcess
         return $this->process->latestOutput();
     }
 
+    public function latestErrorOutput(): string
+    {
+        return $this->process->latestErrorOutput();
+    }
+
     public function suspend(): void
     {
         $this->signal(SIGSTOP);
