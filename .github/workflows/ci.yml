@@ -268,7 +268,6 @@ jobs:
         with:
           pattern: digest-*
           path: ${{ runner.temp }}/digests
-          merge-multiple: true
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -286,18 +285,29 @@ jobs:
           username: cidarr
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Tag multi-arch image
+      - name: Read digests
+        id: digests
         working-directory: ${{ runner.temp }}/digests
-        env:
-          TAGS: ${{ needs.build.outputs.tags }}
         run: |
           set -euo pipefail
 
-          digests=(*)
-          [[ ${#digests[@]} -eq 2 ]] || { echo "Expected an amd64 and an arm64 digest, found: ${digests[*]}"; exit 1; }
+          for arch in amd64 arm64; do
+            digests=("digest-$arch"/*)
+            [[ ${#digests[@]} -eq 1 && -f ${digests[0]} ]] || { echo "Expected one $arch digest, found: ${digests[*]}"; exit 1; }
+            echo "$arch=sha256:${digests[0]##*/}" >> "$GITHUB_OUTPUT"
+          done
 
-          mapfile -t tags <<< "$TAGS"
-          docker buildx imagetools create "${tags[@]/#/--tag=}" "${digests[@]/#/ghcr.io/cidarr/cidarr@sha256:}"
+      - name: Build and push multi-arch image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/publish
+          platforms: linux/amd64,linux/arm64
+          provenance: false
+          outputs: type=image,push=true,oci-mediatypes=true
+          tags: ${{ needs.build.outputs.tags }}
+          build-args: |
+            AMD64_DIGEST=${{ steps.digests.outputs.amd64 }}
+            ARM64_DIGEST=${{ steps.digests.outputs.arm64 }}
 
       - name: Prepare README for Docker Hub
         if: ${{ github.ref == 'refs/heads/main' || (github.event_name == 'release' && !github.event.release.prerelease) }}

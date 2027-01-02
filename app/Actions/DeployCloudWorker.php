@@ -6,7 +6,7 @@ use App\Data\EncodingSettings;
 use App\Exceptions\ServiceConnectionFailed;
 use App\Support\CloudEncoder;
 use App\Support\CloudflareAccount;
-use App\Support\DockerHub;
+use App\Support\GitHubRegistry;
 use Closure;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Number;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 use Throwable;
 
 final readonly class DeployCloudWorker
@@ -65,12 +66,10 @@ final readonly class DeployCloudWorker
     {
         try {
             Cache::lock(self::LOCK, self::LONGEST_MINUTES * 60)->block(self::LONGEST_MINUTES * 60, function () use ($onStep, $onlyWhenChanged): void {
-                $code = File::get(config()->string('cidarr.cloud_worker'));
-                $dockerHub = new DockerHub(config()->string('cidarr.docker_repository'));
-                $version = $this->version($code, $dockerHub);
+                $ownDigest = config('cidarr.image_digest');
 
-                if (! $onlyWhenChanged || EncodingSettings::current()->cloudEncoder()->version() !== $version) {
-                    $this->deploy($code, $dockerHub, $version, function (string $step) use ($onStep): void {
+                if (! $onlyWhenChanged || $ownDigest === null || EncodingSettings::current()->cloudEncoder()->version() !== $ownDigest) {
+                    $this->deploy($ownDigest, function (string $step) use ($onStep): void {
                         self::announce($step);
 
                         if ($onStep !== null) {
@@ -93,8 +92,10 @@ final readonly class DeployCloudWorker
     /**
      * @param  Closure(string): void  $onStep
      */
-    private function deploy(string $code, DockerHub $dockerHub, string $version, Closure $onStep): void
+    private function deploy(?string $ownDigest, Closure $onStep): void
     {
+        $code = File::get(config()->string('cidarr.cloud_worker'));
+        $gitHub = new GitHubRegistry(config()->string('cidarr.image_repository'));
         $settings = EncodingSettings::current();
         $apiKey = $settings->cloudApiKey === '' ? EnsureApiKey::generate() : $settings->cloudApiKey;
 
@@ -105,30 +106,30 @@ final readonly class DeployCloudWorker
         $account->createBucket(self::NAME);
 
         $registry = $account->registry(self::REPOSITORY);
-        $image = $dockerHub->image($this->tag());
+        $image = $gitHub->image($ownDigest ?? $gitHub->latestDigest('develop'));
 
         if (! $registry->has($image)) {
             $onStep('Copying Cidarr to your account');
             $total = Number::fileSize(array_sum($image->parts));
             $this->upload($account, $code, $apiKey, self::COPYING)->copyImage(
-                $dockerHub->repository,
+                $gitHub->repository,
                 $image,
                 $registry,
                 fn (int $copied) => $onStep('Copying Cidarr to your account: '.Number::fileSize($copied)." of {$total}"),
             );
-            $registry->add($image, $this->tag());
+            $registry->add($image);
         }
 
         $onStep('Preparing the containers');
         $account->prepareImage($registry->reference($image));
 
         $onStep('Starting the Worker');
-        $this->upload($account, $code, $apiKey, $version, [
+        $this->upload($account, $code, $apiKey, $ownDigest ?? Str::uuid()->toString(), [
             ['name' => self::NAME, 'class_name' => 'SceneContainer', 'images' => ['cidarr' => $registry->reference($image)]],
         ]);
         $account->createContainers(self::NAME);
         $account->scheduleWorker(self::NAME, self::CLEAN_UP_CRON);
-        $registry->deleteAllExcept($this->tag());
+        $registry->deleteAllExcept($image);
 
         Log::info('Cidarr set up cloud encoding in your Cloudflare account.');
     }
@@ -161,26 +162,5 @@ final readonly class DeployCloudWorker
         }
 
         throw new ServiceConnectionFailed("The Worker is deployed, but doesn't answer yet. Try again in a few minutes.");
-    }
-
-    private function version(string $code, DockerHub $dockerHub): string
-    {
-        $tag = $this->tag();
-
-        return hash('xxh128', collect([
-            $code,
-            collect(self::METADATA)->toJson(),
-            $this->isRelease() ? $tag : $dockerHub->digest($tag),
-        ])->join('|'));
-    }
-
-    private function tag(): string
-    {
-        return $this->isRelease() ? config()->string('cidarr.version') : 'develop';
-    }
-
-    private function isRelease(): bool
-    {
-        return config()->string('cidarr.version') !== 'dev';
     }
 }

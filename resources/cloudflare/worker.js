@@ -196,7 +196,7 @@ function containerOf(env, job, scene) {
     return env.SCENES.get(env.SCENES.idFromName(`${job}/${scene}`));
 }
 
-// Copies one part of Cidarr's image from Docker Hub to the registry of this account.
+// Copies one part of Cidarr's image from GitHub to the registry of this account.
 async function copyImagePart({
     repository,
     digest,
@@ -214,10 +214,10 @@ async function copyImagePart({
     }
 
     const { token } = await json(
-        `https://auth.docker.io/token?service=registry.docker.io&scope=repository:${repository}:pull`,
+        `https://ghcr.io/token?service=ghcr.io&scope=repository:${repository}:pull`,
     );
     let source = await fetch(
-        `https://registry-1.docker.io/v2/${repository}/blobs/${digest}`,
+        `https://ghcr.io/v2/${repository}/blobs/${digest}`,
         { headers: { Authorization: `Bearer ${token}` }, redirect: 'manual' },
     );
 
@@ -225,7 +225,7 @@ async function copyImagePart({
         source = await fetch(source.headers.get('Location')); // the download server refuses requests that carry the token
     }
 
-    ensureOk(source, 'Docker Hub');
+    ensureOk(source, 'GitHub');
 
     const started = ensureOk(
         await fetch(`${target}/blobs/uploads/`, { method: 'POST', headers }),

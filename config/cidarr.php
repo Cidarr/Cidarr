@@ -6,7 +6,9 @@ return [
 
     'github_repository' => 'Cidarr/Cidarr',
 
-    'docker_repository' => 'cidarr/cidarr',
+    'image_repository' => 'cidarr/cidarr',
+
+    'image_digest' => env('CIDARR_IMAGE_DIGEST'),
 
     'cloud_worker' => resource_path('cloudflare/worker.js'),
 

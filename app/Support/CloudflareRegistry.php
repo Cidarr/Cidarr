@@ -10,6 +10,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 final readonly class CloudflareRegistry
 {
@@ -41,16 +42,21 @@ final readonly class CloudflareRegistry
         return $this->attempt(fn (): bool => $this->http()->accept($image->mediaType)->head("/manifests/{$image->digest}")->successful());
     }
 
-    public function add(DockerImage $image, string $tag): void
+    public function add(DockerImage $image): void
     {
-        $this->attempt(fn () => $this->http()->withBody($image->manifest, $image->mediaType)->put("/manifests/{$tag}")->throw());
+        $this->attempt(fn () => $this->http()->withBody($image->manifest, $image->mediaType)->put("/manifests/{$this->tagOf($image)}")->throw());
     }
 
-    public function deleteAllExcept(?string $tag = null): void
+    public function deleteAllExcept(?DockerImage $image = null): void
     {
         $this->attempt(fn () => $this->tags()
-            ->reject(fn (string $existing): bool => $existing === $tag)
+            ->reject(fn (string $existing): bool => $image !== null && $existing === $this->tagOf($image))
             ->each(fn (string $existing) => $this->http()->delete("/manifests/{$existing}")->throwIf(fn (Response $response): bool => $response->failed() && ! $response->notFound())));
+    }
+
+    private function tagOf(DockerImage $image): string
+    {
+        return Str::after($image->digest, ':');
     }
 
     /**
