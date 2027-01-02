@@ -24,6 +24,7 @@ class ProfileFactory extends Factory
             'is_default' => false,
             'container' => $universal->container,
             'video_codec' => $universal->videoCodec,
+            'ten_bit' => $universal->tenBit,
             'hdr_mode' => $universal->hdrMode,
             'convert_dv_profile_5' => $universal->convertDvProfile5,
             'max_long_side' => $universal->maxLongSide,

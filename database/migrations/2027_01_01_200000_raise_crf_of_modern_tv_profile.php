@@ -20,6 +20,7 @@ return new class extends Migration
         $unchangedRulesHash = Profile::computeRulesHash([
             ...Profile::builtinDefinitions()[Profile::BUILTIN_MODERN_TV],
             'video_crf' => $from,
+            'ten_bit' => false,
         ]);
 
         Profile::query()

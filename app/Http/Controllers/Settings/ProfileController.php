@@ -48,6 +48,7 @@ class ProfileController extends Controller
                 'isCustomized' => $profile->isCustomized(),
                 'container' => $profile->container->value,
                 'videoCodec' => $profile->video_codec->value,
+                'tenBit' => $profile->ten_bit,
                 'hdrMode' => $profile->hdr_mode->value,
                 'convertDvProfile5' => $profile->convert_dv_profile_5,
                 'maxLongSide' => $profile->max_long_side,
@@ -274,6 +275,8 @@ class ProfileController extends Controller
             'is_default' => $request->boolean('is_default'),
             'container' => $container,
             'video_codec' => $videoCodec,
+            'ten_bit' => $videoCodec->targetCodec() === 'hevc'
+                && $request->boolean('ten_bit', $existing?->video_codec->targetCodec() !== 'hevc' || $existing->ten_bit),
             'hdr_mode' => $hdrMode,
             'convert_dv_profile_5' => $convertDvProfile5,
             'max_long_side' => $request->filled('max_long_side') ? $request->integer('max_long_side') : null,

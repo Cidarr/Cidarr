@@ -110,6 +110,7 @@ final readonly class PlaybackProfile
         public ?string $hardwareEncoder = null,
         public ?int $smartQualityMinCrf = null,
         public ?int $smartQualityMaxCrf = null,
+        public bool $tenBit = false,
     ) {}
 
     public static function universal(): self
@@ -152,6 +153,7 @@ final readonly class PlaybackProfile
             container: ContainerFormat::Mkv,
             audioMode: AudioMode::Copy,
             videoCodec: VideoCodec::H264OrHevc,
+            tenBit: true,
             hdrMode: HdrMode::Keep,
         );
     }
@@ -176,6 +178,7 @@ final readonly class PlaybackProfile
             audioMode: AudioMode::StereoOnly,
             keepMainAudioOnly: true,
             videoCodec: VideoCodec::Hevc,
+            tenBit: true,
             hdrMode: HdrMode::Tonemap,
             smartQuality: true,
             smartQualityTarget: 93,

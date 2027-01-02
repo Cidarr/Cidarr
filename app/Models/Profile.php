@@ -27,6 +27,7 @@ use Illuminate\Support\Str;
  * @property bool $is_default
  * @property ContainerFormat $container
  * @property VideoCodec $video_codec
+ * @property bool $ten_bit
  * @property string|null $hardware_encoder
  * @property HdrMode $hdr_mode
  * @property bool $convert_dv_profile_5
@@ -71,6 +72,7 @@ use Illuminate\Support\Str;
     'is_default',
     'container',
     'video_codec',
+    'ten_bit',
     'hardware_encoder',
     'hdr_mode',
     'convert_dv_profile_5',
@@ -181,6 +183,7 @@ class Profile extends Model
      *     builtin_key: string,
      *     container: ContainerFormat,
      *     video_codec: VideoCodec,
+     *     ten_bit: bool,
      *     hdr_mode: HdrMode,
      *     convert_dv_profile_5: bool,
      *     max_long_side: int|null,
@@ -230,6 +233,7 @@ class Profile extends Model
      *     builtin_key: string,
      *     container: ContainerFormat,
      *     video_codec: VideoCodec,
+     *     ten_bit: bool,
      *     hdr_mode: HdrMode,
      *     convert_dv_profile_5: bool,
      *     max_long_side: int|null,
@@ -270,6 +274,7 @@ class Profile extends Model
             'builtin_key' => $key,
             'container' => $profile->container,
             'video_codec' => $profile->videoCodec,
+            'ten_bit' => $profile->tenBit,
             'hdr_mode' => $profile->hdrMode,
             'convert_dv_profile_5' => $profile->convertDvProfile5,
             'max_long_side' => $profile->maxLongSide,
@@ -329,6 +334,7 @@ class Profile extends Model
      * @param  array{
      *     container?: ContainerFormat|string|null,
      *     video_codec?: VideoCodec|string|null,
+     *     ten_bit?: bool,
      *     hdr_mode?: HdrMode|string|null,
      *     convert_dv_profile_5?: bool,
      *     max_long_side: int|null,
@@ -454,6 +460,10 @@ class Profile extends Model
             $payload['target_bitrate'] = true;
         }
 
+        if (VideoCodec::from($videoCodecValue)->targetCodec() === 'hevc' && (bool) ($rules['ten_bit'] ?? false)) {
+            $payload['ten_bit'] = true;
+        }
+
         if ($subtitleModeValue !== SubtitleMode::Remove->value && (bool) ($rules['keep_main_subtitle_only'] ?? false)) {
             $payload['keep_main_subtitle_only'] = true;
         }
@@ -550,6 +560,7 @@ class Profile extends Model
             || $this->rules_hash !== self::computeRulesHash([
                 'container' => $defaults['container'],
                 'video_codec' => $defaults['video_codec'],
+                'ten_bit' => $defaults['ten_bit'],
                 'hdr_mode' => $defaults['hdr_mode'],
                 'convert_dv_profile_5' => $defaults['convert_dv_profile_5'],
                 'max_long_side' => $defaults['max_long_side'],
@@ -596,6 +607,7 @@ class Profile extends Model
             'name' => self::availableBuiltInName($defaults['name'], $this->id),
             'container' => $defaults['container'],
             'video_codec' => $defaults['video_codec'],
+            'ten_bit' => $defaults['ten_bit'],
             'hdr_mode' => $defaults['hdr_mode'],
             'convert_dv_profile_5' => $defaults['convert_dv_profile_5'],
             'max_long_side' => $defaults['max_long_side'],
@@ -699,6 +711,7 @@ class Profile extends Model
             dropAssSubtitles: (bool) $this->drop_ass_subtitles,
             fixLanguageTags: (bool) $this->fix_language_tags,
             videoCodec: $videoCodec,
+            tenBit: (bool) $this->ten_bit,
             hdrMode: $hdrMode,
             convertDvProfile5: $hdrMode === HdrMode::Keep && (bool) $this->convert_dv_profile_5,
             enforceMaxBitrate: ($this->limit_max_bitrate || $this->aimsForTargetBitrate()) && (bool) $this->enforce_max_bitrate,
@@ -722,6 +735,7 @@ class Profile extends Model
      * @return array{
      *     container: ContainerFormat,
      *     video_codec: VideoCodec,
+     *     ten_bit: bool,
      *     hdr_mode: HdrMode,
      *     convert_dv_profile_5: bool,
      *     max_long_side: int|null,
@@ -760,6 +774,7 @@ class Profile extends Model
         return [
             'container' => $this->container ?? ContainerFormat::Mp4,
             'video_codec' => $this->video_codec ?? VideoCodec::H264,
+            'ten_bit' => (bool) $this->ten_bit,
             'hdr_mode' => $this->hdr_mode ?? HdrMode::Tonemap,
             'convert_dv_profile_5' => (bool) $this->convert_dv_profile_5,
             'max_long_side' => $this->max_long_side,
@@ -819,6 +834,7 @@ class Profile extends Model
             'is_default' => 'boolean',
             'container' => ContainerFormat::class,
             'video_codec' => VideoCodec::class,
+            'ten_bit' => 'boolean',
             'hdr_mode' => HdrMode::class,
             'convert_dv_profile_5' => 'boolean',
             'max_long_side' => 'integer',

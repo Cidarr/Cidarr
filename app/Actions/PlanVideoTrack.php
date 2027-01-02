@@ -92,7 +92,7 @@ final class PlanVideoTrack
         $resize = $width !== $upright->width || $height !== $upright->height || $video->isAnamorphic();
         $codec = $profile->videoCodec->targetCodec();
         $preserveHdr = $this->keepsHdr($video, $profile);
-        $tenBit = $preserveHdr || $codec === 'av1';
+        $tenBit = $preserveHdr || $codec === 'av1' || ($codec === 'hevc' && $profile->tenBit);
         $pixelFormat = $tenBit ? 'yuv420p10le' : 'yuv420p';
 
         $colorFilter = match (true) {
@@ -151,7 +151,7 @@ final class PlanVideoTrack
             default => [
                 'picture' => $filters->join(','),
                 'subtitle' => $this->subtitleFilter($burnSubtitle, $width, $height),
-                'overlay' => collect(['overlay=eof_action=pass:repeatlast=0', $hardware?->uploadFilter($tenBit)])->filter()->join(','),
+                'overlay' => collect(['overlay=eof_action=pass:repeatlast=0'.($tenBit ? ':format=yuv420p10' : ''), $hardware?->uploadFilter($tenBit)])->filter()->join(','),
             ],
         };
         $filterComplex = $burnFilters !== null
@@ -186,6 +186,7 @@ final class PlanVideoTrack
                 $filters->join(','),
                 $filterComplex,
                 $preserveHdr,
+                $tenBit,
                 $qualitySummary,
                 $changes->all(),
                 $hardware,
@@ -301,6 +302,7 @@ final class PlanVideoTrack
         string $videoFilter,
         ?string $filterComplex,
         bool $preserveHdr,
+        bool $tenBit,
         string $qualitySummary,
         array $changes,
         ?HardwareEncoder $hardware,
@@ -345,7 +347,7 @@ final class PlanVideoTrack
                 '-c:{track}', $hardware?->codec('hevc') ?? 'libx265',
                 ...($hardware !== null ? [
                     ...$hardware->presetOptions($profile->videoPreset),
-                    '-profile:{track}', $preserveHdr ? 'main10' : 'main',
+                    '-profile:{track}', $tenBit ? 'main10' : 'main',
                     ...$hardware->qualityOptions($profile->videoCrf, $profile->limitMaxBitrate ? $rung['maxBitrate'] : null),
                 ] : [
                     '-preset:{track}', $profile->videoPreset,

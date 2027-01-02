@@ -30,6 +30,7 @@ return new class extends Migration
                 ...$defaults,
                 'smart_quality' => false,
                 'smart_quality_target' => 42,
+                'ten_bit' => false,
             ]);
 
             if ($profile->rules_hash === $previousHash) {

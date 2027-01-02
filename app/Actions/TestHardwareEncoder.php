@@ -16,7 +16,7 @@ final readonly class TestHardwareEncoder
     private const array FORMATS = [
         ['label' => 'H.264', 'codec' => 'h264', 'tenBit' => false],
         ['label' => 'H.265', 'codec' => 'hevc', 'tenBit' => false],
-        ['label' => 'H.265 in 10-bit, for HDR', 'codec' => 'hevc', 'tenBit' => true],
+        ['label' => 'H.265 in 10-bit', 'codec' => 'hevc', 'tenBit' => true],
         ['label' => 'AV1', 'codec' => 'av1', 'tenBit' => true],
     ];
 

@@ -95,6 +95,7 @@ class ProfileRequest extends FormRequest
             ],
             'container' => ['sometimes', 'required', Rule::enum(ContainerFormat::class)],
             'video_codec' => ['sometimes', 'required', Rule::enum(VideoCodec::class)],
+            'ten_bit' => ['sometimes', 'boolean'],
             'hdr_mode' => [
                 'sometimes',
                 'required',

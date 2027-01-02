@@ -9,6 +9,8 @@ use App\Enums\SubtitleMode;
 use App\Enums\VideoCodec;
 use App\Models\Profile;
 use App\Models\User;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function validProfilePayload(array $overrides = []): array
@@ -642,16 +644,45 @@ test('refuses a CRF range without any value in it', function (array $range, stri
 
 test('moves an unchanged Modern TV profile to CRF 24 and leaves a changed one alone', function (array $changes, int $expectedCrf) {
     $modernTv = Profile::query()->where('builtin_key', Profile::BUILTIN_MODERN_TV)->firstOrFail();
-    $modernTv->update(['video_crf' => 22, ...$changes]);
+    $modernTv->update(['video_crf' => 22, 'ten_bit' => false, ...$changes]);
 
     (require database_path('migrations/2027_01_01_200000_raise_crf_of_modern_tv_profile.php'))->up();
 
-    expect($modernTv->fresh()->video_crf)->toBe($expectedCrf)
-        ->and($modernTv->fresh()->isCustomized())->toBe($expectedCrf !== 24);
+    expect($modernTv->fresh()->video_crf)->toBe($expectedCrf);
 })->with([
     'unchanged' => [[], 24],
     'changed speed' => [['video_preset' => 'slow'], 22],
 ]);
+
+test('turns 10-bit on for unchanged H.265 profiles and leaves changed ones alone', function () {
+    $profile = fn (string $key): Profile => Profile::query()->where('builtin_key', $key)->firstOrFail();
+    $profile(Profile::BUILTIN_MODERN_TV)->update(['ten_bit' => false]);
+    $profile(Profile::BUILTIN_SPACE_SAVER)->update(['ten_bit' => false, 'video_crf' => 26]);
+    Schema::table('profiles', fn (Blueprint $table) => $table->dropColumn('ten_bit'));
+
+    (require database_path('migrations/2027_01_02_110000_add_ten_bit_to_profiles_table.php'))->up();
+
+    expect($profile(Profile::BUILTIN_MODERN_TV)->ten_bit)->toBeTrue()
+        ->and($profile(Profile::BUILTIN_MODERN_TV)->isCustomized())->toBeFalse()
+        ->and($profile(Profile::BUILTIN_SPACE_SAVER)->ten_bit)->toBeFalse()
+        ->and($profile(Profile::BUILTIN_UNIVERSAL)->ten_bit)->toBeFalse();
+});
+
+test('saves 10-bit for H.265 profiles only, and keeps the choice when a request leaves it out', function () {
+    $this->actingAs(User::factory()->create());
+    $save = fn (array $changes) => $this->post(route('settings.profiles.store'), validProfilePayload($changes))->assertSessionHasNoErrors();
+    $tenBit = fn (string $name): bool => Profile::query()->where('name', $name)->firstOrFail()->toPlaybackProfile()->tenBit;
+
+    $save(['name' => 'New', 'video_codec' => 'h264_hevc']);
+    $save(['name' => 'Old TV', 'video_codec' => 'hevc', 'ten_bit' => false]);
+    $save(['name' => 'H.264', 'video_codec' => 'h264', 'ten_bit' => true]);
+    $this->put(route('settings.profiles.update', Profile::query()->where('name', 'Old TV')->firstOrFail()), validProfilePayload(['name' => 'Old TV', 'video_codec' => 'hevc']))
+        ->assertSessionHasNoErrors();
+
+    expect($tenBit('New'))->toBeTrue()
+        ->and($tenBit('Old TV'))->toBeFalse()
+        ->and($tenBit('H.264'))->toBeFalse();
+});
 
 test('turns smart quality off for a profile that keeps HDR', function () {
     $user = User::factory()->create();

@@ -80,6 +80,7 @@ type ProfileItem = {
     isCustomized: boolean;
     container: ContainerValue;
     videoCodec: VideoCodecValue;
+    tenBit: boolean;
     hdrMode: HdrModeValue;
     convertDvProfile5: boolean;
     maxLongSide: number | null;
@@ -242,6 +243,7 @@ const generalErrorFields = [
 ];
 const videoErrorFields = [
     'video_codec',
+    'ten_bit',
     'hdr_mode',
     'convert_dv_profile_5',
     'max_long_side',
@@ -315,6 +317,7 @@ const form = useForm({
     is_default: false,
     container: 'mp4' as ContainerValue,
     video_codec: 'h264' as VideoCodecValue,
+    ten_bit: true,
     hdr_mode: 'tonemap' as HdrModeValue,
     convert_dv_profile_5: false,
     max_long_side: 1920 as number | null,
@@ -1282,6 +1285,7 @@ function populateFromProfile(profile: ProfileItem, cloned = false): void {
     form.is_default = cloned ? false : profile.isDefault;
     form.container = profile.container;
     form.video_codec = profile.videoCodec;
+    form.ten_bit = targetCodec.value !== 'hevc' || profile.tenBit;
     form.hdr_mode = profile.hdrMode;
     form.convert_dv_profile_5 = profile.convertDvProfile5;
     form.max_long_side = profile.maxLongSide;
@@ -1330,6 +1334,7 @@ function openAdd(): void {
     form.is_default = false;
     form.container = 'mp4';
     form.video_codec = 'h264';
+    form.ten_bit = true;
     form.hdr_mode = 'tonemap';
     form.convert_dv_profile_5 = false;
     form.max_long_side = 1920;
@@ -2268,6 +2273,35 @@ function audioBadgeLabel(profile: ProfileItem): string | null {
                                                 disk space. Takes longer and
                                                 re-encodes already-compatible
                                                 files.
+                                            </span>
+                                        </span>
+                                    </label>
+
+                                    <label
+                                        v-if="targetCodec === 'hevc'"
+                                        for="profile_ten_bit"
+                                        class="mt-2.5 flex cursor-pointer items-start gap-2.5"
+                                    >
+                                        <Checkbox
+                                            id="profile_ten_bit"
+                                            v-model="form.ten_bit"
+                                            class="mt-0.5"
+                                            data-test="profile-ten-bit-checkbox"
+                                        />
+                                        <span class="flex flex-col">
+                                            <span
+                                                class="text-sm font-medium text-foreground"
+                                            >
+                                                Encode in 10-bit
+                                            </span>
+                                            <span
+                                                class="text-xs text-muted-foreground"
+                                            >
+                                                Smaller files with less banding,
+                                                but slower to encode. Turn off
+                                                for older devices that only play
+                                                8-bit H.265. HDR is always
+                                                10-bit.
                                             </span>
                                         </span>
                                     </label>

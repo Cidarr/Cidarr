@@ -805,6 +805,18 @@ test('encodes to libx265 in 10-bit HDR or 8-bit SDR when HEVC profile must re-en
         ->and(option($sdrCommand, '-tag:v:0'))->toBe('hvc1');
 });
 
+test('encodes SDR video to H.265 in the bit depth of the profile, also with a burned-in subtitle', function (bool $tenBit, string $filter, string $overlay) {
+    $profile = new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::spaceSaver()), ['tenBit' => $tenBit, 'burnForcedImageSubtitles' => true]));
+    $command = fn (array ...$subtitles): FfmpegCommand => new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(mediaInfoWithStreams([compliantVideo(), audioTrack('aac', 2), ...$subtitles]), $profile, 'in.mkv', 'out.mp4');
+
+    expect(option($command(), '-filter:v:0'))->toBe($filter)
+        ->and(option($command(['codec_type' => 'subtitle', 'codec_name' => 'hdmv_pgs_subtitle', 'disposition' => ['forced' => 1]]), '-filter_complex'))->toEndWith("{$overlay}[vout]");
+})->with([
+    '10-bit' => [true, 'format=yuv420p10le', 'overlay=eof_action=pass:repeatlast=0:format=yuv420p10'],
+    '8-bit' => [false, 'format=yuv420p', 'overlay=eof_action=pass:repeatlast=0'],
+]);
+
 test('keeps H.265 peaks within its level when the profile has no bitrate limit', function (array $video, array $changes, string $expected) {
     $profile = new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::spaceSaver()), $changes));
 
@@ -921,7 +933,7 @@ test('encodes on the graphics card with the options of that card', function (str
         'VAAPI' => ['vaapi:/dev/dri/renderD129', $profile('universal'), 'h264_vaapi', ['vaapi=gpu:/dev/dri/renderD129', 'format=nv12,hwupload', '-rc_mode:v:0 CQP -qp:v:0 22']],
         'VAAPI with a bitrate limit' => ['vaapi:/dev/dri/renderD128', $profile('universal', $limited), 'h264_vaapi', ['-rc_mode:v:0 QVBR -global_quality:v:0 22 -b:v:0 6000k -maxrate:v:0 6000k -bufsize:v:0 12000k']],
         'VAAPI with a target bitrate' => ['vaapi:/dev/dri/renderD128', $profile('yify'), 'h264_vaapi', ['-rc_mode:v:0 VBR -b:v:0 2250k']],
-        'Quick Sync' => ['qsv:/dev/dri/renderD128', $profile('spaceSaver'), 'hevc_qsv', ['vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=gpu@va', '-preset:v:0 slow -profile:v:0 main -global_quality:v:0 24', '-tag:v:0 hvc1']],
+        'Quick Sync' => ['qsv:/dev/dri/renderD128', $profile('spaceSaver'), 'hevc_qsv', ['vaapi=va:/dev/dri/renderD128 -init_hw_device qsv=gpu@va', '-preset:v:0 slow -profile:v:0 main10 -global_quality:v:0 24', '-tag:v:0 hvc1']],
         'Quick Sync with a bitrate limit' => ['qsv:/dev/dri/renderD128', $profile('universal', $limited), 'h264_qsv', ['-level:v:0 40 -global_quality:v:0 22 -b:v:0 5999k -maxrate:v:0 6000k']],
         'VAAPI to AV1' => ['vaapi:/dev/dri/renderD128', $profile('universal', $av1), 'av1_vaapi', ['format=p010,hwupload', '-profile:v:0 main -rc_mode:v:0 CQP -qp:v:0 120']],
         'Quick Sync to AV1' => ['qsv:/dev/dri/renderD128', $profile('universal', $av1), 'av1_qsv', ['format=p010', '-preset:v:0 medium -profile:v:0 main -global_quality:v:0 30']],
