@@ -78,7 +78,7 @@ test('AnalyseLibraryFile evaluates files against the active default profile', fu
 
     app(AnalyseLibraryFile::class)->handle($file);
 
-    expect($file->fresh()->status)->toBe(MediaFileStatus::DirectPlay);
+    expect($file->fresh()->status)->toBe(MediaFileStatus::MatchesProfile);
 });
 
 test('ProcessConversion checks files against the active default profile', function () {

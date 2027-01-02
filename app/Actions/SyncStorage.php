@@ -110,7 +110,7 @@ final readonly class SyncStorage
         $maxFrame = $settings->maxFrame();
 
         return MediaFile::managedQuery()
-            ->where('status', MediaFileStatus::DirectPlay)
+            ->where('status', MediaFileStatus::MatchesProfile)
             ->whereIn('profile_id', $settings->profileIds)
             ->whereIn('arr_connection_id', $settings->arrConnectionIds)
             ->when($maxFrame !== null, fn (Builder $query): Builder => $query

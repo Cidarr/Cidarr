@@ -154,7 +154,7 @@ test('stores a video and its subtitles in the same folders as the library', func
 
 test('stores the metadata of a movie next to the video', function () {
     Storage::put('movies/Nosferatu/Nosferatu.mp4', 'video');
-    $mediaFile = MediaFile::factory()->directPlay()->create([
+    $mediaFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $this->radarr->id,
         'path' => Storage::path('movies/Nosferatu/Nosferatu.mp4'),
         'media_info' => ['duration' => 5670.5, 'video' => [['codec' => 'h264', 'width' => 1920, 'height' => 1080]], 'audio' => [['codec' => 'aac', 'language' => 'eng']], 'subtitles' => []],
@@ -196,7 +196,7 @@ test('stores the metadata of a movie next to the video', function () {
 
 test('describes every episode of a file with more than one episode', function () {
     Storage::put('tv/Show/Show S01E01-E02.mp4', 'video');
-    $mediaFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $this->radarr->id, 'path' => Storage::path('tv/Show/Show S01E01-E02.mp4')]);
+    $mediaFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $this->radarr->id, 'path' => Storage::path('tv/Show/Show S01E01-E02.mp4')]);
     $series = Series::factory()->create(['arr_connection_id' => $this->radarr->id, 'arr_id' => 5, 'root_folder_path' => Storage::path('tv')]);
     Episode::factory()->create(['series_id' => $series->id, 'arr_id' => 12, 'media_file_id' => $mediaFile->id, 'season_number' => 1, 'episode_number' => 2]);
     Episode::factory()->create(['series_id' => $series->id, 'arr_id' => 11, 'media_file_id' => $mediaFile->id, 'season_number' => 1, 'episode_number' => 1]);
@@ -225,7 +225,7 @@ test('describes every episode of a file with more than one episode', function ()
 
 test('still uploads the video and keeps the stored metadata when Radarr does not answer', function () {
     Storage::put('movies/Nosferatu/Nosferatu.mp4', 'video');
-    $mediaFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $this->radarr->id, 'path' => Storage::path('movies/Nosferatu/Nosferatu.mp4')]);
+    $mediaFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $this->radarr->id, 'path' => Storage::path('movies/Nosferatu/Nosferatu.mp4')]);
     Movie::factory()->create(['arr_connection_id' => $this->radarr->id, 'media_file_id' => $mediaFile->id, 'root_folder_path' => Storage::path('movies')]);
     Saloon::fake([GetMetadata::class => MockResponse::make(['title' => 'Nosferatu'])]);
     $upload = queuedUpload('movies/Nosferatu/Nosferatu.mp4');
@@ -313,7 +313,7 @@ test('keeps the stored copy when the library file can not be found', function ()
 
 test('drops a waiting upload that the storage no longer accepts', function (array $settings) {
     Storage::put('movies/Nosferatu/Nosferatu.mp4', 'video');
-    $file = MediaFile::factory()->directPlay()->create([
+    $file = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $this->radarr->id,
         'path' => Storage::path('movies/Nosferatu/Nosferatu.mp4'),
         'media_info' => ['video' => [['width' => 1920, 'height' => 1080]]],

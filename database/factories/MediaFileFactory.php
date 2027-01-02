@@ -30,10 +30,10 @@ class MediaFileFactory extends Factory
         ];
     }
 
-    public function directPlay(): static
+    public function matchesProfile(): static
     {
         return $this->state([
-            'status' => MediaFileStatus::DirectPlay,
+            'status' => MediaFileStatus::MatchesProfile,
             'analysed_at' => now(),
         ]);
     }

@@ -108,7 +108,7 @@ test('resolves manual override over arr tag match over default profile in analys
     app(AnalyseLibraryFile::class)->handle($taggedFile);
     app(AnalyseLibraryFile::class)->handle($overrideFile);
 
-    expect($taggedFile->fresh()->status)->toBe(MediaFileStatus::DirectPlay)
+    expect($taggedFile->fresh()->status)->toBe(MediaFileStatus::MatchesProfile)
         ->and($taggedFile->fresh()->profile_id)->toBe($smooth60->id)
         ->and($taggedFile->fresh()->profile_rules_hash)->toBe($smooth60->rules_hash)
         ->and($overrideFile->fresh()->status)->toBe(MediaFileStatus::NeedsWork)
@@ -215,7 +215,7 @@ test('assigns profiles to movies and series individually and in bulk and queues 
     $custom = Profile::factory()->create(['name' => '4K Keep', 'max_long_side' => 3840, 'max_short_side' => 2160]);
 
     $movieFile = MediaFile::factory()->create([
-        'status' => MediaFileStatus::DirectPlay,
+        'status' => MediaFileStatus::MatchesProfile,
         'profile_id' => $universal->id,
         'profile_rules_hash' => $universal->rules_hash,
     ]);
@@ -223,7 +223,7 @@ test('assigns profiles to movies and series individually and in bulk and queues 
 
     $series = Series::factory()->create();
     $episodeFile = MediaFile::factory()->create([
-        'status' => MediaFileStatus::DirectPlay,
+        'status' => MediaFileStatus::MatchesProfile,
         'profile_id' => $universal->id,
         'profile_rules_hash' => $universal->rules_hash,
     ]);
@@ -292,14 +292,14 @@ test('queues re-analysis for affected files when profile rules change, but not o
     $other = Profile::factory()->create(['name' => 'Separate', 'max_frame_rate' => 60.0]);
 
     $defaultFile = MediaFile::factory()->create([
-        'status' => MediaFileStatus::DirectPlay,
+        'status' => MediaFileStatus::MatchesProfile,
         'profile_id' => $universal->id,
         'profile_rules_hash' => $universal->rules_hash,
     ]);
     Movie::factory()->create(['media_file_id' => $defaultFile->id, 'profile_id' => null]);
 
     $otherFile = MediaFile::factory()->create([
-        'status' => MediaFileStatus::DirectPlay,
+        'status' => MediaFileStatus::MatchesProfile,
         'profile_id' => $other->id,
         'profile_rules_hash' => $other->rules_hash,
     ]);

@@ -263,20 +263,20 @@ test('derives managed series status from managed episode files', function () {
 
     $sonarr = ArrConnection::factory()->sonarr()->create();
 
-    $directPlaySeries = Series::factory()->create([
+    $matchesProfileSeries = Series::factory()->create([
         'arr_connection_id' => $sonarr->id,
-        'title' => 'Status 1 Direct Play',
+        'title' => 'Status 1 Matches Profile',
         'managed' => true,
     ]);
     Episode::factory()->create([
-        'series_id' => $directPlaySeries->id,
+        'series_id' => $matchesProfileSeries->id,
         'season_number' => 1,
         'episode_number' => 1,
-        'media_file_id' => MediaFile::factory()->directPlay()->create(['arr_connection_id' => $sonarr->id])->id,
+        'media_file_id' => MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $sonarr->id])->id,
         'managed' => true,
     ]);
     Episode::factory()->create([
-        'series_id' => $directPlaySeries->id,
+        'series_id' => $matchesProfileSeries->id,
         'season_number' => 1,
         'episode_number' => 2,
         'media_file_id' => MediaFile::factory()->create([
@@ -295,7 +295,7 @@ test('derives managed series status from managed episode files', function () {
         'series_id' => $pendingSeries->id,
         'season_number' => 1,
         'episode_number' => 1,
-        'media_file_id' => MediaFile::factory()->directPlay()->create(['arr_connection_id' => $sonarr->id])->id,
+        'media_file_id' => MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $sonarr->id])->id,
         'managed' => true,
     ]);
     Episode::factory()->create([
@@ -399,7 +399,7 @@ test('derives managed series status from managed episode files', function () {
 
     $this->getJson(route('library.search', ['q' => 'Status']))
         ->assertOk()
-        ->assertJsonPath('series.0.status', 'direct_play')
+        ->assertJsonPath('series.0.status', 'matches_profile')
         ->assertJsonPath('series.0.needsWorkCount', 0)
         ->assertJsonPath('series.1.status', 'pending')
         ->assertJsonPath('series.2.status', 'missing')

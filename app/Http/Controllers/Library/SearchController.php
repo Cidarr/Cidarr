@@ -83,7 +83,7 @@ class SearchController extends Controller
             ->pluck('id')
             ->values();
 
-        /** @var Collection<int, array{direct_play: int, needs_work: int, pending: int, missing: int, error: int}> $seriesStats */
+        /** @var Collection<int, array{matches_profile: int, needs_work: int, pending: int, missing: int, error: int}> $seriesStats */
         $seriesStats = $managedSeriesIds->isNotEmpty()
             ? DB::query()
                 ->fromSub(
@@ -99,7 +99,7 @@ class SearchController extends Controller
                 ->groupBy('sf.series_id')
                 ->select([
                     'sf.series_id',
-                    DB::raw("SUM(CASE WHEN mf.status = '".MediaFileStatus::DirectPlay->value."' THEN 1 ELSE 0 END) as direct_play_count"),
+                    DB::raw("SUM(CASE WHEN mf.status = '".MediaFileStatus::MatchesProfile->value."' THEN 1 ELSE 0 END) as matches_profile_count"),
                     DB::raw("SUM(CASE WHEN mf.status = '".MediaFileStatus::NeedsWork->value."' THEN 1 ELSE 0 END) as needs_work_count"),
                     DB::raw("SUM(CASE WHEN mf.status = '".MediaFileStatus::Pending->value."' THEN 1 ELSE 0 END) as pending_count"),
                     DB::raw("SUM(CASE WHEN mf.status = '".MediaFileStatus::Missing->value."' THEN 1 ELSE 0 END) as missing_count"),
@@ -111,7 +111,7 @@ class SearchController extends Controller
 
                     return [
                         $data->integer('series_id') => [
-                            'direct_play' => $data->integer('direct_play_count'),
+                            'matches_profile' => $data->integer('matches_profile_count'),
                             'needs_work' => $data->integer('needs_work_count'),
                             'pending' => $data->integer('pending_count'),
                             'missing' => $data->integer('missing_count'),
@@ -146,7 +146,7 @@ class SearchController extends Controller
     }
 
     /**
-     * @param  array{direct_play: int, needs_work: int, pending: int, missing: int, error: int}|null  $stats
+     * @param  array{matches_profile: int, needs_work: int, pending: int, missing: int, error: int}|null  $stats
      */
     private function deriveSeriesStatus(?array $stats): string
     {
@@ -170,8 +170,8 @@ class SearchController extends Controller
             return MediaFileStatus::Pending->value;
         }
 
-        if ($stats['direct_play'] > 0) {
-            return MediaFileStatus::DirectPlay->value;
+        if ($stats['matches_profile'] > 0) {
+            return MediaFileStatus::MatchesProfile->value;
         }
 
         return 'no_file';

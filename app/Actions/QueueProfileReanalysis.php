@@ -77,7 +77,7 @@ final readonly class QueueProfileReanalysis
         $queued = 0;
 
         MediaFile::query()
-            ->whereIn('status', [MediaFileStatus::DirectPlay->value, MediaFileStatus::NeedsWork->value])
+            ->whereIn('status', [MediaFileStatus::MatchesProfile->value, MediaFileStatus::NeedsWork->value])
             ->with(['movie', 'episodes.series'])
             ->chunkById(200, function (Collection $files) use ($profiles, &$queued): void {
                 $queued += $this->dispatchMismatched($files, $profiles);
@@ -98,7 +98,7 @@ final readonly class QueueProfileReanalysis
         $profiles = Profile::query()->orderBy('name')->get();
         $files = MediaFile::query()
             ->whereIn('id', $fileIds->all())
-            ->whereIn('status', [MediaFileStatus::DirectPlay->value, MediaFileStatus::NeedsWork->value])
+            ->whereIn('status', [MediaFileStatus::MatchesProfile->value, MediaFileStatus::NeedsWork->value])
             ->with(['movie', 'episodes.series'])
             ->get();
 

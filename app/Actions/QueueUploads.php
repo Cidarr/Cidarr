@@ -48,7 +48,7 @@ final readonly class QueueUploads
         $mediaFile = MediaFile::query()->where('path', $path)->where('arr_connection_id', $arrConnectionId)->first();
         $file = LocalFile::at($path);
 
-        if ($file === null || ($mediaFile !== null && ($mediaFile->status !== MediaFileStatus::DirectPlay || $mediaFile->isUnmanaged()))) {
+        if ($file === null || ($mediaFile !== null && ($mediaFile->status !== MediaFileStatus::MatchesProfile || $mediaFile->isUnmanaged()))) {
             return;
         }
 

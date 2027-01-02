@@ -159,9 +159,9 @@ function movieStatusMeta(movie: MovieSearchItem): {
     }
 
     switch (movie.status) {
-        case 'direct_play':
+        case 'matches_profile':
             return {
-                label: 'Direct Play',
+                label: 'Matches Profile',
                 className: 'text-success',
                 icon: faCircleCheck,
             };
@@ -220,9 +220,9 @@ function seriesStatusMeta(series: SeriesSearchItem): {
     }
 
     switch (series.status) {
-        case 'direct_play':
+        case 'matches_profile':
             return {
-                label: 'Direct Play',
+                label: 'Matches Profile',
                 className: 'text-success',
                 icon: faCircleCheck,
             };

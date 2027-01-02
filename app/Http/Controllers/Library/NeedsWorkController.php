@@ -111,7 +111,7 @@ class NeedsWorkController extends Controller
         $hasArrConnections = ArrConnection::query()->exists();
         $analysedManagedCount = MediaFile::managedQuery()
             ->whereIn('media_files.status', [
-                MediaFileStatus::DirectPlay->value,
+                MediaFileStatus::MatchesProfile->value,
                 MediaFileStatus::NeedsWork->value,
             ])
             ->count();

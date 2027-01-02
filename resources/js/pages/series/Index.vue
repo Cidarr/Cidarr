@@ -70,7 +70,7 @@ type SeriesRow = {
     episodeCount: number;
     fileCount: number;
     managedFileCount: number;
-    directPlayCount: number;
+    matchesProfileCount: number;
     needsWorkCount: number;
     pendingCount: number;
     missingCount: number;
@@ -92,7 +92,7 @@ type PaginatedSeries = {
 
 type SeriesSummary = {
     total: number;
-    directPlay: number;
+    matchesProfile: number;
     needsWork: number;
     unmanaged: number;
     managed: number;
@@ -103,7 +103,7 @@ type SeriesSummary = {
 };
 
 type ProgressSegments = {
-    directPlay: number;
+    matchesProfile: number;
     converting: number;
     needsWork: number;
     issues: number;
@@ -152,7 +152,7 @@ const ALL_COLUMNS: Array<{ key: ColumnKey; label: string }> = [
     { key: 'network', label: 'Network' },
     { key: 'profile', label: 'Profile' },
     { key: 'seasons', label: 'Seasons' },
-    { key: 'progress', label: 'Direct Play' },
+    { key: 'progress', label: 'Episodes' },
     { key: 'size', label: 'Size' },
     { key: 'added', label: 'Added' },
     { key: 'instance', label: 'Sonarr' },
@@ -169,7 +169,7 @@ const DEFAULT_COLUMNS: ColumnKey[] = [
 const FILTERS = [
     { value: 'all', label: 'All' },
     { value: 'needs_work', label: 'Needs Work' },
-    { value: 'direct_play', label: 'Direct Play' },
+    { value: 'matches_profile', label: 'Matches Profile' },
     { value: 'managed', label: 'Managed' },
     { value: 'unmanaged', label: 'Unmanaged' },
     { value: 'pending', label: 'Pending' },
@@ -462,7 +462,7 @@ function progressSegments(item: SeriesRow): ProgressSegments {
 
     if (!item.managed || total <= 0) {
         return {
-            directPlay: 0,
+            matchesProfile: 0,
             converting: 0,
             needsWork: 0,
             issues: 0,
@@ -470,25 +470,28 @@ function progressSegments(item: SeriesRow): ProgressSegments {
         };
     }
 
-    const directPlayCount = Math.min(item.directPlayCount, total);
+    const matchesProfileCount = Math.min(item.matchesProfileCount, total);
     const convertingCount = Math.min(
         item.activeConversionCount,
-        Math.max(0, total - directPlayCount),
+        Math.max(0, total - matchesProfileCount),
     );
     const needsWorkCount = Math.min(
         Math.max(0, item.needsWorkCount - convertingCount),
-        Math.max(0, total - directPlayCount - convertingCount),
+        Math.max(0, total - matchesProfileCount - convertingCount),
     );
     const issuesCount = Math.min(
         item.missingCount + item.errorCount,
-        Math.max(0, total - directPlayCount - convertingCount - needsWorkCount),
+        Math.max(
+            0,
+            total - matchesProfileCount - convertingCount - needsWorkCount,
+        ),
     );
     const pendingCount = Math.min(
         item.pendingCount,
         Math.max(
             0,
             total -
-                directPlayCount -
+                matchesProfileCount -
                 convertingCount -
                 needsWorkCount -
                 issuesCount,
@@ -496,7 +499,7 @@ function progressSegments(item: SeriesRow): ProgressSegments {
     );
 
     return {
-        directPlay: (directPlayCount / total) * 100,
+        matchesProfile: (matchesProfileCount / total) * 100,
         converting: (convertingCount / total) * 100,
         needsWork: (needsWorkCount / total) * 100,
         issues: (issuesCount / total) * 100,
@@ -518,7 +521,7 @@ function progressTitle(item: SeriesRow): string {
     }
 
     const parts = [
-        `${item.directPlayCount} / ${item.managedFileCount} Direct Play`,
+        `${item.matchesProfileCount} / ${item.managedFileCount} Match Profile`,
     ];
 
     if (item.activeConversionCount > 0) {
@@ -882,7 +885,7 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                 v-if="!hasSonarrConnection && summary.total === 0"
                 :icon="faTv"
                 title="No Sonarr connected yet"
-                description="Connect a Sonarr instance in Settings to sync your TV library, inspect which episodes already Direct Play, and convert the ones that need work."
+                description="Connect a Sonarr instance in Settings to sync your TV library, inspect which episodes already match their profile, and convert the ones that need work."
                 data-test="series-no-connection"
             >
                 <template #actions>
@@ -1111,7 +1114,7 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                                         v-if="hasColumn('progress')"
                                         class="w-48 px-3 py-2.5 font-medium"
                                     >
-                                        Direct Play
+                                        Episodes
                                     </th>
                                     <th
                                         v-if="hasColumn('size')"
@@ -1299,11 +1302,11 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                                                 <div
                                                     v-if="
                                                         progressSegments(item)
-                                                            .directPlay > 0
+                                                            .matchesProfile > 0
                                                     "
                                                     class="h-full bg-success transition-all"
                                                     :style="{
-                                                        width: `${progressSegments(item).directPlay}%`,
+                                                        width: `${progressSegments(item).matchesProfile}%`,
                                                     }"
                                                 />
                                                 <div
@@ -1350,7 +1353,7 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                                             <span
                                                 class="text-xs text-muted-foreground tabular-nums"
                                             >
-                                                {{ item.directPlayCount }} /
+                                                {{ item.matchesProfileCount }} /
                                                 {{ item.managedFileCount }}
                                             </span>
                                         </div>
@@ -1476,12 +1479,12 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                                 <template v-else>
                                     <div
                                         v-if="
-                                            progressSegments(item).directPlay >
-                                            0
+                                            progressSegments(item)
+                                                .matchesProfile > 0
                                         "
                                         class="h-full bg-success"
                                         :style="{
-                                            width: `${progressSegments(item).directPlay}%`,
+                                            width: `${progressSegments(item).matchesProfile}%`,
                                         }"
                                     />
                                     <div
@@ -1554,8 +1557,9 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                                         }}
                                     </template>
                                     <template v-else>
-                                        {{ item.directPlayCount }} /
-                                        {{ item.managedFileCount }} Direct Play
+                                        {{ item.matchesProfileCount }} /
+                                        {{ item.managedFileCount }} match
+                                        profile
                                     </template>
                                 </span>
                             </div>
@@ -1585,7 +1589,7 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                                 <span
                                     class="h-2.5 w-2.5 rounded-full bg-success"
                                 />
-                                Direct Play ({{ summary.directPlay }})
+                                Matches Profile ({{ summary.matchesProfile }})
                             </span>
                             <span class="inline-flex items-center gap-1.5">
                                 <span

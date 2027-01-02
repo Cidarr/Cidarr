@@ -259,7 +259,7 @@ test('remaps library media files and re-queues missing ones when a path mapping 
         'error' => 'Path does not exist.',
         'analysed_at' => now(),
     ]);
-    $unaffected = MediaFile::factory()->directPlay()->create([
+    $unaffected = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $radarr->id,
         'arr_path' => '/other/Film.mp4',
         'path' => '/other/Film.mp4',
@@ -274,7 +274,7 @@ test('remaps library media files and re-queues missing ones when a path mapping 
     expect($missing->fresh()?->path)->toBe("{$localMovies}/Dune/Dune.mkv")
         ->and($missing->fresh()?->status)->toBe(MediaFileStatus::Pending)
         ->and($missing->fresh()?->error)->toBeNull()
-        ->and($unaffected->fresh()?->status)->toBe(MediaFileStatus::DirectPlay);
+        ->and($unaffected->fresh()?->status)->toBe(MediaFileStatus::MatchesProfile);
 
     Queue::assertPushed(AnalyseLibraryFileJob::class, 1);
     Queue::assertPushed(AnalyseLibraryFileJob::class, fn (AnalyseLibraryFileJob $job): bool => $job->mediaFileId === $missing->id);

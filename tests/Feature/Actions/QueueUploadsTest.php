@@ -95,7 +95,7 @@ function fakeMatchingProbe(int $width = 1920, int $height = 1080): void
 
 test('deletes the stored copy only when someone deleted the file in Radarr', function (string $event, array $payload, bool $onDelete, bool $isRemoved) {
     $upload = storedUpload(uploadTarget(['on_delete' => $onDelete]), $this->old);
-    $file = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $this->radarr->id, 'path' => $this->old]);
+    $file = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $this->radarr->id, 'path' => $this->old]);
     Movie::factory()->create(['arr_connection_id' => $this->radarr->id, 'arr_id' => 42, 'media_file_id' => $file->id]);
 
     radarrSends($event, ['movieFile' => ['path' => $this->old], ...$payload]);
@@ -117,7 +117,7 @@ test('removes a waiting upload when its file leaves the library', function (Clos
     Storage::put('movies/Nosferatu/old.mp4', 'video');
     $connection = uploadTarget(['on_import' => false]);
     $waiting = Upload::factory()->create(['service_connection_id' => $connection->id, 'arr_connection_id' => $this->radarr->id, 'path' => $this->old]);
-    $file = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $this->radarr->id, 'arr_file_id' => 7, 'path' => $this->old]);
+    $file = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $this->radarr->id, 'arr_file_id' => 7, 'path' => $this->old]);
     Movie::factory()->create(['arr_connection_id' => $this->radarr->id, 'arr_id' => 42, 'media_file_id' => $file->id]);
 
     $change->call($this);

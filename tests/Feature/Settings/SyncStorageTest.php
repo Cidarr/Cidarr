@@ -57,7 +57,7 @@ function bucketAnswers(Closure $contents): void
  */
 function libraryFile(string $name, array $attributes = [], bool $managed = true): MediaFile
 {
-    $file = MediaFile::factory()->directPlay()->create([
+    $file = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => test()->radarr->id,
         'profile_id' => test()->profile->id,
         'path' => "/media/movies/{$name}.mp4",
@@ -159,7 +159,7 @@ test('keeps uploads in place when a Radarr connection is deleted and added again
     Storage::put('Show/Season 01/Episode.mp4', 'video');
     $this->connection->update(['settings' => [...$this->connection->settings, 'metadata' => false]]);
     $addLibrary = function (ArrConnection $radarr): void {
-        $file = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id, 'path' => Storage::path('Show/Season 01/Episode.mp4')]);
+        $file = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $radarr->id, 'path' => Storage::path('Show/Season 01/Episode.mp4')]);
         Movie::factory()->create(['arr_connection_id' => $radarr->id, 'media_file_id' => $file->id, 'root_folder_path' => Storage::path('')]);
     };
     $addLibrary($this->radarr);
@@ -183,7 +183,7 @@ test('keeps uploads in place when a Radarr connection is deleted and added again
 
 test('does not replace a stored copy with a file the connection excludes', function () {
     Storage::put('movies/Nosferatu/4K.mp4', 'video');
-    $file = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $this->radarr->id, 'profile_id' => $this->profile->id, 'path' => Storage::path('movies/Nosferatu/4K.mp4'), 'media_info' => ['video' => [['width' => 3840, 'height' => 2160]]]]);
+    $file = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $this->radarr->id, 'profile_id' => $this->profile->id, 'path' => Storage::path('movies/Nosferatu/4K.mp4'), 'media_info' => ['video' => [['width' => 3840, 'height' => 2160]]]]);
     Movie::factory()->create(['arr_connection_id' => $this->radarr->id, 'media_file_id' => $file->id]);
     $upload = Upload::factory()->uploaded()->create(['service_connection_id' => $this->connection->id, 'arr_connection_id' => $this->radarr->id, 'path' => $file->path, 'object_key' => 'Nosferatu/1080p.mp4']);
 
@@ -207,7 +207,7 @@ test('uploads subtitles that were added after the video', function () {
 
 test('adds the metadata to videos that were uploaded without it', function () {
     Storage::put('movies/Nosferatu/Nosferatu.mp4', 'video');
-    MediaFile::factory()->directPlay()->create(['arr_connection_id' => $this->radarr->id, 'path' => Storage::path('movies/Nosferatu/Nosferatu.mp4')]);
+    MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $this->radarr->id, 'path' => Storage::path('movies/Nosferatu/Nosferatu.mp4')]);
     $upload = uploadedCopy('movies/Nosferatu/Nosferatu.mp4');
 
     $this->post(route('settings.connect.sync.store', $this->connection), ['scope' => 'converted', 'delete_removed' => false]);

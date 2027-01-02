@@ -62,7 +62,7 @@ test('housekeeping prunes old task runs', function () {
 test('re-analyse library task marks every file pending and queues forced analysis', function () {
     Queue::fake();
 
-    $first = MediaFile::factory()->directPlay()->create();
+    $first = MediaFile::factory()->matchesProfile()->create();
     $second = MediaFile::factory()->needsWork()->create(['error' => 'Old error']);
 
     $this->from(route('system.tasks'))

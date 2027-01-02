@@ -390,7 +390,7 @@ test('refuses to replace the original if the source file changed while convertin
     Storage::assertMissing('.movie.mp4.partial');
 });
 
-test('updates the linked library media file to direct play after a successful conversion', function () {
+test('updates the linked library media file to matches profile after a successful conversion', function () {
     Storage::put('movie.mkv', 'source');
     $sourcePath = Storage::path('movie.mkv');
     $outputPath = Storage::path('movie.mp4');
@@ -429,7 +429,7 @@ test('updates the linked library media file to direct play after a successful co
     $file->refresh();
 
     expect($conversion->status)->toBe(ConversionStatus::Done)
-        ->and($file->status)->toBe(MediaFileStatus::DirectPlay)
+        ->and($file->status)->toBe(MediaFileStatus::MatchesProfile)
         ->and($file->path)->toBe($outputPath)
         ->and($file->planned_steps)->toBe([])
         ->and($file->media_info)->toBeArray()->not->toBeEmpty()

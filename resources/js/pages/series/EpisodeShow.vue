@@ -105,7 +105,7 @@ const canConvert = computed(
     () =>
         props.episode.file !== null &&
         props.episode.file.activeConversion === null &&
-        props.episode.file.status !== 'direct_play' &&
+        props.episode.file.status !== 'matches_profile' &&
         props.episode.file.status !== 'missing',
 );
 
@@ -125,7 +125,7 @@ const convertTooltip = computed(() => {
         return 'Already in the conversion queue.';
     }
 
-    if (props.episode.file.status === 'direct_play') {
+    if (props.episode.file.status === 'matches_profile') {
         return 'Already matches its profile — no conversion needed.';
     }
 

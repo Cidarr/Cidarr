@@ -5,7 +5,7 @@ namespace App\Enums;
 enum MediaFileStatus: string
 {
     case Pending = 'pending';
-    case DirectPlay = 'direct_play';
+    case MatchesProfile = 'matches_profile';
     case NeedsWork = 'needs_work';
     case Missing = 'missing';
     case Error = 'error';
@@ -14,7 +14,7 @@ enum MediaFileStatus: string
     {
         return match ($this) {
             self::Pending => 'Pending',
-            self::DirectPlay => 'Direct Play',
+            self::MatchesProfile => 'Matches Profile',
             self::NeedsWork => 'Needs Work',
             self::Missing => 'Missing',
             self::Error => 'Error',

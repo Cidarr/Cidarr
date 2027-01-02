@@ -902,7 +902,7 @@ function formatEstimate(seconds: number | null): string {
                             ? `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already match their playback profile (${pendingCount} more still being analysed).`
                             : `All ${analysedManagedCount} analysed ${analysedManagedCount === 1 ? 'file' : 'files'} in your managed library already match their playback profile — nothing needs conversion.`
                     "
-                    data-test="wanted-empty-direct-play"
+                    data-test="wanted-empty-matches-profile"
                 />
             </div>
 

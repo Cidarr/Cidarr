@@ -78,7 +78,7 @@ type SeasonGroup = {
     episodeCount: number;
     fileCount: number;
     managedFileCount: number;
-    directPlayCount: number;
+    matchesProfileCount: number;
     activeConversionCount: number;
     needsWorkCount: number;
     pendingCount: number;
@@ -117,7 +117,7 @@ type SeriesDetail = {
     connectionName: string | null;
     fileCount: number;
     managedFileCount: number;
-    directPlayCount: number;
+    matchesProfileCount: number;
     activeConversionCount: number;
     needsWorkCount: number;
     pendingCount: number;
@@ -236,8 +236,8 @@ const confirmConvertDescription = computed(() => {
     return `This will queue ${count} managed episode ${noun} across ${props.series.title} for conversion.`;
 });
 
-function directPlayBadgeClass(counts: {
-    directPlayCount: number;
+function profileMatchBadgeClass(counts: {
+    matchesProfileCount: number;
     managedFileCount: number;
     needsWorkCount: number;
     activeConversionCount: number;
@@ -256,7 +256,7 @@ function directPlayBadgeClass(counts: {
         return 'border-info/50 text-info';
     }
 
-    if (counts.directPlayCount === counts.managedFileCount) {
+    if (counts.matchesProfileCount === counts.managedFileCount) {
         return 'border-success/50 text-success';
     }
 
@@ -486,7 +486,7 @@ function canConvertEpisode(episode: EpisodeRow): boolean {
     return (
         episode.hasFile &&
         episode.activeConversionStatus === null &&
-        episode.status !== 'direct_play' &&
+        episode.status !== 'matches_profile' &&
         episode.status !== 'missing'
     );
 }
@@ -496,7 +496,7 @@ function episodeConvertTooltip(episode: EpisodeRow): string {
         return 'Already in the conversion queue';
     }
 
-    if (episode.status === 'direct_play') {
+    if (episode.status === 'matches_profile') {
         return 'Already matches its profile — no conversion needed';
     }
 
@@ -701,10 +701,10 @@ function formatEpisodeMedia(episode: EpisodeRow): string {
                                     series.managedFileCount > 0
                                 "
                                 variant="outline"
-                                :class="directPlayBadgeClass(series)"
+                                :class="profileMatchBadgeClass(series)"
                             >
-                                {{ series.directPlayCount }} /
-                                {{ series.managedFileCount }} Direct Play
+                                {{ series.matchesProfileCount }} /
+                                {{ series.managedFileCount }} Match Profile
                             </Badge>
                             <Badge
                                 v-else-if="!series.managed"
@@ -742,10 +742,10 @@ function formatEpisodeMedia(episode: EpisodeRow): string {
                             v-if="series.managed && series.managedFileCount > 0"
                             variant="outline"
                             class="hidden sm:inline-flex"
-                            :class="directPlayBadgeClass(series)"
+                            :class="profileMatchBadgeClass(series)"
                         >
-                            {{ series.directPlayCount }} /
-                            {{ series.managedFileCount }} Direct Play
+                            {{ series.matchesProfileCount }} /
+                            {{ series.managedFileCount }} Match Profile
                         </Badge>
                         <Badge
                             v-if="series.activeConversionCount > 0"
@@ -904,10 +904,10 @@ function formatEpisodeMedia(episode: EpisodeRow): string {
                                         season.managedFileCount > 0
                                     "
                                     variant="outline"
-                                    :class="directPlayBadgeClass(season)"
+                                    :class="profileMatchBadgeClass(season)"
                                 >
-                                    {{ season.directPlayCount }} /
-                                    {{ season.managedFileCount }} Direct Play
+                                    {{ season.matchesProfileCount }} /
+                                    {{ season.managedFileCount }} Match Profile
                                 </Badge>
                                 <Badge
                                     v-else-if="season.fileCount > 0"

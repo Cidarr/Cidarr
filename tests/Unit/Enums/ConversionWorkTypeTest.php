@@ -57,7 +57,7 @@ test('classifies conversion steps across video, audio, metadata and remux work t
 test('uses Title Case labels for media file statuses', function (MediaFileStatus $status, string $expected) {
     expect($status->label())->toBe($expected);
 })->with([
-    'direct play' => [MediaFileStatus::DirectPlay, 'Direct Play'],
+    'matches profile' => [MediaFileStatus::MatchesProfile, 'Matches Profile'],
     'needs work' => [MediaFileStatus::NeedsWork, 'Needs Work'],
     'pending' => [MediaFileStatus::Pending, 'Pending'],
     'missing' => [MediaFileStatus::Missing, 'Missing'],

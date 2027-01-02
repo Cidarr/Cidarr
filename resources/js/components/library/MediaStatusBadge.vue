@@ -53,12 +53,12 @@ withDefaults(
         </Badge>
 
         <Badge
-            v-else-if="status === 'direct_play'"
+            v-else-if="status === 'matches_profile'"
             variant="outline"
             class="border-success/50 text-success"
         >
             <FontAwesomeIcon :icon="faCircleCheck" class="mr-1 text-[10px]" />
-            Direct Play
+            Matches Profile
         </Badge>
 
         <Badge

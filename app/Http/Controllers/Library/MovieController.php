@@ -42,7 +42,7 @@ class MovieController extends Controller
         'managed',
         'unmanaged',
         'needs_work',
-        'direct_play',
+        'matches_profile',
         'pending',
         'missing',
         'error',
@@ -458,7 +458,7 @@ class MovieController extends Controller
             'managed' => $query->where('movies.managed', true),
             'unmanaged' => $query->where('movies.managed', false),
             'needs_work' => $query->where('movies.managed', true)->where('media_files.status', MediaFileStatus::NeedsWork->value),
-            'direct_play' => $query->where('movies.managed', true)->where('media_files.status', MediaFileStatus::DirectPlay->value),
+            'matches_profile' => $query->where('movies.managed', true)->where('media_files.status', MediaFileStatus::MatchesProfile->value),
             'pending' => $query->where('media_files.status', MediaFileStatus::Pending->value),
             'missing' => $query->where('media_files.status', MediaFileStatus::Missing->value),
             'error' => $query->where('media_files.status', MediaFileStatus::Error->value),
@@ -483,7 +483,7 @@ class MovieController extends Controller
     }
 
     /**
-     * @return array{total: int, directPlay: int, needsWork: int, unmanaged: int, pending: int, managed: int, converting: int, issues: int, totalSize: int}
+     * @return array{total: int, matchesProfile: int, needsWork: int, unmanaged: int, pending: int, managed: int, converting: int, issues: int, totalSize: int}
      */
     private function summary(): array
     {
@@ -492,7 +492,7 @@ class MovieController extends Controller
             ->selectRaw('COUNT(movies.id) as total')
             ->selectRaw('SUM(CASE WHEN movies.managed = 1 THEN 1 ELSE 0 END) as managed_count')
             ->selectRaw('SUM(CASE WHEN movies.managed = 0 THEN 1 ELSE 0 END) as unmanaged_count')
-            ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status = ? THEN 1 ELSE 0 END) as direct_play', [MediaFileStatus::DirectPlay->value])
+            ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status = ? THEN 1 ELSE 0 END) as matches_profile', [MediaFileStatus::MatchesProfile->value])
             ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status = ? THEN 1 ELSE 0 END) as needs_work', [MediaFileStatus::NeedsWork->value])
             ->selectRaw('SUM(CASE WHEN media_files.status = ? THEN 1 ELSE 0 END) as pending_count', [MediaFileStatus::Pending->value])
             ->selectRaw('SUM(CASE WHEN movies.managed = 1 AND media_files.status IN (?, ?) THEN 1 ELSE 0 END) as issues_count', [MediaFileStatus::Missing->value, MediaFileStatus::Error->value])
@@ -506,7 +506,7 @@ class MovieController extends Controller
 
         return [
             'total' => (int) ($row?->getAttribute('total') ?? 0),
-            'directPlay' => (int) ($row?->getAttribute('direct_play') ?? 0),
+            'matchesProfile' => (int) ($row?->getAttribute('matches_profile') ?? 0),
             'needsWork' => (int) ($row?->getAttribute('needs_work') ?? 0),
             'unmanaged' => (int) ($row?->getAttribute('unmanaged_count') ?? 0),
             'pending' => (int) ($row?->getAttribute('pending_count') ?? 0),

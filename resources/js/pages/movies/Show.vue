@@ -100,7 +100,7 @@ const canConvert = computed(
     () =>
         props.movie.file !== null &&
         props.movie.file.activeConversion === null &&
-        props.movie.file.status !== 'direct_play' &&
+        props.movie.file.status !== 'matches_profile' &&
         props.movie.file.status !== 'missing',
 );
 
@@ -120,7 +120,7 @@ const convertTooltip = computed(() => {
         return 'Already in the conversion queue.';
     }
 
-    if (props.movie.file.status === 'direct_play') {
+    if (props.movie.file.status === 'matches_profile') {
         return 'Already matches its profile — no conversion needed.';
     }
 

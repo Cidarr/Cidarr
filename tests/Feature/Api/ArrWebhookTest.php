@@ -466,7 +466,7 @@ test('handles MovieAdded, MovieDelete, SeriesAdd, and SeriesDelete lifecycle web
     $radarr = ArrConnection::factory()->create();
     $sonarr = ArrConnection::factory()->sonarr()->create();
 
-    $movieFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id]);
+    $movieFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $radarr->id]);
     $movie = Movie::factory()->create([
         'arr_connection_id' => $radarr->id,
         'arr_id' => 50,
@@ -477,7 +477,7 @@ test('handles MovieAdded, MovieDelete, SeriesAdd, and SeriesDelete lifecycle web
         'arr_connection_id' => $sonarr->id,
         'arr_id' => 60,
     ]);
-    $episodeFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $sonarr->id]);
+    $episodeFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $sonarr->id]);
     Episode::factory()->create([
         'series_id' => $series->id,
         'media_file_id' => $episodeFile->id,

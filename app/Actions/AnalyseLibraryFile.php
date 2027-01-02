@@ -55,7 +55,7 @@ final readonly class AnalyseLibraryFile
         if (
             ! $force
             && $mediaFile->analysed_at !== null
-            && in_array($mediaFile->status, [MediaFileStatus::DirectPlay, MediaFileStatus::NeedsWork], true)
+            && in_array($mediaFile->status, [MediaFileStatus::MatchesProfile, MediaFileStatus::NeedsWork], true)
             && $mediaFile->file_size === $fileSize
             && $mediaFile->file_mtime === $fileMtime
             && $mediaFile->profile_id === $resolved->profile?->id
@@ -104,7 +104,7 @@ final readonly class AnalyseLibraryFile
         }
 
         $mediaFile->update([
-            'status' => $playsEverywhere ? MediaFileStatus::DirectPlay : MediaFileStatus::NeedsWork,
+            'status' => $playsEverywhere ? MediaFileStatus::MatchesProfile : MediaFileStatus::NeedsWork,
             'profile_id' => $profileModel?->id,
             'profile_rules_hash' => $profileModel?->rules_hash,
             'file_size' => $fileSize,

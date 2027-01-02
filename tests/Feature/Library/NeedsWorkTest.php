@@ -67,7 +67,7 @@ test('lists only managed movies and episodes needing work, deduplicates multi-ep
         'managed' => false,
     ]);
 
-    $directMovieFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id]);
+    $directMovieFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $radarr->id]);
     Movie::factory()->create([
         'arr_connection_id' => $radarr->id,
         'media_file_id' => $directMovieFile->id,
@@ -310,7 +310,7 @@ test('exposes empty-state flags for arr connections, pending files, and analysed
             ->where('queuedCount', 0),
         );
 
-    $directFile = MediaFile::factory()->directPlay()->create([
+    $directFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $radarr->id,
     ]);
     Movie::factory()->create([

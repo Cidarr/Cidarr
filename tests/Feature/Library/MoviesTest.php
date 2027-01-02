@@ -11,6 +11,7 @@ use App\Models\Conversion;
 use App\Models\MediaFile;
 use App\Models\Movie;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -22,7 +23,7 @@ beforeEach(function () {
 test('lists, filters, searches, and sorts movies with library summary counts', function () {
     $radarr = ArrConnection::factory()->create(['name' => 'Radarr']);
 
-    $directFile = MediaFile::factory()->directPlay()->create([
+    $directFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $radarr->id,
         'size' => 2_000_000_000,
     ]);
@@ -30,7 +31,7 @@ test('lists, filters, searches, and sorts movies with library summary counts', f
         'arr_connection_id' => $radarr->id,
         'size' => 8_000_000_000,
     ]);
-    $unmanagedFile = MediaFile::factory()->directPlay()->create([
+    $unmanagedFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $radarr->id,
         'size' => 4_000_000_000,
     ]);
@@ -66,7 +67,7 @@ test('lists, filters, searches, and sorts movies with library summary counts', f
             ->has('movies.data', 3)
             ->where('movies.data.0.title', 'Arrival')
             ->where('summary.total', 3)
-            ->where('summary.directPlay', 1)
+            ->where('summary.matchesProfile', 1)
             ->where('summary.needsWork', 1)
             ->where('summary.unmanaged', 1)
             ->where('summary.managed', 2)
@@ -204,7 +205,7 @@ test('mass edits selected movies: manage, unmanage, convert needs work, and re-a
         'arr_path' => Storage::path('movies/First.mkv'),
         'path' => Storage::path('movies/First.mkv'),
     ]);
-    $secondFile = MediaFile::factory()->directPlay()->create([
+    $secondFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $radarr->id,
         'arr_path' => Storage::path('movies/Second.mkv'),
         'path' => Storage::path('movies/Second.mkv'),
@@ -270,14 +271,14 @@ test('mass edits selected movies: manage, unmanage, convert needs work, and re-a
     Queue::assertPushed(AnalyseLibraryFileJob::class, 2);
 });
 
-test('direct_play filter and bulk convert require movies to be managed', function () {
+test('matches_profile filter and bulk convert require movies to be managed', function () {
     Storage::fake();
     Storage::put('movies/UnmanagedNeedsWork.mkv', 'video');
 
     $radarr = ArrConnection::factory()->create();
 
-    $managedDirectFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id]);
-    $unmanagedDirectFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $radarr->id]);
+    $managedDirectFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $radarr->id]);
+    $unmanagedDirectFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $radarr->id]);
     $unmanagedNeedsWorkFile = MediaFile::factory()->needsWork()->create([
         'arr_connection_id' => $radarr->id,
         'arr_path' => Storage::path('movies/UnmanagedNeedsWork.mkv'),
@@ -303,7 +304,7 @@ test('direct_play filter and bulk convert require movies to be managed', functio
         'managed' => false,
     ]);
 
-    $this->get(route('movies.index', ['filter' => 'direct_play']))
+    $this->get(route('movies.index', ['filter' => 'matches_profile']))
         ->assertInertia(fn (Assert $page) => $page
             ->has('movies.data', 1)
             ->where('movies.data.0.title', 'Managed Direct'),
@@ -404,7 +405,7 @@ test('forces a video re-encode only when the setting allows it', function () {
     Storage::put('movies/compliant.mp4', 'data');
 
     $radarr = ArrConnection::factory()->create();
-    $file = MediaFile::factory()->directPlay()->create([
+    $file = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $radarr->id,
         'path' => Storage::path('movies/compliant.mp4'),
     ]);
@@ -448,4 +449,18 @@ test('forces a video re-encode only when the setting allows it', function () {
 
     expect($normal->reencodesVideo())->toBeFalse()
         ->and($forced->reencodesVideo())->toBeTrue();
+});
+
+test('keeps files that matched their profile before the status was renamed', function () {
+    $radarr = ArrConnection::factory()->create();
+    $file = MediaFile::factory()->create(['arr_connection_id' => $radarr->id]);
+    Movie::factory()->create(['arr_connection_id' => $radarr->id, 'media_file_id' => $file->id]);
+    DB::table('media_files')->where('id', $file->id)->update(['status' => 'direct_play']);
+
+    (require database_path('migrations/2027_01_02_150347_rename_direct_play_status_of_media_files.php'))->up();
+
+    $this->get(route('movies.index', ['filter' => 'matches_profile']))
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('movies.data', 1)
+            ->where('movies.data.0.status', 'matches_profile'));
 });

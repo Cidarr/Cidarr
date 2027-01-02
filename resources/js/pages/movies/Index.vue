@@ -106,7 +106,7 @@ type PaginatedMovies = {
 
 type LibrarySummary = {
     total: number;
-    directPlay: number;
+    matchesProfile: number;
     needsWork: number;
     unmanaged: number;
     pending: number;
@@ -151,7 +151,7 @@ const DEFAULT_COLUMNS: ColumnKey[] = [
 const FILTERS = [
     { value: 'all', label: 'All' },
     { value: 'needs_work', label: 'Needs Work' },
-    { value: 'direct_play', label: 'Direct Play' },
+    { value: 'matches_profile', label: 'Matches Profile' },
     { value: 'managed', label: 'Managed' },
     { value: 'unmanaged', label: 'Unmanaged' },
     { value: 'pending', label: 'Pending' },
@@ -517,7 +517,7 @@ function posterBarClass(movie: MovieRow): string {
         return 'bg-muted-foreground/40';
     }
 
-    if (movie.status === 'direct_play') {
+    if (movie.status === 'matches_profile') {
         return 'bg-success';
     }
 
@@ -873,7 +873,7 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                 v-if="!hasRadarrConnection && summary.total === 0"
                 :icon="faFilm"
                 title="No Radarr connected yet"
-                description="Connect Radarr in Settings to sync your movies, inspect which files already Direct Play, and convert the ones that need work."
+                description="Connect Radarr in Settings to sync your movies, inspect which files already match their profile, and convert the ones that need work."
                 data-test="movies-no-radarr"
             >
                 <template #actions>
@@ -1483,7 +1483,7 @@ function executeBulkAction(action: Exclude<BulkAction, 'profile'>): void {
                                 <span
                                     class="h-2.5 w-2.5 rounded-full bg-success"
                                 />
-                                Direct Play ({{ summary.directPlay }})
+                                Matches Profile ({{ summary.matchesProfile }})
                             </span>
                             <span class="inline-flex items-center gap-1.5">
                                 <span

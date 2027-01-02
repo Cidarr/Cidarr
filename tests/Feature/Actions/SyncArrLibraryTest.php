@@ -100,7 +100,7 @@ test('syncs Radarr movies, maps paths, preserves managed, and follows upgrades, 
     Queue::assertPushed(AnalyseLibraryFileJob::class, 1);
 
     $dune->update(['managed' => false]);
-    $duneFile?->update(['status' => MediaFileStatus::DirectPlay, 'analysed_at' => now()]);
+    $duneFile?->update(['status' => MediaFileStatus::MatchesProfile, 'analysed_at' => now()]);
 
     Queue::fake();
     Saloon::fake([
@@ -119,7 +119,7 @@ test('syncs Radarr movies, maps paths, preserves managed, and follows upgrades, 
 
     expect($dune->fresh()?->title)->toBe('Dune: Part One')
         ->and($dune->fresh()?->managed)->toBeFalse()
-        ->and($duneFile?->fresh()?->status)->toBe(MediaFileStatus::DirectPlay);
+        ->and($duneFile?->fresh()?->status)->toBe(MediaFileStatus::MatchesProfile);
     Queue::assertNothingPushed();
 
     Queue::fake();
@@ -246,7 +246,7 @@ test('syncs Sonarr series and episodes including shared multi-episode files and 
     Queue::assertPushed(AnalyseLibraryFileJob::class, 1);
 
     $series->update(['managed' => false]);
-    $file->update(['status' => MediaFileStatus::DirectPlay, 'analysed_at' => now()]);
+    $file->update(['status' => MediaFileStatus::MatchesProfile, 'analysed_at' => now()]);
 
     Queue::fake();
     Saloon::fake([
@@ -347,7 +347,7 @@ test('shares live library sync and analysis progress through Inertia', function 
         );
 
     MediaFile::factory()->create(['arr_connection_id' => $radarr->id, 'status' => MediaFileStatus::Pending]);
-    MediaFile::factory()->count(3)->directPlay()->create(['arr_connection_id' => $radarr->id]);
+    MediaFile::factory()->count(3)->matchesProfile()->create(['arr_connection_id' => $radarr->id]);
 
     $this->get(route('activity.queue'))
         ->assertInertia(fn (Assert $page) => $page

@@ -45,7 +45,7 @@ class SeriesController extends Controller
         'managed',
         'unmanaged',
         'needs_work',
-        'direct_play',
+        'matches_profile',
         'pending',
         'missing',
         'error',
@@ -78,7 +78,7 @@ class SeriesController extends Controller
                 DB::raw('COALESCE(stats.file_count, 0) as file_count'),
                 DB::raw('COALESCE(stats.managed_file_count, 0) as managed_file_count'),
                 DB::raw('COALESCE(stats.total_size, 0) as total_size'),
-                DB::raw('COALESCE(stats.direct_play_count, 0) as direct_play_count'),
+                DB::raw('COALESCE(stats.matches_profile_count, 0) as matches_profile_count'),
                 DB::raw('COALESCE(stats.needs_work_count, 0) as needs_work_count'),
                 DB::raw('COALESCE(stats.pending_count, 0) as pending_count'),
                 DB::raw('COALESCE(stats.missing_count, 0) as missing_count'),
@@ -230,8 +230,8 @@ class SeriesController extends Controller
                         ->values()
                     : collect();
 
-                $directPlayCount = $seasonManagedFiles
-                    ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::DirectPlay)
+                $matchesProfileCount = $seasonManagedFiles
+                    ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::MatchesProfile)
                     ->count();
                 $activeConversionCount = $seasonManagedFiles
                     ->filter(fn (MediaFile $file): bool => $activeConversions->has($file->id))
@@ -253,7 +253,7 @@ class SeriesController extends Controller
                     'episodeCount' => $seasonEpisodes->count(),
                     'fileCount' => $seasonFiles->count(),
                     'managedFileCount' => $seasonManagedFiles->count(),
-                    'directPlayCount' => $directPlayCount,
+                    'matchesProfileCount' => $matchesProfileCount,
                     'activeConversionCount' => $activeConversionCount,
                     'needsWorkCount' => $needsWorkCount,
                     'pendingCount' => $pendingCount,
@@ -293,8 +293,8 @@ class SeriesController extends Controller
                 'connectionName' => $series->arrConnection?->name,
                 'fileCount' => $uniqueFiles->count(),
                 'managedFileCount' => $managedFiles->count(),
-                'directPlayCount' => $managedFiles
-                    ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::DirectPlay)
+                'matchesProfileCount' => $managedFiles
+                    ->filter(fn (MediaFile $file): bool => $file->status === MediaFileStatus::MatchesProfile)
                     ->count(),
                 'activeConversionCount' => $managedFiles
                     ->filter(fn (MediaFile $file): bool => $activeConversions->has($file->id))
@@ -820,7 +820,7 @@ class SeriesController extends Controller
                 DB::raw('COUNT(sf.media_file_id) as file_count'),
                 DB::raw('SUM(CASE WHEN sf.is_managed = 1 THEN 1 ELSE 0 END) as managed_file_count'),
                 DB::raw('COALESCE(SUM(mf.size), 0) as total_size'),
-                DB::raw("SUM(CASE WHEN sf.is_managed = 1 AND mf.status = '".MediaFileStatus::DirectPlay->value."' THEN 1 ELSE 0 END) as direct_play_count"),
+                DB::raw("SUM(CASE WHEN sf.is_managed = 1 AND mf.status = '".MediaFileStatus::MatchesProfile->value."' THEN 1 ELSE 0 END) as matches_profile_count"),
                 DB::raw("SUM(CASE WHEN sf.is_managed = 1 AND mf.status = '".MediaFileStatus::NeedsWork->value."' THEN 1 ELSE 0 END) as needs_work_count"),
                 DB::raw("SUM(CASE WHEN sf.is_managed = 1 AND mf.status = '".MediaFileStatus::Pending->value."' THEN 1 ELSE 0 END) as pending_count"),
                 DB::raw("SUM(CASE WHEN sf.is_managed = 1 AND mf.status = '".MediaFileStatus::Missing->value."' THEN 1 ELSE 0 END) as missing_count"),
@@ -850,9 +850,9 @@ class SeriesController extends Controller
             'needs_work' => $query
                 ->where('series.managed', true)
                 ->whereRaw('COALESCE(stats.needs_work_count, 0) > 0'),
-            'direct_play' => $query
+            'matches_profile' => $query
                 ->where('series.managed', true)
-                ->whereRaw('COALESCE(stats.direct_play_count, 0) > 0')
+                ->whereRaw('COALESCE(stats.matches_profile_count, 0) > 0')
                 ->whereRaw('COALESCE(stats.needs_work_count, 0) = 0')
                 ->whereRaw('COALESCE(stats.pending_count, 0) = 0')
                 ->whereRaw('COALESCE(stats.missing_count, 0) = 0')
@@ -880,7 +880,7 @@ class SeriesController extends Controller
     }
 
     /**
-     * @return array{total: int, directPlay: int, needsWork: int, unmanaged: int, managed: int, converting: int, issues: int, totalFiles: int, totalSize: int}
+     * @return array{total: int, matchesProfile: int, needsWork: int, unmanaged: int, managed: int, converting: int, issues: int, totalFiles: int, totalSize: int}
      */
     private function summary(): array
     {
@@ -890,7 +890,7 @@ class SeriesController extends Controller
             ->selectRaw('SUM(CASE WHEN series.managed = 1 THEN 1 ELSE 0 END) as managed_count')
             ->selectRaw('SUM(CASE WHEN series.managed = 0 THEN 1 ELSE 0 END) as unmanaged_count')
             ->selectRaw('SUM(CASE WHEN series.managed = 1 AND COALESCE(stats.needs_work_count, 0) > 0 THEN 1 ELSE 0 END) as needs_work_count')
-            ->selectRaw('SUM(CASE WHEN series.managed = 1 AND COALESCE(stats.direct_play_count, 0) > 0 AND COALESCE(stats.needs_work_count, 0) = 0 AND COALESCE(stats.pending_count, 0) = 0 AND COALESCE(stats.missing_count, 0) = 0 AND COALESCE(stats.error_count, 0) = 0 THEN 1 ELSE 0 END) as direct_play_count')
+            ->selectRaw('SUM(CASE WHEN series.managed = 1 AND COALESCE(stats.matches_profile_count, 0) > 0 AND COALESCE(stats.needs_work_count, 0) = 0 AND COALESCE(stats.pending_count, 0) = 0 AND COALESCE(stats.missing_count, 0) = 0 AND COALESCE(stats.error_count, 0) = 0 THEN 1 ELSE 0 END) as matches_profile_count')
             ->selectRaw('SUM(CASE WHEN series.managed = 1 AND (COALESCE(stats.missing_count, 0) > 0 OR COALESCE(stats.error_count, 0) > 0) THEN 1 ELSE 0 END) as issues_count')
             ->selectRaw('COALESCE(SUM(stats.file_count), 0) as total_files')
             ->selectRaw('COALESCE(SUM(stats.total_size), 0) as total_size')
@@ -904,7 +904,7 @@ class SeriesController extends Controller
 
         return [
             'total' => (int) ($row?->getAttribute('total') ?? 0),
-            'directPlay' => (int) ($row?->getAttribute('direct_play_count') ?? 0),
+            'matchesProfile' => (int) ($row?->getAttribute('matches_profile_count') ?? 0),
             'needsWork' => (int) ($row?->getAttribute('needs_work_count') ?? 0),
             'unmanaged' => (int) ($row?->getAttribute('unmanaged_count') ?? 0),
             'managed' => (int) ($row?->getAttribute('managed_count') ?? 0),
@@ -954,7 +954,7 @@ class SeriesController extends Controller
             'episodeCount' => (int) $series->getAttribute('episode_count'),
             'fileCount' => (int) $series->getAttribute('file_count'),
             'managedFileCount' => (int) $series->getAttribute('managed_file_count'),
-            'directPlayCount' => (int) $series->getAttribute('direct_play_count'),
+            'matchesProfileCount' => (int) $series->getAttribute('matches_profile_count'),
             'needsWorkCount' => (int) $series->getAttribute('needs_work_count'),
             'pendingCount' => (int) $series->getAttribute('pending_count'),
             'missingCount' => (int) $series->getAttribute('missing_count'),

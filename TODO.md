@@ -8,7 +8,7 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 
 ## Planned
 
-- [ ] **Replace the "Direct Play" status** with wording that fits profiles, such as "Matches Profile". Whether a file can direct play depends on the device that plays it.
+- [x] **Replace the "Direct Play" status** with "Matches Profile". Whether a file can direct play depends on the device that plays it.
 - [x] **Queue control and scheduling**
   - [x] Pause and resume the queue.
   - [x] Convert only during the hours you set.

@@ -12,7 +12,7 @@ beforeEach(function () {
     Storage::fake();
 });
 
-test('marks a compliant file as direct play and caches its tracks and checks', function () {
+test('marks a compliant file as matching its profile and caches its tracks and checks', function () {
     Storage::put('movie.mp4', pack('N', 8).'moov'.pack('N', 8).'mdat');
     $path = Storage::path('movie.mp4');
 
@@ -25,7 +25,7 @@ test('marks a compliant file as direct play and caches its tracks and checks', f
     app(AnalyseLibraryFile::class)->handle($file);
     $file->refresh();
 
-    expect($file->status)->toBe(MediaFileStatus::DirectPlay)
+    expect($file->status)->toBe(MediaFileStatus::MatchesProfile)
         ->and($file->analysed_at)->not->toBeNull()
         ->and($file->file_size)->toBe(16)
         ->and($file->file_mtime)->not->toBeNull()

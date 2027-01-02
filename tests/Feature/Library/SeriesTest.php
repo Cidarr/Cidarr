@@ -28,7 +28,7 @@ test('lists, filters, searches, and sorts series with deduplicated file stats an
         'year' => 2022,
         'managed' => true,
     ]);
-    $sharedFile = MediaFile::factory()->directPlay()->create([
+    $sharedFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $sonarr->id,
         'size' => 2_000_000_000,
     ]);
@@ -70,7 +70,7 @@ test('lists, filters, searches, and sorts series with deduplicated file stats an
         'year' => 2017,
         'managed' => false,
     ]);
-    $unmanagedFile = MediaFile::factory()->directPlay()->create([
+    $unmanagedFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $sonarr->id,
         'size' => 3_000_000_000,
     ]);
@@ -101,10 +101,10 @@ test('lists, filters, searches, and sorts series with deduplicated file stats an
             ->has('series.data', 4)
             ->where('series.data.0.title', 'Andor')
             ->where('series.data.0.fileCount', 1)
-            ->where('series.data.0.directPlayCount', 1)
+            ->where('series.data.0.matchesProfileCount', 1)
             ->where('series.data.0.size', 2_000_000_000)
             ->where('summary.total', 4)
-            ->where('summary.directPlay', 1)
+            ->where('summary.matchesProfile', 1)
             ->where('summary.needsWork', 1)
             ->where('summary.unmanaged', 1)
             ->where('summary.managed', 3)
@@ -150,7 +150,7 @@ test('shows series detail grouped by season descending with specials last and ep
         'title' => 'Breaking Bad',
     ]);
 
-    $s1File = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $sonarr->id]);
+    $s1File = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $sonarr->id]);
     $s2File = MediaFile::factory()->needsWork()->create([
         'arr_connection_id' => $sonarr->id,
         'media_info' => [
@@ -166,7 +166,7 @@ test('shows series detail grouped by season descending with specials last and ep
         ],
         'planned_steps' => ['Encode video #0 to H.264.'],
     ]);
-    $specialFile = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $sonarr->id]);
+    $specialFile = MediaFile::factory()->matchesProfile()->create(['arr_connection_id' => $sonarr->id]);
 
     Episode::factory()->create([
         'series_id' => $series->id,
@@ -340,7 +340,7 @@ test('mass edits selected series: manage, unmanage, convert needs work, and re-a
         'arr_path' => Storage::path('tv/ShowA.S01E03.mkv'),
         'path' => Storage::path('tv/ShowA.S01E03.mkv'),
     ]);
-    $showBFile = MediaFile::factory()->directPlay()->create([
+    $showBFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $sonarr->id,
     ]);
 
@@ -404,7 +404,7 @@ test('mass edits selected series: manage, unmanage, convert needs work, and re-a
 
     expect($sharedFile->fresh()?->status)->toBe(MediaFileStatus::Pending)
         ->and($unmanagedEpFile->fresh()?->status)->toBe(MediaFileStatus::Pending)
-        ->and($showBFile->fresh()?->status)->toBe(MediaFileStatus::DirectPlay);
+        ->and($showBFile->fresh()?->status)->toBe(MediaFileStatus::MatchesProfile);
 
     Queue::assertPushed(AnalyseLibraryFileJob::class, 2);
 });
@@ -427,7 +427,7 @@ test('gates managed counts and bulk convert on series.managed and returns adjace
         'arr_path' => Storage::path('tv/Unmanaged.S01E01.mkv'),
         'path' => Storage::path('tv/Unmanaged.S01E01.mkv'),
     ]);
-    $directFile = MediaFile::factory()->directPlay()->create([
+    $directFile = MediaFile::factory()->matchesProfile()->create([
         'arr_connection_id' => $sonarr->id,
     ]);
 
@@ -460,17 +460,17 @@ test('gates managed counts and bulk convert on series.managed and returns adjace
         ->assertInertia(fn (Assert $page) => $page
             ->where('series.data.0.fileCount', 2)
             ->where('series.data.0.managedFileCount', 0)
-            ->where('series.data.0.directPlayCount', 0)
+            ->where('series.data.0.matchesProfileCount', 0)
             ->where('series.data.0.needsWorkCount', 0),
         );
 
     $this->get(route('series.show', $unmanagedSeries))
         ->assertInertia(fn (Assert $page) => $page
             ->where('series.managedFileCount', 0)
-            ->where('series.directPlayCount', 0)
+            ->where('series.matchesProfileCount', 0)
             ->where('series.needsWorkCount', 0)
             ->where('seasons.1.managedFileCount', 0)
-            ->where('seasons.1.directPlayCount', 0),
+            ->where('seasons.1.matchesProfileCount', 0),
         );
 
     $this->post(route('series.bulk'), [
