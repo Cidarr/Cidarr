@@ -18,7 +18,9 @@ use Throwable;
 
 final class CloudScenes
 {
-    private const int TRANSFERS = 8;
+    private const int TRANSFERS = 24;
+
+    private const int UPLOADS = 16;
 
     private const int CHECK_SECONDS = 2;
 
@@ -157,23 +159,25 @@ final class CloudScenes
 
     private function startTransfers(): void
     {
-        while (count($this->transfers) < self::TRANSFERS && ($this->encoded !== [] || $this->waiting !== [])) {
-            $number = array_key_first($this->encoded);
-
-            if ($number !== null) {
-                $report = $this->encoded[$number];
-                $scene = $this->encoding[$number];
-                unset($this->encoded[$number], $this->encoding[$number]);
-                $this->transfers[$number] = ['scene' => $scene, 'report' => $report, 'process' => $this->receive($scene, $report)];
-
-                continue;
-            }
-
+        while ($this->waiting !== [] && count($this->transfers) < self::TRANSFERS && $this->uploadCount() < self::UPLOADS) {
             $number = array_key_first($this->waiting);
             $scene = $this->waiting[$number];
             unset($this->waiting[$number]);
             $this->transfers[$number] = ['scene' => $scene, 'report' => null, 'process' => $this->send($scene)];
         }
+
+        while ($this->encoded !== [] && count($this->transfers) < self::TRANSFERS) {
+            $number = array_key_first($this->encoded);
+            $report = $this->encoded[$number];
+            $scene = $this->encoding[$number];
+            unset($this->encoded[$number], $this->encoding[$number]);
+            $this->transfers[$number] = ['scene' => $scene, 'report' => $report, 'process' => $this->receive($scene, $report)];
+        }
+    }
+
+    private function uploadCount(): int
+    {
+        return collect($this->transfers)->whereNull('report')->count();
     }
 
     private function send(CloudScene $scene): InvokedProcess|FakeInvokedProcess
