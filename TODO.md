@@ -17,10 +17,8 @@ Is something missing? [Open an issue](https://github.com/Cidarr/Cidarr/issues).
 - [ ] **Encoding speed and resource control**
   - [x] Hardware encoding on Intel, AMD and NVIDIA. Cidarr uses the processor when hardware encoding fails.
   - [x] Limit the processor threads a conversion may use, and run conversions with a lower priority, so they don't slow down the server.
-- [ ] **Smaller files with the same quality in every scene**
+- [x] **Smaller files with the same quality in every scene**
   - [x] AV1 as a video codec, also with per-scene quality. AV1 files are usually smaller than H.265 files, but fewer devices play them.
-  - [ ] Optional film grain synthesis for AV1. Cidarr removes the film grain before encoding, and the player adds similar grain back. VMAF counts that grain as an error, so the quality search needs a different comparison first.
-  - [ ] Optionally choose a file size per hour of video instead of a quality, for per-scene quality. Cidarr tests some of the scenes and picks the highest quality target that fits the size.
 - [ ] **Media server integration (Jellyfin, Emby and Plex)**
   - [ ] Refresh Jellyfin, Emby and Plex after Cidarr replaces a file.
   - [ ] Wait to replace a file while someone is watching it.
@@ -55,6 +53,8 @@ These help few people, so they are only built when users ask for them. Want one?
 - [ ] A scratch folder on a fast local drive (such as an SSD cache) for temporary encode files before moving to the target volume.
 - [ ] Hardware encoding on Rockchip ARM boards, and HDR to SDR on the RK3588. This needs the Mali graphics driver in the Docker image, access to the board's video devices, and someone with an RK3588 board to test it.
 - [ ] Hardware encoding through AMF, AMD's own encoder, as an alternative to VAAPI on AMD cards. ffmpeg in the Docker image already supports it, but it also needs AMD's closed-source driver, which users would have to add themselves.
+- [ ] Optional film grain synthesis for AV1. The encoder removes the film grain and the player draws similar grain back. Parked after tests on The Matrix: at the same real quality, files were only about 10% smaller, and removing grain also softens skin. If we pick it up again: choose the grain level per scene by measuring the grain, draw the same grain on both pictures before scoring so VMAF can compare them, and keep normal AV1 for scenes where that is smaller.
+- [ ] Optionally choose a file size per hour of video instead of a quality, for per-scene quality. Cidarr tests some of the scenes and picks the highest quality target that fits the size.
 
 ## Maintenance
 
