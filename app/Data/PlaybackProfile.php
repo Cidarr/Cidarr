@@ -60,7 +60,6 @@ final readonly class PlaybackProfile
         ['value' => 90, 'label' => 'Compact (90/100)', 'description' => 'Smaller files with good visual quality'],
         ['value' => 93, 'label' => 'Balanced (93/100)', 'description' => 'Great balance of size and detail'],
         ['value' => 95, 'label' => 'High (95/100)', 'description' => 'Visually transparent (recommended)'],
-        ['value' => 97, 'label' => 'Very High (97/100)', 'description' => 'Near-lossless detail, larger files'],
     ];
 
     /**
