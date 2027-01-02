@@ -153,7 +153,9 @@ jobs:
             echo "$status" | grep -q '^up '
           done
 
-          docker exec cidarr-smoke s6-setuidgid abc php /app/artisan config:show cidarr.version | grep -q '3\.0\.0-smoke'
+          version=$(docker exec cidarr-smoke s6-setuidgid abc php /app/artisan config:show cidarr.version)
+          echo "$version"
+          [[ "$version" == *'3.0.0-smoke'* ]]
 
       - name: Dump container logs on failure
         if: failure()
