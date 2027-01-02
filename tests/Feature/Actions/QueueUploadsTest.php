@@ -69,6 +69,19 @@ function storedUpload(ServiceConnection $connection, string $path): Upload
     return Upload::factory()->uploaded()->create(['service_connection_id' => $connection->id, 'arr_connection_id' => test()->radarr->id, 'path' => $path]);
 }
 
+/**
+ * @param  array<string, mixed>  $movieFile
+ */
+function syncMovieWithFile(array $movieFile): void
+{
+    Saloon::fake([GetMovies::class => MockResponse::make([[
+        'id' => 42, 'title' => 'Nosferatu', 'path' => Storage::path('movies/Nosferatu'), 'rootFolderPath' => Storage::path('movies'),
+        'movieFile' => $movieFile,
+    ]])]);
+
+    app(SyncArrLibrary::class)->syncConnection(test()->radarr);
+}
+
 function fakeMatchingProbe(int $width = 1920, int $height = 1080): void
 {
     Process::fake(["'".config()->string('cidarr.ffprobe')."'*" => Process::result(output: json_encode([
@@ -97,6 +110,23 @@ test('deletes the stored copy only when someone deleted the file in Radarr', fun
     'missing from disk' => ['MovieFileDelete', ['deleteReason' => 'missingFromDisk'], true, false],
     'replaced by an upgrade' => ['MovieFileDelete', ['deleteReason' => 'upgrade'], true, false],
     'removed movie, kept files' => ['MovieDelete', ['deletedFiles' => false], true, false],
+]);
+
+test('removes a waiting upload when its file leaves the library', function (Closure $change, bool $isKept) {
+    fakeMatchingProbe();
+    Storage::put('movies/Nosferatu/old.mp4', 'video');
+    $connection = uploadTarget(['on_import' => false]);
+    $waiting = Upload::factory()->create(['service_connection_id' => $connection->id, 'arr_connection_id' => $this->radarr->id, 'path' => $this->old]);
+    $file = MediaFile::factory()->directPlay()->create(['arr_connection_id' => $this->radarr->id, 'arr_file_id' => 7, 'path' => $this->old]);
+    Movie::factory()->create(['arr_connection_id' => $this->radarr->id, 'arr_id' => 42, 'media_file_id' => $file->id]);
+
+    $change->call($this);
+
+    expect(Upload::query()->whereKey($waiting->id)->exists())->toBe($isKept);
+})->with([
+    'missing from disk' => [fn () => radarrSends('MovieFileDelete', ['deleteReason' => 'missingFromDisk', 'movieFile' => ['path' => $this->old]]), false],
+    'gone at the next library sync' => [fn () => syncMovieWithFile(['id' => 8, 'path' => $this->new, 'size' => 5]), false],
+    'same file with a new id in Radarr' => [fn () => syncMovieWithFile(['id' => 8, 'path' => $this->old, 'size' => 5]), true],
 ]);
 
 test('renames the stored copy only when On Rename is on', function (bool $onRename, UploadStatus $status) {

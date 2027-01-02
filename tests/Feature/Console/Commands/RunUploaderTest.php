@@ -7,6 +7,7 @@ use App\Models\ArrConnection;
 use App\Models\Episode;
 use App\Models\MediaFile;
 use App\Models\Movie;
+use App\Models\Profile;
 use App\Models\Series;
 use App\Models\ServiceConnection;
 use App\Models\Upload;
@@ -55,6 +56,8 @@ function storageConnection(array $settings = []): ServiceConnection
         'access_key' => 'access-key',
         'secret_key' => 'top-secret',
         'folder' => 'universal',
+        'profile_ids' => Profile::query()->pluck('id')->all(),
+        'arr_connection_ids' => ArrConnection::query()->pluck('id')->all(),
         ...$settings,
     ]]);
 }
@@ -307,6 +310,27 @@ test('keeps the stored copy when the library file can not be found', function ()
         ->status->toBe(UploadStatus::Failed)
         ->error->toContain("Cidarr can't find");
 });
+
+test('drops a waiting upload that the storage no longer accepts', function (array $settings) {
+    Storage::put('movies/Nosferatu/Nosferatu.mp4', 'video');
+    $file = MediaFile::factory()->directPlay()->create([
+        'arr_connection_id' => $this->radarr->id,
+        'path' => Storage::path('movies/Nosferatu/Nosferatu.mp4'),
+        'media_info' => ['video' => [['width' => 1920, 'height' => 1080]]],
+    ]);
+    Movie::query()->sole()->update(['media_file_id' => $file->id]);
+    $upload = queuedUpload('movies/Nosferatu/Nosferatu.mp4');
+    $this->connection->update(['settings' => [...$this->connection->settings, ...$settings]]);
+
+    runUploader();
+
+    expect($upload->fresh())->toBeNull()
+        ->and($this->bucket->objects)->toBe([]);
+})->with([
+    'other profile' => [['profile_ids' => []]],
+    'other library' => [['arr_connection_ids' => []]],
+    'resolution too high' => [['max_resolution' => 720]],
+]);
 
 test('keeps files queued while the storage refuses them, and continues when it works again', function () {
     Storage::put('movies/Nosferatu/Nosferatu.mp4', 'video');

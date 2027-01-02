@@ -34,6 +34,8 @@ final readonly class ProcessUpload
         private FindUploadFiles $findUploadFiles,
         private WriteUploadMetadata $writeUploadMetadata,
         private ExplainS3Error $explainS3Error,
+        private ResolveMediaProfile $resolveMediaProfile,
+        private CheckUploadResolution $checkUploadResolution,
     ) {}
 
     /**
@@ -125,7 +127,7 @@ final readonly class ProcessUpload
      */
     private function store(Upload $upload, S3Storage $storage, S3Settings $settings, ServiceConnection $connection, Closure $isInterrupted): void
     {
-        $mediaFile = MediaFile::query()->where('path', $upload->path)->first();
+        $mediaFile = MediaFile::query()->where('path', $upload->path)->latest('id')->first();
 
         if ($mediaFile?->status === MediaFileStatus::NeedsWork) {
             $this->cancel($upload, $storage);
@@ -138,6 +140,12 @@ final readonly class ProcessUpload
 
         if ($video === null) {
             throw new UploadFailed("Cidarr can't find {$upload->path}. Check that the drive is connected and that Cidarr can read the file.");
+        }
+
+        if (! $this->isAccepted($upload, $settings, $mediaFile)) {
+            $this->cancel($upload, $storage);
+
+            return;
         }
 
         $upload->update(['object_key' => $files->keys()->first()]);
@@ -173,6 +181,13 @@ final readonly class ProcessUpload
             'path' => $upload->path,
             'size' => Number::fileSize($transferred, maxPrecision: 1),
         ]);
+    }
+
+    private function isAccepted(Upload $upload, S3Settings $settings, ?MediaFile $mediaFile): bool
+    {
+        return $settings->arrConnectionIds->contains($upload->arr_connection_id)
+            && ($mediaFile === null || $settings->profileIds->contains($this->resolveMediaProfile->forMediaFile($mediaFile)->profile?->id))
+            && $this->checkUploadResolution->handle($settings, $upload->path, $mediaFile);
     }
 
     /**

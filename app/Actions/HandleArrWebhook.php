@@ -197,6 +197,8 @@ final readonly class HandleArrWebhook
 
         if ($event->isDeletedByUser) {
             $this->queueUploads->forDeletedFiles($localPaths);
+        } else {
+            $this->queueUploads->forFilesRemovedFromLibrary($localPaths);
         }
 
         return [
@@ -282,6 +284,8 @@ final readonly class HandleArrWebhook
 
         if ($event->isDeletedByUser) {
             $this->queueUploads->forDeletedFiles($paths);
+        } else {
+            $this->queueUploads->forFilesRemovedFromLibrary($paths);
         }
     }
 

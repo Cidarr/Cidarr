@@ -170,7 +170,7 @@ final readonly class SyncArrLibrary
         }
 
         $this->pruneRemoved(Movie::query()->where('arr_connection_id', $connection->id), 'arr_id', $seenMovieIds);
-        $this->pruneRemoved(MediaFile::query()->where('arr_connection_id', $connection->id), 'arr_file_id', $seenFileIds);
+        $this->pruneRemovedFiles($connection, $seenFileIds);
 
         return [
             'movies' => $remoteMovies->count(),
@@ -296,7 +296,7 @@ final readonly class SyncArrLibrary
         }
 
         $this->pruneRemoved(Series::query()->where('arr_connection_id', $connection->id), 'arr_id', $seenSeriesIds);
-        $this->pruneRemoved(MediaFile::query()->where('arr_connection_id', $connection->id), 'arr_file_id', $seenFileIds);
+        $this->pruneRemovedFiles($connection, $seenFileIds);
 
         return [
             'movies' => 0,
@@ -357,6 +357,18 @@ final readonly class SyncArrLibrary
         $mediaFile->save();
 
         return [$mediaFile, $needsAnalysis];
+    }
+
+    /**
+     * @param  Collection<int, int>  $seenFileIds
+     */
+    private function pruneRemovedFiles(ArrConnection $connection, Collection $seenFileIds): void
+    {
+        $mediaFiles = MediaFile::query()->where('arr_connection_id', $connection->id);
+        $removedPaths = (clone $mediaFiles)->whereNotIn('arr_file_id', $seenFileIds->unique()->values()->all())->pluck('path');
+
+        $this->pruneRemoved($mediaFiles, 'arr_file_id', $seenFileIds);
+        $this->queueUploads->forFilesRemovedFromLibrary($removedPaths);
     }
 
     /**

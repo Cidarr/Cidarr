@@ -3,13 +3,11 @@
 namespace App\Actions;
 
 use App\Data\LocalFile;
-use App\Data\S3Settings;
 use App\Data\StoredObject;
 use App\Enums\ConversionStatus;
 use App\Enums\MediaFileStatus;
 use App\Enums\UploadStatus;
 use App\Enums\UploadTrigger;
-use App\Exceptions\ProbeFailed;
 use App\Models\ArrConnection;
 use App\Models\Conversion;
 use App\Models\MediaFile;
@@ -20,7 +18,9 @@ use Illuminate\Support\Collection;
 
 final readonly class QueueUploads
 {
-    public function __construct(private AnalyseMediaFile $analyseMediaFile) {}
+    private const int CHUNK_SIZE = 500;
+
+    public function __construct(private CheckUploadResolution $checkUploadResolution) {}
 
     public function forNewLibraryFile(MediaFile $mediaFile): void
     {
@@ -55,7 +55,7 @@ final readonly class QueueUploads
         foreach ($connections as $connection) {
             $settings = $connection->s3Settings();
 
-            if (! $settings->arrConnectionIds->contains($arrConnectionId) || ! $settings->profileIds->contains($profileId) || ! $this->fits($settings, $path, $mediaFile)) {
+            if (! $settings->arrConnectionIds->contains($arrConnectionId) || ! $settings->profileIds->contains($profileId) || ! $this->checkUploadResolution->handle($settings, $path, $mediaFile)) {
                 continue;
             }
 
@@ -132,6 +132,17 @@ final readonly class QueueUploads
         });
     }
 
+    /**
+     * @param  Collection<int, string>  $paths
+     */
+    public function forFilesRemovedFromLibrary(Collection $paths): void
+    {
+        $paths->unique()->chunk(self::CHUNK_SIZE)->each(fn (Collection $chunk) => $this
+            ->uploadsOf($chunk->diff(MediaFile::query()->whereIn('path', $chunk->all())->pluck('path')))
+            ->filter(fn (Upload $upload): bool => $upload->status === UploadStatus::Queued && ! $upload->is_removal)
+            ->each(fn (Upload $upload) => $upload->withdraw()));
+    }
+
     public function adoptUploads(ArrConnection $arrConnection): void
     {
         Upload::query()
@@ -173,29 +184,6 @@ final readonly class QueueUploads
             && ! $upload->cancel_requested
             && $upload->started_at !== null
             && $file->modifiedAt < $upload->started_at->getTimestamp();
-    }
-
-    private function fits(S3Settings $settings, string $path, ?MediaFile $mediaFile): bool
-    {
-        $maxFrame = $settings->maxFrame();
-
-        if ($maxFrame === null) {
-            return true;
-        }
-
-        try {
-            $width = data_get($mediaFile?->media_info, 'video.0.width');
-            $height = data_get($mediaFile?->media_info, 'video.0.height');
-
-            if (! is_int($width) || ! is_int($height)) {
-                $video = $this->analyseMediaFile->handle($path)->primaryVideo();
-                [$width, $height] = [$video->width ?? 0, $video->height ?? 0];
-            }
-        } catch (ProbeFailed) {
-            return false;
-        }
-
-        return max($width, $height) <= $maxFrame['long'] && min($width, $height) <= $maxFrame['short'];
     }
 
     private function move(Upload $upload, string $path): Upload
