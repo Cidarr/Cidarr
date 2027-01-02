@@ -134,7 +134,7 @@ final readonly class DetectScenes
                 '-fps_mode', 'passthrough', // never drops or repeats frames, so the frame numbers match the source
                 '-stats_enc_pre:v', $timesPath, // writes one line for every frame
                 '-stats_enc_pre_fmt:v', '{ti}', // the frame's time in seconds
-                '-pix_fmt', 'yuv420p10le',
+                '-pix_fmt', $video->bitDepth > 8 ? 'yuv420p10le' : 'yuv420p',
                 '-strict', '-1', // yuv4mpegpipe only writes 10-bit video with this
                 '-f', 'yuv4mpegpipe',
                 $pipePath,
