@@ -1,16 +1,38 @@
 # AGENTS.md
 
-Guidelines for anyone (human or AI) writing code in this repository.
+Guidelines for anyone (human or AI) writing code in this repository. Everything above the Laravel Boost block wins when the two disagree.
 
 ## Working on changes
 
-Confirm every step with the owner before building it. Propose the next step and wait for a yes before writing code.
+Confirm every step with the owner before building it. Propose the next step and wait for a yes before writing code. The exception is a feature the owner hands over completely: see [Building a feature from start to finish](#building-a-feature-from-start-to-finish).
 
 **A yes to a feature is not a yes to its design.** Before building, list the major design choices with the options, a recommendation and what each one means for the user, and wait for the owner's answer. Major means: what users see or have to do, settings that appear or disappear, automatic behaviour, defaults, where data or code lives, what is created in someone's account, and which external service is used. Research and short tests don't need a yes, and neither do small implementation details.
 
-Where Sonarr or Radarr already have a matching concept, prefer their names and behaviour.
+- **A question is not a go-ahead.** Answer every question first, then wait. Don't start building and don't push on to the next step.
+- **Check prior art before you propose, not after.** Read how others solve it, name the files in your proposal, and say what it means for cidarr. Use Sonarr and Radarr for the interface, names and behaviour, Jellyfin for ffmpeg and graphics cards, and Av1an for per-scene encoding. The older cidarr versions are the tags `v1-legacy` and `v2-legacy` (`git show <tag>:<path>`).
+- **The reference projects are in `/app/reference`**, which Git ignores, so a worktree doesn't have them: Sonarr, Radarr, Jellyfin, jellyfin-web, Av1an, RabbitEncoder, codarr, converterr, transcodarr, PlexCleaner and video_transcoding. Clone missing ones there.
+- **Take the simple solution that already exists.** Look for a native Laravel, ffmpeg or Jellyfin way before writing your own. Add a special case only when a real file needs it.
+- **Don't invent safety nets.** No extra retries, fallbacks, limits or fixed thresholds that nobody asked for. Propose them.
+- **Explain choices in plain language:** what it is, what changes for the user, and which one you would pick and why. Disagree when you have a reason. Use a table to compare and a small drawing for how something works.
 
-## Real-world time
+## Building a feature from start to finish
+
+This applies when the owner hands over a feature, or a list of them, to build without a yes for every step. It makes no difference whether the owner is at the keyboard or asleep. Approval of the design is also permission to commit, push and open a pull request on a feature branch.
+
+1. **Research.** Read the code and the prior art before asking anything.
+2. **Settle the design in one round.** Ask all major design questions in one message, each with the options and a recommendation, and include the seams you want to test. The answers are the approval. Don't start without them.
+3. **Build in a worktree of its own**, on a branch from `origin/main`, so the owner's working tree stays untouched. Prepare it with `composer install`, `npm ci` and `npm run build`. Without the build, more than 100 tests fail.
+4. **Decide the small things yourself.** Follow Sonarr or Radarr, otherwise take the simplest option.
+5. **Stop at a new major choice.** Ask it, and finish what doesn't depend on the answer in the meantime. If nobody answers, leave the pull request as a draft with the options in it.
+6. **Finish it.** That includes the texts, phone layout, light and dark, the migration, the tests and the line in `TODO.md`. Look at it in a browser, then read your own diff as a reviewer would.
+7. **Open a pull request** once the formatter, static analysis, type checks and tests pass. CI runs the ffmpeg tests. Fix what CI finds. If it still fails after two attempts, make it a draft that says what fails.
+8. **Report back** in a few lines: what it does now, what needs an answer, and the link.
+
+Keep pull requests small: one feature each, independent of each other. Split a large feature into parts that are useful on their own. Pull requests are squashed, so the title becomes the commit and the release note, and follows the rules for commit messages. The description says what changes for the user, which choices you made, what you didn't test and how to try it, with screenshots of interface changes on desktop and phone.
+
+The owner merges and releases. Without a separate yes, don't push to `main`, change repository settings, add a dependency, spend money, or use the owner's database or library.
+
+## Real-world time, money and running work
 
 Always take into account how long something takes in the real world. The owner is waiting for it.
 
@@ -18,10 +40,13 @@ Always take into account how long something takes in the real world. The owner i
 - **Batch your checks.** Make all related edits first, then run the formatter, static analysis, build and tests once, at the same time where they don't get in each other's way.
 - **Keep your own encoding experiments short and rare.** Use clips of a few seconds, one run per question, and decide beforehand what the result has to tell you. Ask before you start anything that takes more than a few minutes, such as a whole film.
 - **Give every slow command a timeout that fits it:** a bit longer than it should take, so something that hangs is noticed quickly. Run long commands in the background and do other work in the meantime.
+- **Money needs a yes every time.** Name the expected cost before anything that is billed, such as cloud encoding.
+- **Never disturb a running conversion.** Don't change code it loads and don't run heavy work next to it. Reading is fine.
+- **`/config/database.sqlite` is the owner's own database.** Only tests use another one automatically. Don't run migrations, queue workers, encoders, uploaders or `tinker` writes against it without a yes.
 
 ## Git
 
-- **Never commit or push without explicit permission.** Leave changes in the working tree so the owner can review them first.
+- **Never commit or push without explicit permission.** Leave changes in the working tree so the owner can review them first. A feature that was handed over completely goes on its own branch instead.
 - **Never stage or unstage files** (`git add`, `git reset`, `git restore --staged`, etc.) without explicit permission. The owner uses staged vs. unstaged to track what they have reviewed and approved.
 - **Expect files to move between unstaged and staged while you work.** The owner reviews and stages changes in parallel — don't panic, revert, or touch the index.
 
@@ -35,7 +60,11 @@ Every commit is enforced by `.githooks/commit-msg` and PR CI and drives the auto
   - `fix:` → **Fixed** (patch bump)
   - `perf:`, `refactor:` → **Changed** (patch bump — only use when the change matters to end users; purely internal refactors belong under `chore:`)
   - Be very thoughtful with `feat:`, `fix:`, `perf:`, and `refactor:`: write a short, plain, human-readable line that makes sense to an **end user** reading **System → Updates**, not to the maintainer (e.g. `fix: keep Radarr webhooks working after regenerating the API key`, not `fix: pass EnsureApiKey to CheckArrWebhook`).
-- **Internal prefixes** (hidden from release notes): `sec:`, `docs:`, `chore:`, `ci:`, `build:`, `test:`. These may be more technical, but keep them clear for another developer.
+- **Internal prefixes** (hidden from release notes): `sec:`, `docs:`, `chore:`, `ci:`, `build:`, `test:`. These may be more technical, but keep them clear for another developer. Something only the maintainer notices, such as debug logs, belongs here.
+- **No `Co-Authored-By` or other extra lines.** The commit hook rejects them, also when your own tools tell you to add them.
+- **Short enough to read at a glance.**
+- **One subject per commit.** A bug fix gets its own commit, apart from the feature it was found in.
+- **Finish the matching line in `TODO.md` in the same change.** Leave experimental features out of the README and the website.
 
 ## User experience first
 
@@ -44,6 +73,15 @@ There is no clear de facto conversion tool in the *arr ecosystem yet. The way ci
 - **Match Radarr and Sonarr wherever possible:** reuse their layouts, terminology, states, icons, modals, badges, and flows so *arr users immediately feel at home instead of having to learn a new tool.
 - **Design first-run and core flows with care:** guide users clearly, explain *why* an action or setting matters in plain language, prefill sensible defaults, automate repetitive setup steps (like registering webhooks), and make status and failure recovery obvious.
 - **Never settle for "technically works" if the UI feels rough:** if a technical shortcut makes the UX clunky, confusing, or unfamiliar, fix the UX and adapt the implementation to support it.
+- **Automatic first, but don't limit the user.** Pick good defaults. When people could reasonably want something else, offer it under Show Advanced and explain the trade-off.
+- **Reuse the existing component** and put it where similar settings already are. A new pattern needs a yes.
+- **Say it once.** No second badge, label, button or sentence with the same information.
+- **Keep help text to two lines**, without internal terms such as XPSNR or dB. Say exactly when something applies, never "some videos".
+- **Read every sentence the code can generate**, with each combination of options that changes it.
+- **Status changes show up without a refresh**, and look the same for movies, series, seasons and episodes.
+- **Use colour sparingly.** Colour is for work that needs attention.
+- **Names describe what something is now**, not what it used to be.
+- **Look at every interface change in a browser** before handing it over: desktop and phone, light and dark.
 
 ## Laravel first
 
@@ -60,7 +98,17 @@ Use what Laravel offers before plain PHP. When a framework helper does the job, 
 
 Plain PHP is fine where Laravel has nothing equivalent, such as `in_array` on a short constant list, maths in calculations (`abs`, `intdiv`, `min`, `max`), `json_decode`, and binary data. `Str` counts multibyte characters, so byte-level work (`strlen`, `substr`, `unpack`) and partial reads of large files (`SplFileObject`) stay plain PHP.
 
+## Code style
+
+- Business logic lives in `final` classes in `app/Actions`, usually with a `handle()` method, and `readonly` when they hold no state. No services, repositories, interfaces or traits.
+- Data objects are `final readonly` classes in `app/Data`. Helpers for one technical job are `final` classes in `app/Support`.
+- Start Eloquent queries with `Model::query()`. Give constants a type.
+- A migration that isn't on `main` yet may be edited. After that, write a new one. When a built-in profile gets better defaults, the migration only changes profiles the user hasn't edited.
+
+`tests/Unit/CodeStyleArchTest.php` checks part of this and part of "Laravel first".
+
 ## Tests
+- Write tests with `test()`, and use Laravel's and Saloon's fakes instead of Mockery.
 - For new features and non-trivial bug fixes, use the `tdd` skill (agree on seams before writing tests).
 - Outside that: verify your work with scratch runs; don't commit tests whose only purpose is to confirm what you just wrote.
 - Commit a test only if it would catch a realistic regression a future change could cause.
