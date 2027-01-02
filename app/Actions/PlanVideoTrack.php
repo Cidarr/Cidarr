@@ -37,6 +37,19 @@ final class PlanVideoTrack
         52 => ['maxFs' => 36_864, 'maxMbPerSec' => 2_073_600, 'maxDpbMbs' => 184_320, 'maxBitRate' => 240_000_000, 'maxBuffer' => 240_000_000],
     ];
 
+    /**
+     * Main tier. Levels 4.0 and 5.0 take the same picture sizes as 4.1 and 5.1, with a lower bitrate.
+     *
+     * @var array<int, array{maxLumaPictureSize: int, maxLumaSampleRate: int, maxBitrate: int}>
+     */
+    private const array HEVC_LEVEL_LIMITS = [
+        30 => ['maxLumaPictureSize' => 552_960, 'maxLumaSampleRate' => 16_588_800, 'maxBitrate' => 6_000],
+        31 => ['maxLumaPictureSize' => 983_040, 'maxLumaSampleRate' => 33_177_600, 'maxBitrate' => 10_000],
+        41 => ['maxLumaPictureSize' => 2_228_224, 'maxLumaSampleRate' => 133_693_440, 'maxBitrate' => 20_000],
+        51 => ['maxLumaPictureSize' => 8_912_896, 'maxLumaSampleRate' => 534_773_760, 'maxBitrate' => 40_000],
+        52 => ['maxLumaPictureSize' => 8_912_896, 'maxLumaSampleRate' => 1_069_547_520, 'maxBitrate' => 60_000],
+    ];
+
     private const int TARGET_BITRATE_PEAK = 31_250; // vbv_maxrate in the x264 settings of real YIFY files, which average 2,250 kb/s
 
     /**
@@ -151,6 +164,7 @@ final class PlanVideoTrack
                 $profile,
                 $width,
                 $height,
+                $frameRate ?? $video->frameRate,
                 $rung,
                 $filters->join(','),
                 $filterComplex,
@@ -265,6 +279,7 @@ final class PlanVideoTrack
         PlaybackProfile $profile,
         int $width,
         int $height,
+        ?Ratio $frameRate,
         array $rung,
         string $videoFilter,
         ?string $filterComplex,
@@ -297,6 +312,14 @@ final class PlanVideoTrack
             $x265Params->push(
                 "vbv-maxrate={$rung['maxBitrate']}",
                 'vbv-bufsize='.($rung['maxBitrate'] * 2),
+            );
+        } elseif (($level = $this->hevcLevel($width, $height, $frameRate)) !== null) {
+            $maxBitrate = self::HEVC_LEVEL_LIMITS[$level]['maxBitrate'];
+            $x265Params->push(
+                "level-idc={$level}",
+                'high-tier=0', // x265 would otherwise label the video High tier, which many devices don't play
+                "vbv-maxrate={$maxBitrate}",
+                'vbv-bufsize='.($profile->perSceneQuality ? intdiv($maxBitrate, 2) : $maxBitrate), // every scene starts with an x265 that expects a 90% full player buffer, so joined scenes only fit in it when each one uses less
             );
         }
 
@@ -349,6 +372,17 @@ final class PlanVideoTrack
         }
 
         return new Ratio($frameRate->numerator, $frameRate->denominator * (int) ceil($frameRate->value() / ($profile->maxFrameRate + 0.01)))->simplified();
+    }
+
+    private function hevcLevel(int $width, int $height, ?Ratio $frameRate): ?int
+    {
+        $pictureSize = $width * $height;
+        $sampleRate = $pictureSize * ($frameRate?->value() ?? 0.0);
+
+        return collect(self::HEVC_LEVEL_LIMITS)
+            ->filter(fn (array $limits): bool => $pictureSize <= $limits['maxLumaPictureSize'] && $sampleRate <= $limits['maxLumaSampleRate'])
+            ->keys()
+            ->first();
     }
 
     private function encodingLevel(int $width, int $height, ?Ratio $frameRate, int $rungLevel): int

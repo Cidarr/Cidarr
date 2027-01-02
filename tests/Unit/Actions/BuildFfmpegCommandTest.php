@@ -780,6 +780,21 @@ test('encodes to libx265 in 10-bit HDR or 8-bit SDR when HEVC profile must re-en
         ->and(option($sdrCommand, '-tag:v:0'))->toBe('hvc1');
 });
 
+test('keeps H.265 peaks within its level when the profile has no bitrate limit', function (array $video, array $changes, string $expected) {
+    $profile = new PlaybackProfile(...array_replace(get_object_vars(PlaybackProfile::spaceSaver()), $changes));
+
+    $command = new BuildFfmpegCommand(new CheckPlaybackCompatibility(new PickMainAudioTracks), new PlanVideoTrack, new PlanAudioTracks, new PlanSubtitleTracks)
+        ->handle(mediaInfoWithStreams([compliantVideo(['codec_name' => 'vp9', ...$video]), audioTrack('aac', 2)]), $profile, 'in.mkv', 'out.mp4');
+
+    expect(option($command, '-c:v:0'))->toBe('libx265')
+        ->and(option($command, '-x265-params:v:0'))->toBe($expected);
+})->with([
+    '1080p' => [[], [], 'level-idc=41:high-tier=0:vbv-maxrate=20000:vbv-bufsize=20000'],
+    '1080p per scene, with a smaller buffer so joined scenes stay within the level' => [[], ['perSceneQuality' => true], 'level-idc=41:high-tier=0:vbv-maxrate=20000:vbv-bufsize=10000'],
+    '720p' => [['width' => 1280, 'height' => 720], [], 'level-idc=31:high-tier=0:vbv-maxrate=10000:vbv-bufsize=10000'],
+    '4K' => [['width' => 3840, 'height' => 2160], ['maxLongSide' => null, 'maxShortSide' => null], 'level-idc=51:high-tier=0:vbv-maxrate=40000:vbv-bufsize=40000'],
+]);
+
 test('aims for the bitrate of the output size in two passes, without going above what the source needs', function (array $video, ?string $containerBitRate, string $bitrate, string $peak, string $level) {
     $info = new ParseFfprobeOutput()->handle([
         'format' => ['filename' => 'in.mkv', 'format_name' => 'matroska,webm', ...($containerBitRate !== null ? ['bit_rate' => $containerBitRate] : [])],
